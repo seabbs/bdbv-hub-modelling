@@ -296,20 +296,27 @@ def _same(a: Path, b: Path) -> bool:
         return False
 
 
-def zero_shot_shard(run_folder: Path, shard: Path) -> Path | None:
+def zero_shot_shard(
+    run_folder: Path, shard: Path, key: str = ""
+) -> Path | None:
     """Return zero-shot's shard of the same outbreaks as `shard`, if any.
 
     Zero-shot's shard of the same index whose observations are the same
-    file's (the same simulations, outbreaks and shard).
+    file's (the same simulations, outbreaks and shard), in the folder of
+    the run's own zero-shot, `zero-shot-<key>` (`flowlib.runs.
+    zero_shot_key`): every size forecasts the same outbreaks, so only the
+    key tells a run's size's zero-shot from another's. With no key, the
+    one folder whose shard matches, and none if several do.
     """
     root = run_folder.parent.parent / ZERO_SHOT_DIR
-    for folder in sorted(root.glob("zero-shot-*/shards")):
-        candidate = folder / shard.name
-        if candidate.is_file() and _same(
-            observations(candidate), observations(shard)
-        ):
-            return candidate
-    return None
+    pattern = f"zero-shot-{key}/shards" if key else "zero-shot-*/shards"
+    found = [
+        candidate
+        for folder in sorted(root.glob(pattern))
+        if (candidate := folder / shard.name).is_file()
+        and _same(observations(candidate), observations(shard))
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 Scorer = Callable[[Path], Any]
@@ -363,6 +370,7 @@ def validation(
     run: str,
     total: int,
     score: Scorer = score_shard,
+    key: str = "",
 ) -> list[tuple[str, Progress, list[dict[str, Any]]]]:
     """Return the validation rows of checkpoints not in the joined table.
 
@@ -371,6 +379,8 @@ def validation(
     the run's table: its rows (`paperpipe.validation.validation_rows`'
     columns) over the shards that zero-shot has finished too, relative
     to zero-shot on the same outbreaks, with the shards they cover.
+    `key` is the run's zero-shot's (`zero_shot_shard`), so it is of the
+    run's own size.
     """
     in_table = _table_checkpoints(run_folder)
     out = []
@@ -385,7 +395,7 @@ def validation(
             mine = folder / f"{k}.csv.gz"
             if not mine.is_file():
                 continue
-            zs = zero_shot_shard(run_folder, mine)
+            zs = zero_shot_shard(run_folder, mine, key)
             if zs is not None:
                 pairs.append((k, mine, zs))
         if not pairs:

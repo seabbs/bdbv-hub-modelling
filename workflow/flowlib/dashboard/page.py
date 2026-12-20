@@ -223,9 +223,11 @@ def _checkpoints(run: Run) -> list[tuple[str, dict, float | None]]:
 class Status:
     """The live run's state, for the tiles and the sticky bar.
 
-    `step` and `trained` (simulations) are the trainer's status
-    (`training.status_position`), None without one; `rate` is the steps
-    a second since the last restart.
+    `step` and `done` (simulations, whole chunks) are the trainer's
+    status (`training.status_position`), None without one; `chunk` is
+    its progress within the chunk it trains (`training.chunk_progress`)
+    and `trained` the simulations trained with that share of the chunk;
+    `rate` is the steps a second since the last restart.
     """
 
     step: int | None
@@ -238,6 +240,13 @@ class Status:
     trained: float | None = None
     span: float | None = None
     mean_rate: float | None = None
+    done: float | None = None
+    chunk: dict[str, Any] | None = None
+
+    @property
+    def estimate(self) -> bool:
+        """Whether the progress within the chunk is an estimate."""
+        return bool(self.chunk and self.chunk.get("estimate"))
 
     @property
     def target(self) -> int:
@@ -248,7 +257,9 @@ class Status:
         """Return the time until checkpoint `n` at the rate since restart.
 
         The steps still to go are the simulations still to go at the
-        run's own steps a simulation so far (`step / trained`).
+        run's own steps a simulation so far (`step / trained`), the
+        simulations trained counting the share of the chunk in training;
+        marked ≈ where that share is an estimate.
         """
         if not n or self.step is None or not self.trained:
             return "n/a"
@@ -257,7 +268,8 @@ class Status:
         if not self.rate:
             return "n/a"
         spo = self.step / self.trained
-        return _dur((n - self.trained) * spo / self.rate)
+        left = _dur((n - self.trained) * spo / self.rate)
+        return f"≈ {left}" if self.estimate else left
 
 
 def run_sizes(prefixes: Sequence[int], outbreaks: int) -> list[int]:
@@ -282,7 +294,9 @@ def live_status(
     last_t = rows[-1]["t"] if rows else None
     position = training.status_position(folder) if folder else None
     step = position["step"] if position else None
-    trained = float(position["outbreaks"]) if position else None
+    done = float(position["outbreaks"]) if position else None
+    chunk = training.chunk_progress(folder) if position else None
+    trained = chunk["trained"] if chunk else done
     # Timestamped steps: every logged step, and the trainer's status file
     # (written every few steps), as evaluations log a step only every few
     # hundred (`training.recent_rate`).
@@ -334,7 +348,20 @@ def live_status(
         trained,
         span,
         training.mean_rate(points),
+        done,
+        chunk,
     )
+
+
+def chunk_status(st: Status) -> str:
+    """Return the simulations trained and the progress within the chunk.
+
+    One line (`training.chunk_line`); empty without the trainer's status.
+    """
+    if st.done is None:
+        return ""
+    line = training.chunk_line(st.done, st.target, st.chunk)
+    return f"<p class=tchunk>{html.escape(line)}</p>"
 
 
 def _rates(r: Mapping[str, Any]) -> str:
@@ -649,8 +676,8 @@ def status_tiles(st: Status, live: Run) -> tuple[str, str]:
             "t_step",
             "n/a" if st.step is None else str(st.step),
             {
-                "simulations_trained": f"{trained:.0f}/{st.target}"
-                if trained is not None
+                "simulations_trained": f"{st.done:.0f}/{st.target}"
+                if st.done is not None
                 else None,
             },
             "",
@@ -843,27 +870,38 @@ def loss_runs(ctx: Context) -> dict[str, dict[str, Any]]:
 
 def loss_section(
     ctx: Context,
-    live: Run,
-    st: Status,
+    trains: Sequence[tuple[Run, Status]],
     losses: Mapping[str, dict[str, Any]] | None = None,
 ) -> str:
     """Return the loss controls and the client-side loss plots' data.
 
+    Every training run (`trains`, with its status) is drawn as live, with
+    its checkpoint marks (its saved checkpoints and those written and
+    being scored, each mark naming its run) and its zoom (`xlim`: a
+    little past where it is, at least to its next checkpoint); the page
+    shows the marks and zoom of the runs selected (page/loss.js).
     `losses` is each run's plot data (`loss_runs`), made here if None.
     """
-    cks = {r.key: _checkpoints(r) for r in ctx.runs}
     losses = loss_runs(ctx) if losses is None else losses
-    out = [losses[r.key] for r in ctx.runs]
-    # x is simulations trained: checkpoints sit at their own sizes.
-    marks = [
-        (int(s.get("n_outbreaks") or _size(nm)), nm)
-        for nm, s, _ in cks[live.key]
-    ] + [(n, f"n{n}?") for n in st.pending]
-    now = ctx.sims(live)(st.step) if st.step else 0
-    next_ck = next(
-        (n for n in st.params["prefixes"] if n not in st.saved), None
-    )
-    xlim = max([1.2 * now, 50] + ([next_ck] if next_ck else []))
+    training_now = {r.key: st for r, st in trains}
+    out = []
+    marks: list[tuple[int, str, str]] = []
+    for r in ctx.runs:
+        st = training_now.get(r.key)
+        one = dict(losses[r.key], live=st is not None, xlim=None)
+        if st is not None:
+            # x is simulations trained: checkpoints sit at their own sizes.
+            marks += [
+                (int(s.get("n_outbreaks") or _size(nm)), nm, r.key)
+                for nm, s, _ in _checkpoints(r)
+            ] + [(n, f"n{n}?", r.key) for n in st.pending]
+            now = ctx.sims(r)(st.step) if st.step else 0
+            next_ck = next(
+                (n for n in st.params["prefixes"] if n not in st.saved), None
+            )
+            one["xlim"] = max([1.2 * now, 50] + ([next_ck] if next_ck else []))
+        out.append(one)
+    xlim = max((o["xlim"] for o in out if o["xlim"]), default=50)
     # Layout and level colours from the shared map; others by position.
     data = _json(
         {
@@ -883,7 +921,7 @@ def loss_section(
         '<button class=tog data-mode=base title="divided by base Chronos-3 on '
         "the same blocks (a run's base)\">relative to base Chronos-3</button>"
         "<span class=sep></span><span class=mut>x range</span>"
-        "<button class=tog data-rng=zoom>live run</button>"
+        "<button class=tog data-rng=zoom>runs training</button>"
         "<button class=tog data-rng=full>full range</button>"
         + tip("lossscale")
         + "</div>"
@@ -1241,7 +1279,8 @@ def nowcasts_section(
     controls = controls.replace("{tip}", tip("nowcast"))
     return (
         controls + f'<script type="application/json" id=gdata>{data}</script>'
-        f"<script>{_asset('bars.js')}\n{_asset('nowcasts.js')}</script>"
+        f"<script>{_asset('bars.js')}\n{_asset('relative.js')}\n"
+        f"{_asset('nowcasts.js')}</script>"
     )
 
 
@@ -1310,7 +1349,9 @@ def partial_validation(
     if run.folder is None or not total:
         return []
     try:
-        got = partial.validation(Path(run.folder), run.key, total)
+        got = partial.validation(
+            Path(run.folder), run.key, total, key=run.zero_shot
+        )
     except Exception:
         # A shard the paper's scoring cannot read yet is not shown.
         LOG.exception("partial validation scores of %s", run.key)
@@ -1323,17 +1364,36 @@ def partial_validation(
     ]
 
 
-def _validation_checkpoint(row: Mapping[str, Any]) -> str:
+def _validation_checkpoint(
+    row: Mapping[str, Any], run: Run | None = None, sized: bool = False
+) -> str:
     """Return a validation row's checkpoint, naming a further zero-shot model.
 
     Zero-shot is `zero-shot`; another untuned reference, such as zero-shot
-    on the random walk nowcast, adds its model's name.
+    on the random walk nowcast, adds its model's name. With `sized`
+    (runs of several sizes shown), zero-shot names its run's size.
     """
     checkpoint = str(row["checkpoint"])
     model = str(row.get("model") or "")
-    if checkpoint == "zero-shot" and model not in ("", "foundation_zeroshot"):
-        return f"{checkpoint} ({paperstyle.model_label(model)})"
-    return checkpoint
+    if checkpoint != "zero-shot":
+        return checkpoint
+    what = []
+    if model not in ("", "foundation_zeroshot"):
+        what.append(paperstyle.model_label(model))
+    if sized and run is not None:
+        what.append(run.size or "base")
+    return f"{checkpoint} ({', '.join(what)})" if what else checkpoint
+
+
+SCALE_BAR = (
+    '<div class="sctl modebar"><span class=mut>Scores</span>'
+    '<button class=tog data-scale="abs">absolute</button>'
+    '<button class=tog data-scale="zs" title="each run\'s scores divided by '
+    'zero-shot Chronos-3 of the same size on the same rows">relative to '
+    "own zero-shot</button></div>"
+)
+"""The score panels' and validation table's scale (page/mode.js):
+absolute, or relative to each run's own size's zero-shot."""
 
 
 def validation_table(
@@ -1341,9 +1401,12 @@ def validation_table(
 ) -> str:
     """Return each run's checkpoints' WIS on its validation simulations.
 
-    Over all levels, relative to zero-shot Chronos-3, with coverage, one
-    table per part of the horizons (`VALIDATION_PARTS`), which a switch
-    shows; empty when no run has the table or a finished shard yet. A
+    Over all levels, with coverage, one table per part of the horizons
+    (`VALIDATION_PARTS`), which a switch shows; empty when no run has
+    the table or a finished shard yet. Each WIS is absolute and relative
+    to zero-shot Chronos-3 of the run's own size; relative to own
+    zero-shot (`SCALE_BAR`) shows the relative WIS alone. Where runs of
+    more than one size are shown, each names its zero-shot's size. A
     checkpoint not yet in the table is scored from its finished shards
     (`partial_validation`), relative to zero-shot on the same outbreaks,
     with the share done.
@@ -1366,16 +1429,22 @@ def validation_table(
         ]
     if not found:
         return ""
+    several = len({r.size or "base" for r, _, _ in found}) > 1
+
+    def zero_shot(r: Run) -> str:
+        return f" vs zero-shot ({r.size or 'base'})" if several else ""
+
     options = "".join(
         f'<option value="{k}">{html.escape(v)}</option>'
         for k, v in VALIDATION_PARTS.items()
     )
     out = [
         "<h3>Validation WIS</h3><p class=mut>Each checkpoint's WIS on the "
-        "validation simulations, relative to zero-shot Chronos-3, over "
-        "all levels; for reporting, not to choose the checkpoint. A "
-        "partial row is over its finished shards' outbreaks alone, "
-        "relative to zero-shot on the same outbreaks.</p>"
+        "validation simulations, and relative to zero-shot Chronos-3 of "
+        "its run's size, over all levels; for reporting, not to choose "
+        "the checkpoint. A partial row is over its finished shards' "
+        "outbreaks alone, relative to zero-shot on the same outbreaks.</p>"
+        f"{SCALE_BAR}"
         '<label>Horizon <select onchange="document.querySelectorAll('
         "'.vhz').forEach(function(t){t.hidden=t.dataset.part!=="
         'this.value},this)">'
@@ -1389,14 +1458,21 @@ def validation_table(
                 f"<td>{c}"
                 for c in (
                     html.escape(r.label),
-                    html.escape(_validation_checkpoint(row)),
+                    html.escape(_validation_checkpoint(row, r, several)),
                     html.escape(str(row["outbreaks"])),
                     html.escape(done),
-                    _fmt(float(row["wis"]), 3),
-                    _fmt(float(row["rel_wis"]), 2),
-                    _fmt(float(row["coverage_50"]), 2),
-                    _fmt(float(row["coverage_90"]), 2),
                 )
+            )
+            + f"<td class=vabs>{_fmt(float(row['wis']), 3)}"
+            + f"<td class=vrel>{_fmt(float(row['rel_wis']), 2)}"
+            + (
+                f"<span class=mut>{html.escape(zero_shot(r))}</span>"
+                if several
+                else ""
+            )
+            + "".join(
+                f"<td>{_fmt(float(row[k]), 2)}"
+                for k in ("coverage_50", "coverage_90")
             )
             + "</tr>"
             for r, row, done in rows
@@ -1404,7 +1480,8 @@ def validation_table(
         hidden = "" if part == "all" else " hidden"
         out.append(
             f'<table class=vhz data-part="{part}"{hidden}><tr><th>run'
-            "<th>ckpt<th>simulations<th>scored on<th>WIS<th>WIS / zero-shot"
+            "<th>ckpt<th>simulations<th>scored on<th class=vabs>WIS"
+            "<th class=vrel>WIS / own zero-shot"
             f"<th>50% coverage<th>90% coverage</tr>{body}</table>"
         )
     return "".join(out)
@@ -1581,7 +1658,9 @@ def selector_data(
     """Return the shared run and reference selector's data.
 
     Other reference models and each checkpoint's variants are listed
-    after the configured references, off until picked.
+    after the configured references, off until picked. A reference at
+    another Chronos-3 size (`nowcasts.sized`) is listed too, on where the
+    reference it is a size of is.
     """
     refs = [
         {"key": r.key, "label": r.label, "color": r.colour}
@@ -1596,13 +1675,22 @@ def selector_data(
         )
         for m in extra:
             s = m["id"]
-            other = s.startswith("model:") or nowcasts.variant_of(s)
+            other = (
+                s.startswith("model:")
+                or nowcasts.variant_of(s)
+                or nowcasts.SIZED in s
+            )
             if other and not any(r["key"] == s for r in refs):
                 refs.append(
                     {"key": s, "label": m["label"], "color": m["color"]}
                 )
     shown = [r.key for r in ctx.runs] + [
         r.key for r in ctx.references if r.role in ("start", "baseline")
+    ]
+    shown += [
+        r["key"]
+        for r in refs
+        if nowcasts.SIZED in r["key"] and nowcasts.unsized(r["key"])[0] in shown
     ]
     return _json(
         {
@@ -1660,7 +1748,8 @@ def run_status(ctx: Context, run: Run) -> tuple[Status, str, str]:
     block = (
         # Titled with its run, so runs training at once are told apart.
         f"<h3><b>{html.escape(run.label)}</b></h3>"
-        f"<div class=tiles>{tiles}</div>{now}{tput}{timings}"
+        f"<div class=tiles>{tiles}</div>{chunk_status(st)}{now}{tput}"
+        f"{timings}"
         # The trainer's status, views and sources: folded, as the tiles
         # say where the run is.
         "<details class=about>"
@@ -1692,8 +1781,8 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
 
     Each section is (id, title, content, open). Every training run
     (`training_runs`) has its status block; with several, each is a
-    tab's (`run_tabs`), and the bias and LoRA panels show each one's
-    current state. The loss panels mark the first one's checkpoints.
+    tab's (`run_tabs`). The bias and LoRA panels show each one's current
+    state and the loss panels draw each one as live.
 
     Raises
     ------
@@ -1704,7 +1793,7 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         raise ValueError("no runs to show: configure at least one run")
     trains = training_runs(ctx)
     states = [(r, *run_status(ctx, r)) for r in trains]
-    live, st = states[0][0], states[0][1]
+    live = states[0][0]
     if len(states) == 1:
         name, bar, block = live.label, states[0][3], states[0][2]
     else:
@@ -1735,7 +1824,12 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
     }
     parts = [
         ("status", "Status", block, True),
-        ("loss", "Loss", loss_section(ctx, live, st, losses), True),
+        (
+            "loss",
+            "Loss",
+            loss_section(ctx, [(r, s) for r, s, _, _ in states], losses),
+            True,
+        ),
         (
             "bias",
             "Attention bias",

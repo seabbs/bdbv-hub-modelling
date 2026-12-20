@@ -176,7 +176,7 @@ def test_the_validation_table_lists_partial_checkpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(
         page.partial,
         "validation",
-        lambda *_: [("n200", progress, rows)],
+        lambda *_, **__: [("n200", progress, rows)],
     )
     r = runs.make_run("finetuned", str(run), live=True)
     html = page.validation_table([r], {"validation": 8})

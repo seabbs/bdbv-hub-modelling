@@ -19,6 +19,7 @@ from typing import Any
 
 from nowcasteval import labels
 
+from .. import runs as flowruns
 from . import logs, nowcasts, paperstyle, partial
 from . import runs as spec
 from .page import Context
@@ -136,10 +137,14 @@ def build(
         for k, v in (dash.get("studies") or {}).items()
         if k not in hidden_studies
     }
-    run_list = named_runs(
-        workflow_runs(config, local, runs),
-        main=config.get("live_run"),
-        names=dash.get("run_names") or {},
+    run_list = sized_runs(
+        named_runs(
+            workflow_runs(config, local, runs),
+            main=config.get("live_run"),
+            names=dash.get("run_names") or {},
+        ),
+        config,
+        local,
     )
     source = Sources(local, datasets)
     return Context(
@@ -193,6 +198,37 @@ def run_label(entry: Mapping[str, Any]) -> str | None:
     name = paperstyle.model_label(entry.get("paper_model") or RUN_MODEL)
     variant = entry.get("variant")
     return f"{name}, {variant}" if variant else name
+
+
+def sized_runs(
+    run_list: Sequence[spec.Run],
+    config: Mapping[str, Any],
+    local: Mapping[str, str],
+) -> list[spec.Run]:
+    """Give each run its Chronos-3 size and its zero-shot's key.
+
+    As the workflow resolves them (`flowlib.runs.resolve`,
+    `flowlib.runs.zero_shot_key`), so a run is compared with zero-shot of
+    its own size. A run the config cannot resolve, or one on real data
+    alone (no validation simulations), keeps what it knows.
+    """
+    try:
+        resolved = flowruns.resolve(config, local)
+    except (KeyError, TypeError, ValueError):
+        return list(run_list)
+    out = []
+    for r in run_list:
+        found = resolved.get(r.key)
+        if found is not None:
+            key = ""
+            if not found.real:
+                try:
+                    key = flowruns.zero_shot_key(found, config)
+                except (KeyError, TypeError, ValueError):
+                    key = ""
+            r = dataclasses.replace(r, size=found.size, zero_shot=key)
+        out.append(r)
+    return out
 
 
 def named_runs(

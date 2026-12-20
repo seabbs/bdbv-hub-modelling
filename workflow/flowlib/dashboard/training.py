@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ..evaluations import merged_history
-from . import partial
+from . import logs, partial
 from .logs import CACHE, _checkpoint_dirs, _size, prefixes
 from .runs import Run
 
@@ -281,6 +281,174 @@ def views_summary(folder: Path | str) -> dict[str, int] | None:
         "largest_series_before": before,
         "largest_series_after": after,
     }
+
+
+CONSUMED = "consumed.txt"
+"""The trainer's record of each step's blocks, one line a step:
+`<step><TAB><outbreak>:<levels>,...` (`finetune.stream`)."""
+
+
+def consumed_blocks(
+    path: Path, first: int, last: int, read: int = 1 << 16
+) -> tuple[int, int] | None:
+    """Return the blocks of steps `first` to `last` and the last such step.
+
+    From the end of `consumed.txt`, read back only as far as step
+    `first`; None without the file or any such step.
+    """
+    try:
+        f = path.open("rb")
+    except OSError:
+        return None
+    with f:
+        end = f.seek(0, 2)
+        at, lines = end, []
+        while at > 0:
+            at = max(0, at - read)
+            f.seek(at)
+            # The first line read may be cut: kept only from the start.
+            lines = f.read(end - at).splitlines()[1 if at else 0 :]
+            head = lines[0].split(b"\t", 1)[0] if lines else b""
+            if head.isdigit() and int(head) < first:
+                break
+    blocks, seen = 0, None
+    for line in lines:
+        step_text, _, entries = line.partition(b"\t")
+        try:
+            step = int(step_text)
+        except ValueError:
+            continue
+        if first <= step <= last:
+            blocks += entries.count(b",") + 1 if entries else 0
+            seen = step
+    return None if seen is None else (blocks, seen)
+
+
+def _chunk_start(run: logs.RunLog, folder: Path, first: int) -> int | None:
+    """Return the last step before chunk `first`, where the records say.
+
+    The log's start of the chunk (`logs.RunLog.starts`), else the
+    finished chunks' steps where they cover every simulation before it,
+    else the saved checkpoint of those simulations' steps.
+    """
+    start = run.starts().get(first)
+    if start is not None:
+        return start
+    done = sorted(
+        (r for r in run.chunk_times() if r["last"] < first),
+        key=lambda r: r["first"],
+    )
+    expect = 1
+    for r in done:
+        if r["first"] != expect:
+            break
+        expect = r["last"] + 1
+    else:
+        if expect == first:
+            return sum(int(r["steps"]) for r in done)
+    s = CACHE.get(folder / "train" / f"n{first - 1}" / "settings.json")
+    if isinstance(s, dict) and s.get("steps") is not None:
+        return int(s["steps"])
+    return None
+
+
+def chunk_progress(folder: Path | str | None) -> dict[str, Any] | None:
+    """Return how far the trainer is into the chunk it trains, or None.
+
+    The chunk is the one open in the trainer's stored timings
+    (`logs.stored_open_chunk`), else the one the log plans after the
+    status' simulations trained. Its progress is, by what the records
+    hold: the blocks consumed.txt lists for its steps of the blocks the
+    log plans (`kind` "blocks"); else its steps of those planned
+    ("steps"); else, with no plan, its steps against the last finished
+    chunk's, an `estimate`. `trained` is the simulations before the
+    chunk and its share of the chunk's.
+    """
+    if folder is None:
+        return None
+    folder = Path(folder)
+    status = CACHE.get(folder / "train" / "stream-status.json")
+    if not isinstance(status, dict):
+        return None
+    run = logs.RunLog(folder)
+    plans = run.chunks()
+    open_ = logs.stored_open_chunk(folder)
+    finished = run.chunk_times()
+    if open_ and not any(r["first"] == open_["first"] for r in finished):
+        first, last = open_["first"], open_["last"]
+    else:
+        try:
+            before = int(status["outbreaks"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if before not in plans:
+            return None
+        first, last = before + 1, plans[before][0]
+    size = last - first + 1
+    plan = plans.get(first - 1)
+    plan = plan if plan and plan[0] == last else None
+    start = _chunk_start(run, folder, first)
+    out: dict[str, Any] = {"first": first, "last": last, "estimate": False}
+    if start is None:
+        return None
+    step = status.get("step")
+    got = consumed_blocks(
+        folder / "train" / CONSUMED,
+        start + 1,
+        start + (plan[1] if plan else 1 << 40),
+    )
+    if got is not None:
+        step = max(int(step or 0), got[1])
+    into = max(0, int(step or start) - start)
+    blocks = run.blocks().get(first - 1) if plan else None
+    if plan and blocks and got is not None:
+        out |= {"kind": "blocks", "done": got[0], "total": blocks}
+    elif plan and plan[1]:
+        out |= {"kind": "steps", "done": min(into, plan[1]), "total": plan[1]}
+    else:
+        last_done = max(
+            (r for r in finished if r["last"] < first and r.get("steps")),
+            key=lambda r: r["first"],
+            default=None,
+        )
+        if last_done is None:
+            return None
+        out |= {
+            "kind": "estimate",
+            "done": into,
+            "total": int(last_done["steps"]),
+            "estimate": True,
+        }
+    out["fraction"] = min(out["done"] / out["total"], 1.0)
+    out["trained"] = first - 1 + size * out["fraction"]
+    return out
+
+
+def chunk_line(
+    trained: float | None, target: int, got: Mapping[str, Any] | None
+) -> str:
+    """Return the simulations trained and the progress within the chunk.
+
+    `trained` is the trainer's status (whole chunks); `got` is
+    `chunk_progress`'s, None for the simulations trained alone.
+    """
+    head = "Simulations trained " + (
+        "n/a" if trained is None else f"{trained:.0f}/{target}"
+    )
+    if not got:
+        return head
+    what = f"outbreaks {got['first']}-{got['last']}: "
+    share = got["fraction"]
+    if got["kind"] == "estimate":
+        what += (
+            f"{got['done']:,} steps, ≈ {share:.0%} (an estimate, against "
+            f"the last chunk's {got['total']:,} steps)"
+        )
+    else:
+        what += (
+            f"{got['done']:,} of {got['total']:,} {got['kind']} ({share:.0%})"
+        )
+    return f"{head} · {what}"
 
 
 def sims_at(

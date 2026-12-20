@@ -46,9 +46,10 @@ BIAS = re.compile(rf"(\w+?)_? ({NUM}) \[({NUM}), ({NUM})\]")
 
 CHUNK = re.compile(
     r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[train\] outbreaks (\d+)-(\d+): "
-    r"\d+ blocks, \d+ series, (\d+) steps"
+    r"(\d+) blocks, \d+ series, (\d+) steps"
 )
-"""A chunk the trainer plans: its first and last simulation and steps."""
+"""A chunk the trainer plans: its first and last simulation, blocks and
+steps."""
 
 CHUNK_TIME = re.compile(
     r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[train\] chunk time: "
@@ -90,6 +91,7 @@ class Log:
         self.offset = 0
         self._rows: dict[int, dict[str, Any]] = {}
         self._chunks: dict[int, tuple[int, int]] = {}
+        self._blocks: dict[int, int] = {}
         self._times: dict[int, dict[str, Any]] = {}
         self._open: tuple[int, int, int, int] | None = None
         self._resume: tuple[int, int, int] | None = None
@@ -104,6 +106,7 @@ class Log:
             return
         if size < self.offset:
             self.offset, self._rows, self._chunks = 0, {}, {}
+            self._blocks = {}
             self._times, self._open = {}, None
             self._resume, self._start, self._next = None, {}, None
             self._saved = {}
@@ -122,8 +125,9 @@ class Log:
                 continue
             c = CHUNK.match(line)
             if c:
-                a, b, n = map(int, c.groups())
+                a, b, k, n = map(int, c.groups())
                 self._chunks[a - 1] = (b, n)
+                self._blocks[a - 1] = k
                 # The chunk's first step: the resumed step less the
                 # chunk's steps done before it, or where the last ended.
                 before = 0
@@ -196,6 +200,11 @@ class Log:
         self._update()
         return dict(self._chunks)
 
+    def blocks(self) -> dict[int, int]:
+        """Return the planned chunks' blocks: simulations before -> blocks."""
+        self._update()
+        return dict(self._blocks)
+
     def chunk_times(self) -> list[dict[str, Any]]:
         """Return each finished chunk's simulations, steps and time split.
 
@@ -255,6 +264,13 @@ class RunLog:
         merged: dict[int, tuple[int, int]] = {}
         for log in self._each():
             merged |= log.chunks()
+        return merged
+
+    def blocks(self) -> dict[int, int]:
+        """Return every log's planned chunks' blocks (`Log.blocks`)."""
+        merged: dict[int, int] = {}
+        for log in self._each():
+            merged |= log.blocks()
         return merged
 
     def starts(self) -> dict[int, int]:

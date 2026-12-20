@@ -48,6 +48,12 @@ class Run:
     hashes: tuple[str, ...] = ()
     """Checkpoints the run claims beside its folder's saved ones, as a
     report of scored checkpoint folders names them."""
+    size: str = ""
+    """The Chronos-3 size it fine-tunes (`flowlib.runs.Run.size`), "" if
+    unknown."""
+    zero_shot: str = ""
+    """The key of zero-shot's forecasts of its validation simulations at
+    its size (`flowlib.runs.zero_shot_key`), "" if unknown."""
 
 
 @dataclass(frozen=True)

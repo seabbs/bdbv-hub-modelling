@@ -52,8 +52,12 @@ function dates(){var O=ORI(),out=[],n=S.mode==1?(S.nd||O.length):1;
 // ticked ones, each once, so a request never carries every checkpoint.
 // One request a location and set of models at a time, however often drawn.
 var cache={},inflight={},BYM=["series","score","parts","split","byday","stats"];
-function want(loc){var c=cache[C.key+"/"+loc];
- return ticked().map(function(e){return e.id}).filter(function(i,n,a){return a.indexOf(i)==n&&!(c&&c.got[i])}).sort()}
+// Relative to own zero-shot (page/mode.js) fetches each model's zero-shot
+// of its own size too (its meta's `zs`).
+function zsOf(id){var m=C.meta.find(function(x){return x.id==id});return m&&m.zs}
+function want(loc){var c=cache[C.key+"/"+loc],ids=ticked().map(function(e){return e.id});
+ if(window.ftScale=="zs")ids=ids.concat(ids.map(zsOf).filter(Boolean));
+ return ids.filter(function(i,n,a){return a.indexOf(i)==n&&!(c&&c.got[i])}).sort()}
 function needs(loc){return !(C.preload||{})[loc]&&(!cache[C.key+"/"+loc]||want(loc).length>0)}
 // While data load, the last plot stays with a note above it.
 function loading(){if($("gload"))return;var n='<p class=mut id=gload>Loading the nowcasts...</p>';
@@ -183,14 +187,21 @@ function wisChart(d,eff,ds){
  var W_=function(id){return (((R.score||{})[id]||{})[TGT()]||{})[S.src]};
  var X_=function(id){return (((R.stats||{})[id]||{})[TGT()]||{})[S.src]};
  var sel=eff.map(function(e){return e.id}).filter(function(id){return W_(id)&&X_(id)});
- if(!sel.length){$("gwis").innerHTML='<p class=mut>No scores available.</p>';return}
- var com=Object.keys(W_(sel[0])).filter(function(o){return sel.every(function(id){return W_(id)[o]!==undefined&&X_(id)[o]!==undefined})});
+ // Relative to own zero-shot: each model's WIS over its own size's
+ // zero-shot's on the same dates (relative.js); a model whose zero-shot
+ // is not scored is left out, and named.
+ var REL=window.ftScale=="zs",RS=REL?" relative to own zero-shot":"",left=[];
+ if(REL){left=sel.filter(function(id){return !(zsOf(id)&&W_(zsOf(id)))});sel=sel.filter(function(id){return left.indexOf(id)<0})}
+ var leftNote=left.length?'<div class=mut style="font-size:11px">No zero-shot of their size scored, so not shown relative to it: '+left.map(shortLab).join(", ")+'.</div>':'';
+ if(!sel.length){$("gwis").innerHTML='<p class=mut>No scores available'+(REL?' relative to own zero-shot':'')+'.</p>'+leftNote;return}
+ var com=Object.keys(W_(sel[0])).filter(function(o){return sel.every(function(id){return W_(id)[o]!==undefined&&X_(id)[o]!==undefined&&(!REL||W_(zsOf(id))[o]!==undefined)})});
  if(!com.length){$("gwis").innerHTML='<p class=mut>No nowcast dates common to the selected checkpoints.</p>';return}
  var mean=function(f){return sel.map(function(id){var a=com.map(function(o){return f(id,o)});return a.reduce(function(x,y){return x+y},0)/a.length})};
  // WIS parts by row, natural then log scale (log(x+1)), where every common date has them.
  var P_=function(id){return (((R.parts||{})[id]||{})[TGT()]||{})[S.src]};
- var parts=sel.map(function(id){var p=P_(id);if(!p||!com.every(function(o){return p[o]}))return null;
-  return [0,1,2,3,4,5,6].map(function(k){return com.reduce(function(a,o){return a+p[o][k]},0)/com.length})});
+ function pmean(id){var p=P_(id);if(!p||!com.every(function(o){return p[o]}))return null;
+  return [0,1,2,3,4,5,6].map(function(k){return com.reduce(function(a,o){return a+p[o][k]},0)/com.length})}
+ var parts=sel.map(pmean);
  // WIS parts differ by fill, not only shade: dispersion solid,
  // overprediction hatched rising, underprediction hatched falling, in the
  // row's colour; they stack underprediction, dispersion, overprediction
@@ -210,7 +221,7 @@ function wisChart(d,eff,ds){
  function stack(id,y,vals,tot,mx,sc){var x=0,o='';ORDER.forEach(function(k){var v=vals[k],w=v/mx*sc;o+=seg(x,y,w,12,colour(id),k,v,tot);x+=w});return o}
  function key(){var c="var(--fg)";var o=ORDER.map(function(k){return '<span class=lg><svg width=16 height=12 viewBox="0 0 16 12">'+'<rect x=".5" y=".5" width="15" height="11" fill="'+fill(c,k)+'" stroke="'+c+'" stroke-width=".8" /></svg>'+PN[k]+'</span>'}).join("");
   return '<svg width=0 height=0 style="position:absolute">'+defs()+'</svg>'+o}
- var wis=mean(function(id,o){return W_(id)[o]}),c50=mean(function(id,o){return X_(id)[o][0]}),c95=mean(function(id,o){return X_(id)[o][1]}),band=sel.map(function(id){return com.every(function(o){return X_(id)[o][3]==90})?90:95}),bias=mean(function(id,o){return X_(id)[o][2]});
+ var wis=REL?sel.map(function(id){return relMean(W_(id),W_(zsOf(id)),com)}):mean(function(id,o){return W_(id)[o]}),c50=mean(function(id,o){return X_(id)[o][0]}),c95=mean(function(id,o){return X_(id)[o][1]}),band=sel.map(function(id){return com.every(function(o){return X_(id)[o][3]==90})?90:95}),bias=mean(function(id,o){return X_(id)[o][2]});
  function shortLab(id){var m=C.meta.find(function(x){return x.id==id});if(!m)return id;var r=RUNS.find(function(r){return r.key==m.run});return r?r.label+" n"+m.n:m.label}
  // Each row's swatch is its plot line (colour and dash); the text stays in text colour.
  var rk={};eff.forEach(function(e){rk[e.id]=e.run=="ref"?0:e.rank});
@@ -218,14 +229,15 @@ function wisChart(d,eff,ds){
  // Two panels a row (.gscores), one on a narrow card: each takes its share.
  var CW=$("gwis").clientWidth,NC=scoreCols(CW),W=Math.max(200,Math.floor((CW-16*(NC-1))/NC)),RH=30;
  function rows(title,body,H,k,after){return '<div class=gsc><h3>'+title+ftInfo(k)+'</h3><svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'">'+body+'</svg>'+(after||'')+'</div>'}
- // mean WIS
- var mx=Math.max.apply(null,wis)*1.05,h1='';
+ // mean WIS; relative to own zero-shot, plain bars with 1 marked
+ var mx=Math.max.apply(null,wis.concat(REL?[1]:[]))*1.05,h1='';
+ function one(m,H){return REL?'<line x1="'+(W-48)/m+'" x2="'+(W-48)/m+'" y1="0" y2="'+H+'" class=mark />':''}
  sel.forEach(function(id,i){var y=2+i*RH,w=wis[i]/mx*(W-48);
-  h1+=lab(id,y)+(parts[i]?stack(id,y+12,parts[i].slice(0,3),wis[i],mx,W-48):'<rect x="0" y="'+(y+12)+'" width="'+w+'" height="12" fill="'+colour(id)+'" />')+'<text x="'+(w+4)+'" y="'+(y+22)+'" class=ax>'+fmt(wis[i])+'</text>'});
+  h1+=lab(id,y)+(parts[i]&&!REL?stack(id,y+12,parts[i].slice(0,3),wis[i],mx,W-48):'<rect x="0" y="'+(y+12)+'" width="'+w+'" height="12" fill="'+colour(id)+'" />')+'<text x="'+(w+4)+'" y="'+(y+22)+'" class=ax>'+fmt(wis[i])+'</text>'});
  // mean WIS on the log scale, where the rows have it
- var lg=sel.map(function(id,i){return parts[i]?parts[i][3]:null}),lmx=Math.max.apply(null,lg.filter(function(v){return v!==null}).concat([0]))*1.05,h4='';
+ var lg=sel.map(function(id,i){if(!parts[i])return null;if(!REL)return parts[i][3];var z=pmean(zsOf(id));return z&&z[3]?parts[i][3]/z[3]:null}),lmx=Math.max.apply(null,lg.filter(function(v){return v!==null}).concat([REL?1:0]))*1.05,h4='';
  sel.forEach(function(id,i){if(lg[i]===null)return;var y=2+i*RH,w=lg[i]/lmx*(W-48);
-  h4+=lab(id,y)+stack(id,y+12,parts[i].slice(4,7),lg[i],lmx,W-48)+'<text x="'+(w+4)+'" y="'+(y+22)+'" class=ax>'+fmt(lg[i])+'</text>'});
+  h4+=lab(id,y)+(REL?'<rect x="0" y="'+(y+12)+'" width="'+w+'" height="12" fill="'+colour(id)+'" />':stack(id,y+12,parts[i].slice(4,7),lg[i],lmx,W-48))+'<text x="'+(w+4)+'" y="'+(y+22)+'" class=ax>'+fmt(lg[i])+'</text>'});
  // coverage of the 50% and outer intervals: 90% where the forecasts have
  // 5% and 95% quantiles, else 95% (the German hub's); nominal lines dashed
  var cw=W-36,h2='',outs=band.filter(function(b,i){return band.indexOf(b)==i}).sort();
@@ -257,6 +269,8 @@ function wisChart(d,eff,ds){
  // Grouped bars (bars.js): a group per part, a bar per model, the value
  // above each bar.
  var hz=sel.map(pool),grp=[];
+ if(REL)hz=hz.map(function(r,i){var z={};pool(zsOf(sel[i])).forEach(function(x){z[x[1]]=x[2]});
+  return r.filter(function(x){return z[x[1]]}).map(function(x){return [x[0],x[1],x[2]/z[x[1]]]})});
  hz.forEach(function(r){r.forEach(function(x){if(grp.indexOf(x[1])<0)grp.push(x[1])})});
  grp.sort(function(a,b){return (a=="now"?-1:+a.slice(3))-(b=="now"?-1:+b.slice(3))});
  var H5=Math.max(170,H2),gb=groupedBars(grp,sel.map(function(id,i){var v={};hz[i].forEach(function(x){v[x[1]]=x[2]});return {id:id,values:v}}),W,H5),h5='';
@@ -272,10 +286,11 @@ function wisChart(d,eff,ds){
  // WIS by day of the horizon: one line a model, the mean over the
  // common nowcast dates of each day's WIS (d.byday), days in the horizon shown.
  var B_=function(id){return (((d.byday||{})[id]||{})[TGT()]||{})[S.src]};
- var lines=sel.map(function(id){var b=B_(id)||{},acc={};
+ function dayLine(id){var b=B_(id)||{},acc={};
   com.forEach(function(o){var e=b[o]||{};Object.keys(e).forEach(function(k){var kk=+k;
    if(HR&&((HR[1]!==null&&kk<HR[1])||(HR[2]!==null&&kk>HR[2])))return;acc[kk]=acc[kk]||[0,0];acc[kk][0]+=e[k];acc[kk][1]++})});
-  return Object.keys(acc).map(Number).sort(function(a,b){return a-b}).map(function(k){return [k,acc[k][0]/acc[k][1]]})});
+  return Object.keys(acc).map(Number).sort(function(a,b){return a-b}).map(function(k){return [k,acc[k][0]/acc[k][1]]})}
+ var lines=sel.map(function(id){return REL?relLine(dayLine(id),dayLine(zsOf(id))):dayLine(id)});
  var allp=lines.reduce(function(a,l){return a.concat(l)},[]),h6='',H6=Math.max(H2,150);
  if(allp.length){var kx0=Math.min.apply(null,allp.map(function(p){return p[0]})),kx1=Math.max.apply(null,allp.map(function(p){return p[0]})),wy=Math.max.apply(null,allp.map(function(p){return p[1]}))*1.05||1;
   var L6=40,B6=18,sxk=function(k){return L6+(kx1==kx0?0.5:(k-kx0)/(kx1-kx0))*(W-L6-6)},syw=function(v){return 4+(1-v/wy)*(H6-B6-4)};
@@ -284,14 +299,14 @@ function wisChart(d,eff,ds){
   [kx0].concat([-28,-21,-14,-7,0,7,14,21,28],[kx1]).filter(function(k,i,a){return k>=kx0&&k<=kx1&&a.indexOf(k)==i&&(k%7==0||k==kx0||k==kx1)&&!(k!=kx0&&k!=kx1&&(Math.abs(k-kx0)<4||Math.abs(k-kx1)<4))}).forEach(function(k){h6+='<text x="'+sxk(k)+'" y="'+(H6-4)+'" text-anchor=middle class=ax>'+k+'</text>'});
   lines.forEach(function(l,i){if(!l.length)return;var id=sel[i];
    h6+='<polyline points="'+l.map(function(p){return sxk(p[0])+","+syw(p[1])}).join(" ")+'" fill=none stroke="'+colour(id)+'" stroke-width=1.8'+lineDash(id,rk[id]||0)+'><title>'+shortLab(id)+'</title></polyline>'})}
- var byDay=allp.length?'<div class=gsc><h3>'+C.metric+' by day of the horizon'+(HR?' ('+HR[0]+')':'')+'</h3><svg viewBox="0 0 '+W+' '+H6+'" width="'+W+'" height="'+H6+'">'+h6+'</svg><div class=mut style="font-size:11px">days from the nowcast date; 0 marked</div></div>':'';
+ var byDay=allp.length?'<div class=gsc><h3>'+C.metric+' by day of the horizon'+(HR?' ('+HR[0]+')':'')+RS+'</h3><svg viewBox="0 0 '+W+' '+H6+'" width="'+W+'" height="'+H6+'">'+h6+'</svg><div class=mut style="font-size:11px">days from the nowcast date; 0 marked</div></div>':'';
  var any=parts.some(function(p){return p});
  // One legend on top: the three parts' fills, labelled, in stack order;
  // its hidden defs hold every bar's pattern once.
  var top=(any?'<div style="font-size:11px">'+key()+'</div>':'<svg width=0 height=0 style="position:absolute">'+defs()+'</svg>');
- $("gwis").innerHTML=top+'<div class=gscores style="grid-template-columns:repeat('+NC+',minmax(0,1fr))">'+rows("mean "+C.metric,h1,H2,"wis")+(any?rows("mean "+C.metric+" on the log scale, log(x + 1)",h4,H2,"logwis"):'')+rows("coverage 50% and "+outs.join("% or ")+"% (dashed: nominal)",h2,H2,"coverage")+rows("bias (+: forecast above truth)",h3,H2,"biasscore")
-  +rows(C.metric+" by part of the horizon",h5,H5,"wissplit",'<div style="font-size:11px">'+hzKey+'</div>'+hzNote)+byDay+'</div>'
-  +'<div class=mut style="font-size:11px">'+com.length+' common nowcast dates</div>';
+ $("gwis").innerHTML=top+'<div class=gscores style="grid-template-columns:repeat('+NC+',minmax(0,1fr))">'+rows("mean "+C.metric+RS,h1+one(mx,H2),H2,"wis")+(any?rows("mean "+C.metric+" on the log scale, log(x + 1)"+RS,h4+one(lmx,H2),H2,"logwis"):'')+rows("coverage 50% and "+outs.join("% or ")+"% (dashed: nominal)",h2,H2,"coverage")+rows("bias (+: forecast above truth)",h3,H2,"biasscore")
+  +rows(C.metric+" by part of the horizon"+RS,h5,H5,"wissplit",'<div style="font-size:11px">'+hzKey+'</div>'+hzNote)+byDay+'</div>'
+  +'<div class=mut style="font-size:11px">'+com.length+' common nowcast dates</div>'+leftNote;
 }
 function chips(){var h='';
  RUNS.forEach(function(r){if(!isOn(r.key))return;var all=ofRun(r.key),ch=chosen(r.key);
@@ -344,6 +359,8 @@ function build(){
   var ids=chosen(k).slice(),i=ids.indexOf(id);if(i>=0){if(ids.length>1)ids.splice(i,1)}else ids.push(id);S.chk[k]=ids;draw()};
  draw()}
 window.addEventListener("ftsel",function(){draw()});
+// The score scale (page/mode.js): redrawn when it changes.
+var SCALE=window.ftScale;window.addEventListener("ftmode",function(){if(window.ftScale===SCALE)return;SCALE=window.ftScale;draw()});
 // New data from the server (live.js): keep every control, refetch the models shown.
 window.addEventListener("ftdata",function(e){if(e.detail!=="nowcasts")return;D=JSON.parse($("gdata").textContent);DSS=D.datasets;RUNS=D.runs;C=cur();
  // Every model is fetched afresh; the plot keeps the old data till then.

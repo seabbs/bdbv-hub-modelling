@@ -10,6 +10,8 @@ shared by every run (`<ROOT>/rounds/r<N>/`).
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -142,6 +144,47 @@ def resolve(
                 f"run {name} takes its steps from {source}, not in `runs`"
             )
     return out
+
+
+ZERO_SHOT_MODEL = "foundation_zeroshot"
+"""Zero-shot Chronos-3, every run's validation reference."""
+
+
+def scored_validation_seeds(run: Run, config: Mapping[str, Any]) -> list[int]:
+    """Return the validation seeds whose batches hold the scored outbreaks.
+
+    The run's validation round's seeds (`training.Training.held_seeds`),
+    as many as hold `score.validation.outbreaks`.
+    """
+    sim = config["simulate"]
+    seeds = segments.round_seeds(
+        int(run.ft["validation_round"]), sim["seed_base"], sim["batches"]
+    )
+    outbreaks = config["score"]["validation"]["outbreaks"]
+    return seeds[: -(-outbreaks // sim["batch"])]
+
+
+def zero_shot_key(
+    run: Run, config: Mapping[str, Any], model: str = ZERO_SHOT_MODEL
+) -> str:
+    """Return the key of a zero-shot model's forecasts of a run's validation.
+
+    A hash of the scored seeds, outbreaks, draws and model, and the run's
+    Chronos-3 size where it is not the default: the folder
+    `validation-synthetic/zero-shot-<key>` (rules/common.smk), so each
+    size has its own.
+    """
+    val = config["score"]["validation"]
+    what: dict[str, Any] = {
+        "seeds": scored_validation_seeds(run, config),
+        "outbreaks": val["outbreaks"],
+        "samples": val["samples"],
+        "model": model,
+    }
+    if run.size != SIZE:
+        what["size"] = run.size
+    text = json.dumps(what, sort_keys=True).encode()
+    return hashlib.sha256(text).hexdigest()[:12]
 
 
 def trained(config: Mapping[str, Any], found: Mapping[str, Run]) -> list[str]:

@@ -635,7 +635,10 @@ LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard LOCAL=1 RUN=finetuned
 
 It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active first.
 Every run whose trainer runs shows its current status, checkpoint table, attention bias and LoRA update.
+Its status block also shows how far it is into the chunk it trains, as the trainer's status counts a chunk only once it is trained: the blocks consumed.txt lists of those the log plans for the chunk, else its steps of those planned, else its steps against the last finished chunk's, marked an estimate.
+The next checkpoint's ETA counts that share of the chunk.
 With several training at once, the top bar has a tab for each and one for all.
+The loss panels draw every training run alike, each with its checkpoint marks and zoom: "all runs" overlays them, and a run's tab shows that run.
 `--run NAME` shows only the named runs, and `--ref` adds references.
 `task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
 
@@ -649,7 +652,10 @@ A checkpoint's scores are made in shard jobs, then joined.
 Until the join, the page shows what the finished shards have written, marked partial with the shards done (`flowlib.dashboard.partial`).
 The German and Ebola nowcast panels read each date or release as it is written, and their means are over the dates every model shown has.
 A partial validation loss is over the finished shards' blocks, relative to step 0 on the same blocks.
-A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot on the same outbreaks.
+A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot of the run's own Chronos-3 size on the same outbreaks.
+Every size forecasts the same outbreaks, so the run's zero-shot is found by its key (`flowlib.runs.zero_shot_key`, as the workflow names its folder).
+A zero-shot reference of another size (`reference-<size>` in the nowcast caches) is a series of its own, labelled with its size wherever more than one size is shown.
+The score panels and the validation WIS table show scores as absolute by default, or relative to own zero-shot: each model's scores divided by zero-shot of its own size on the same rows.
 The Ebola skill table lists a checkpoint still forecasting with its shards and releases done, its skill blank until it is scored.
 
 The simulations page (`/sims/`, `flowlib.dashboard.sims`) reads each round's `rounds/r<N>/sims/` and each run's `runs/<run>/sims/`.
