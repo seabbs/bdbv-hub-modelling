@@ -297,6 +297,10 @@ NOWCAST_SHARDS = "nowcast-shards"
 """The score cache's folder of the stamps of `NOWCAST_CACHE`'s fits of
 the German development dates, one a shard (`nowcast_shard`)."""
 
+CPU_SHARDS = "cpu-shards"
+"""A German unit folder's stamps of a reference's models forecast on
+CPUs (`cpu_shards`), one a shard."""
+
 NOWCAST_WORKER_MB = 2048
 """The least memory (MB) of each worker fitting German nowcasts, an
 estimate: the triangle, a chunk of dates' tasks and their nowcasts. Its
@@ -447,7 +451,10 @@ class Scoring:
         # shards. A unit on a GPU of its own runs whole, in one process
         # (`compute.whole_units`): one shard, every date, its model and
         # data loaded once; a stopped unit resumes from its per-date cache.
+        # So are a reference's models that need no GPU (`cpu_shards`), and
+        # the synthetic references' nowcasts in `validation_shards`.
         self.nowcast_shard_count = self.germany_shard_count
+        self.synthetic_nowcast_shard_count = self.validation_shards
         if self.whole(self.germany_forecast.gpu):
             self.germany_shard_count = 1
             # Its workers feed its card (`compute.GPU_UNIT_WORKERS`).
@@ -575,6 +582,54 @@ class Scoring:
         shards = range(self.nowcast_shard_count) if whole else [wc.shard]
         return [f"{self.cache}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
 
+    def cpu_shards(self, wc: Any) -> list[str]:
+        """Return the stamps of a reference unit's CPU models of a shard.
+
+        A reference's models that need no GPU (randomwalknowcast,
+        `nowcastgermany.checkpoint.cpu_models`) are forecast on CPUs in
+        `nowcast_shard_count` shards (rule score_germany_cpu_shard), as
+        the nowcasts are: a unit's shard reads its own, a whole unit's
+        every one. None for a checkpoint, which has none, or where the
+        shard or its unit is done (`nowcast_shard`).
+        """
+        if wc.label not in self.reference_labels():
+            return []
+        stamps = self.nowcast_shard(wc)
+        unit = f"{self.cache}/{GERMANY_UNIT}/{CPU_SHARDS}"
+        return [f"{unit}/{wc.label}-{Path(p).stem}.done" for p in stamps]
+
+    def synthetic_nowcasts(self, wc: Any, folder: str) -> list[str]:
+        """Return the stamps of a synthetic reference shard's nowcasts.
+
+        Fitted on CPUs (rule validation_synthetic_nowcasts_shard) in
+        `synthetic_nowcast_shard_count` shards into `folder`'s
+        `NOWCAST_SHARDS`: a shard reads its own, a whole run's (one
+        shard) every one. None where the shard or the reference is done:
+        making the stamps would make them run again.
+        """
+        done = [
+            f"{folder}/forecasts.csv.gz",
+            f"{folder}/shards/{wc.shard}.csv.gz",
+        ]
+        if any(Path(p).exists() for p in done):
+            return []
+        count = self.synthetic_nowcast_shard_count
+        whole = self.validation_shards < count
+        shards = range(count) if whole else [int(wc.shard)]
+        return [f"{folder}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
+
+    def base_priority(self, wc: Any) -> float:
+        """Return a step-0 unit's priority (`flowlib.compute`'s order).
+
+        `evaluation_priority`, but in a size's zero-shot GPU job
+        (`compute.grouped_gpu`) `compute.REFERENCE_PRIORITY`: Snakemake
+        ranks a group job by its highest member, so a zero-shot job then
+        never outranks a checkpoint's when the scoring GPU frees.
+        """
+        if compute.grouped_gpu(self.local):
+            return compute.REFERENCE_PRIORITY
+        return self.evaluation_priority(wc)
+
     def nowcast_env(
         self,
         wc: Any,
@@ -583,6 +638,18 @@ class Scoring:
     ) -> str:
         """Return `unit_env` for the German nowcasts: on the CPU."""
         return self._env(self.forecast.on("cpu"), threads, resources, wc)
+
+    def cpu_unit_env(
+        self,
+        wc: Any,
+        threads: int,
+        resources: Any,
+    ) -> str:
+        """Return `nowcast_env` for a reference's CPU models alone.
+
+        `SCORE_MODELS=cpu` (`nowcastgermany.checkpoint.MODELS_ENV`).
+        """
+        return f"{self.nowcast_env(wc, threads, resources)} SCORE_MODELS=cpu"
 
     def base_shards(self, wc: Any) -> list[str]:
         """Return step 0's shard files (`eval_shards` of them)."""
