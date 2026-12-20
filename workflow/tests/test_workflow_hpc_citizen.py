@@ -27,8 +27,9 @@ def test_the_slurm_profile_caps_jobs_submissions_and_polling():
     assert int(n) <= 30
     assert got["seconds-between-status-checks"] >= 60
     assert got["max-status-checks-per-second"] <= 1
-    # Local rules (bookkeeping and the fetches) one at a time.
-    assert got["local-cores"] == 1
+    # Snakemake does not read `local-cores` on Slurm: the local rules'
+    # pool is sized by `--cores` (test_workflow_slurm_local_jobs).
+    assert "local-cores" not in got
 
 
 def test_the_many_small_simulations_go_several_to_a_job():
@@ -119,7 +120,10 @@ def _planned_cores(monkeypatch, cfg: dict[str, str]) -> str:
     monkeypatch.setattr(doctor.subprocess, "run", run)
     doctor.plan(cfg, "all")
     argv = seen[0]
-    return argv[argv.index("--cores") + 1]
+    # The last `--cores` is the one Snakemake takes: the plan's, after a
+    # Slurm run's local pool (compute.LOCAL_JOBS).
+    at = len(argv) - 1 - argv[::-1].index("--cores")
+    return argv[at + 1]
 
 
 def test_the_slurm_footprint_plans_the_profile_s_threads(monkeypatch):

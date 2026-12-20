@@ -825,6 +825,7 @@ A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflo
 
 - The profile is `workflow/profiles/slurm/config.yaml` (threads, runtimes, groups); each rule's memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
 - Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), and each checkpoint is the output of a wait on the controller (`await_segment`), so its scoring is submitted as it lands.
+  Every checkpoint's wait runs at once: the controller's local rules run in a pool sized by `--cores` (`flowlib.compute.LOCAL_JOBS`), and each wait holds one of `--jobs`' places while it waits.
   The trainer's job waits on its first segment's batches alone and streams the later ones as they land.
   A wait starts once its segment's batches exist and gives up after 15 minutes with no run's trainer queued or running (`trainrun.GRACE_S`).
 - `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its units whole in turn, and every zero-shot unit of one Chronos-3 size (the run's zero-shot validation loss and forecasts, the synthetic references, the German reference and the zero-shot check and Ebola forecasts) in one GPU job, so a size waits for a GPU and loads its model once (`flowlib.compute.score_group`). The baselines (randomwalknowcast's check forecasts) run on CPUs. `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.

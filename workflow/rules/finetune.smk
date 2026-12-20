@@ -280,6 +280,9 @@ rule await_segment:
     # A wait, not work: it takes none of the controller's cores, so
     # every checkpoint still to land waits at once.
     threads: 0
+    # Nor one of the run's jobs' places (compute.WAIT_RESOURCES).
+    resources:
+        **compute.WAIT_RESOURCES,
     params:
         train=lambda wc: train_dir(wc.run),
         incomplete=".snakemake/incomplete",
