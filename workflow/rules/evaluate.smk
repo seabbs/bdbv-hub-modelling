@@ -402,6 +402,10 @@ rule run_progress:
 RUN_SYNTHETIC = (
     "PYTHONPATH=paper uv run --group chronos python paper/scripts/run_synthetic.py"
 )
+# In the forecasts' environment, whose versions key the nowcasts.
+PRIME_SYNTHETIC = (
+    "PYTHONPATH=paper uv run --group chronos python paper/scripts/prime_synthetic.py"
+)
 VALIDATION_SHARD_BENCHMARK = (
     f"{TRAIN}/benchmarks/validation_synthetic_shard/n{{n}}-{{shard}}.tsv"
 )
@@ -505,10 +509,6 @@ rule validation_synthetic_base:
 REFERENCE_SHARD_BENCHMARK = (
     f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_reference_shard/"
     "{prefix}-{key}-{shard}.tsv"
-)
-# In the forecasts' environment, whose versions key the nowcasts.
-PRIME_SYNTHETIC = (
-    "PYTHONPATH=paper uv run --group chronos python paper/scripts/prime_synthetic.py"
 )
 
 
