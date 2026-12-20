@@ -26,15 +26,16 @@ task's LOCAL=1, does the same for a run on this machine instead):
     hpc.py stop [--variant V]  stop the controller (of one variant); work
                      jobs already running finish
     hpc.py results [--run R]  copy what the HPC run keeps (the rounds'
-                     simulations but the test round's, not the runs'
-                     links to them, trainer state, blocks or caches; of
+                     simulations but the test round's, the runs' links
+                     to them, not trainer state, blocks or caches; of
                      run R alone if given) into this machine's ROOT, as
                      the HPC lays it out with its file times, with the
                      staged copies of its checkpoints, so the paper,
                      dashboard and releases read it as a run here. It
-                     never overwrites a newer file here, deletes nothing,
-                     and stops on a run whose checkpoints here have other
-                     settings than the HPC's
+                     never overwrites a newer file here but a code key's
+                     file or a run's link, deletes nothing, and stops on
+                     a run whose checkpoints here have other settings
+                     than the HPC's
     hpc.py release --run R [--ck DIR] [--force] [--dry-run]
                      bring run R home (`results --run R`; DIR too, where
                      it is under the HPC's ROOT), then release its
@@ -114,11 +115,12 @@ LEFT = (
     "jax-cache",
     "dashboard/sims",
 )
-"""What `results` leaves on the cluster, under ROOT: the runs' links to
-their rounds' batches, trainer state, cut blocks, compile caches and
-simulation summaries. The rounds' simulations come home, as the paper's
-simulation figures, the round summaries and the validation forecasts'
-inputs read them; the test round's never do (`config_test_round`)."""
+"""What `results` leaves on the cluster, under ROOT: trainer state, cut
+blocks, compile caches and simulation summaries. The rounds' simulations
+come home, as the paper's simulation figures, the round summaries and the
+validation forecasts' inputs read them; the test round's never do
+(`config_test_round`). The runs' links to their rounds' batches come
+after the rest, with the HPC's times (`rsync_stamps`)."""
 
 ENDPOINTS = "output/endpoints"
 """Where a checkout stages endpoints (the workflow config's `local_root`),
@@ -805,11 +807,42 @@ def staged_tags(root: Path, run: str = "") -> list[str]:
     return sorted(tags)
 
 
+STAMPS = ("keys", "scores/keys")
+"""The code keys' files under ROOT (`flowlib.scoring.key_file`), each
+named by its key, which `rsync_stamps` brings with the HPC's times."""
+
+
+def rsync_stamps(host: str, root: str, local: Path, run: str = "") -> list[str]:
+    """Return the rsync of the files whose names say what they stand for.
+
+    The code keys' files (`STAMPS`) and the runs' links to their rounds'
+    batches (run `run`'s alone if given), which the validation forecasts
+    read. A copy made here first is dated here, after the HPC's outputs
+    made from them, which would then run again; so these come over with
+    the HPC's times (`-a`) whatever their time here (no `--update`).
+    Deleting nothing.
+    """
+    runs = run or "*"
+    return [
+        "rsync",
+        "-az",
+        *(f"--include=/{d}/***" for d in STAMPS),
+        "--include=/scores/",
+        "--include=/runs/",
+        f"--include=/runs/{runs}/",
+        f"--include=/runs/{runs}/sims/***",
+        "--exclude=*",
+        f"{host}:{root}/",
+        f"{local}/",
+    ]
+
+
 def results(run: str = "") -> int:
     """Copy what the HPC run keeps into this machine's ROOT.
 
-    Run `run`'s alone if given, then its checkpoints' staged copies
-    (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
+    Run `run`'s alone if given, then the code keys and the runs' links
+    with the HPC's times (`rsync_stamps`), then its checkpoints' staged
+    copies (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
     here has checkpoints of other settings than the HPC's (`clashes`).
     """
     cfg = localconfig.read()
@@ -834,6 +867,8 @@ def results(run: str = "") -> int:
         return 1
     here.mkdir(parents=True, exist_ok=True)
     done = subprocess.run(rsync_results(host, root, here, run))
+    if not done.returncode:
+        done = subprocess.run(rsync_stamps(host, root, here, run))
     if done.returncode or not (tags := staged_tags(here, run)):
         return done.returncode
     staged = CHECKOUT / ENDPOINTS

@@ -13,14 +13,14 @@ import re
 import shlex
 import sys
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol
 
 from nowcastfoundation.forecaster import FINETUNED_ENV, REALDATA_ENV
 from nowcastfoundation.selection import SELECTION_FILE, read_selection
-from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
+from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE, reference_label
 
 from paperfigs.checkpoints import ABLATIONS
 from paperpipe.config import run_settings, run_studies
@@ -162,11 +162,23 @@ class PaperFlow:
         at, or a `file` the workflow writes.
     realdata_after : str
         The last BDBV release the real-data models trained on.
+    reads_only : bool
+        Whether this machine reads what the fine-tuning workflow's
+        machine scores, as one that does not train (`finetune` not in
+        TARGETS) does: a German unit, a run's German tables or its
+        validation scores not made there are pending, never made here.
+    unit_inputs : callable, optional
+        The files a German unit, by its key name (a reference label, or
+        `<run>-n<N>` for a run's checkpoint), is made from that no unit
+        makes: its code key's file and the German data. A done stamp
+        older than any is made again.
     """
 
     config: Mapping[str, Any]
     evidence: Mapping[str, Mapping[str, str]]
     realdata_after: str
+    reads_only: bool = False
+    unit_inputs: Callable[[str], list[str]] | None = None
 
     @classmethod
     def load(
@@ -175,6 +187,8 @@ class PaperFlow:
         evidence: Mapping[str, Mapping[str, str]],
         root: Path,
         expand: Any,
+        local: Mapping[str, str] | None = None,
+        unit_inputs: Callable[[str], list[str]] | None = None,
     ) -> PaperFlow:
         """Check the config and settle what it leaves to the machine.
 
@@ -198,6 +212,12 @@ class PaperFlow:
             `packages/nowcastfoundation/config/finetune.toml`.
         expand : callable
             Expands machine settings such as `$ROOT` in a folder.
+        local : mapping, optional
+            This machine's settings (`flowlib.localconfig.read`): with no
+            `finetune` in its TARGETS it reads the workflow's scores only
+            (`reads_only`). None: a machine that makes them.
+        unit_inputs : callable, optional
+            A German unit's inputs no unit makes, by its key name.
 
         Returns
         -------
@@ -274,7 +294,12 @@ class PaperFlow:
             else entry
             for name, entry in evidence.items()
         }
-        return cls(config, evidence, str(after))
+        local = local or {}
+        reads_only = (
+            bool(local)
+            and "finetune" not in str(local.get("TARGETS", "")).split()
+        )
+        return cls(config, evidence, str(after), reads_only, unit_inputs)
 
     # Settings ------------------------------------------------------------
 
@@ -564,13 +589,109 @@ class PaperFlow:
             Path(runs_dir) / run / "train" / f"n{n}" / "settings.json"
         ).exists()
 
+    def _unit_made(self, folder: str | Path, name: str, key: str = "") -> bool:
+        """Return whether German unit `name` in `folder` is made.
+
+        Its done stamp (rules score_germany, score_run_germany), no older
+        than the inputs no unit makes (`unit_inputs`, by its key name
+        `key`, else `name`), each there: else its rules would run again.
+        """
+        done = Path(folder) / f"{name}.done"
+        if not done.is_file():
+            return False
+        made = done.stat().st_mtime
+        inputs = self.unit_inputs(key or name) if self.unit_inputs else []
+        return all(
+            Path(f).is_file() and Path(f).stat().st_mtime <= made
+            for f in inputs
+        )
+
+    def _unit_ready(self, folder: str | Path, name: str, key: str = "") -> bool:
+        """Return whether a build here may read German unit `name`.
+
+        Always where this machine makes what is missing; else once made
+        (`reads_only`, `_unit_made`).
+        """
+        return not self.reads_only or self._unit_made(folder, name, key)
+
+    def _saved_prefixes(self, run: str) -> list[int]:
+        """Return run `run`'s saved checkpoints under `runs_dir`."""
+        runs_dir = self.config.get("runs_dir")
+        entry = (self.config.get("runs") or {}).get(run) or {}
+        prefixes = entry.get("prefixes") or self.config["finetune"]["prefixes"]
+        return [
+            int(n)
+            for n in prefixes
+            if runs_dir
+            and (
+                Path(runs_dir) / run / "train" / f"n{n}" / "settings.json"
+            ).exists()
+        ]
+
+    def _run_tables_ready(self, run: str) -> bool:
+        """Return whether a build here may read run `run`'s German tables.
+
+        The workflow's rules run_table, daily_table and horizon_table
+        read its references at its size and each saved checkpoint's unit:
+        where this machine reads the workflow's scores (`reads_only`),
+        once each is made.
+        """
+        runs_dir = self.config.get("runs_dir")
+        if not self.reads_only or not runs_dir:
+            return True
+        entry = (self.config.get("runs") or {}).get(run) or {}
+        size = entry.get("size") or self.config["finetune"]["size"]
+        at = reference_label(str(size)).removeprefix(REFERENCE)
+        units = self.germany["units"]
+        own = f"{runs_dir}/{run}/scores/{GERMANY_UNIT}"
+        return all(
+            self._unit_made(units, f"{label}{at}")
+            for label in self.config["score"]["reference"]
+        ) and all(
+            self._unit_made(own, f"n{n}", f"{run}-n{n}")
+            for n in self._saved_prefixes(run)
+        )
+
+    def _validation_ready(self, run: str) -> bool:
+        """Return whether a build here may read run `run`'s validation scores.
+
+        The workflow's rule validation_scores reads zero-shot's and each
+        saved checkpoint's forecasts of the run's validation simulations,
+        which take days: where this machine reads the workflow's scores
+        (`reads_only`), once the table and each of those checkpoints'
+        forecasts are made.
+        """
+        if not self.reads_only:
+            return True
+        where = Path(self.config["runs_dir"]) / run
+        return (where / "reports" / "validation-scores.csv").is_file() and all(
+            (
+                where / "train" / f"n{n}" / "validation-synthetic.csv.gz"
+            ).is_file()
+            for n in self._saved_prefixes(run)
+        )
+
+    def _paper_runs(self) -> list[str]:
+        """Return the runs the comparison tables read.
+
+        The live run and each comparison's (the workflow's rules
+        comparison and compare_daily).
+        """
+        runs = [
+            self.config.get("live_run"),
+            *(self.config.get("comparisons") or {}).values(),
+        ]
+        return list(dict.fromkeys(r for r in runs if r))
+
     def ready_evidence(self, names: Iterable[str]) -> list[str]:
         """Return the evidence entries of `names` that can be read now.
 
         An entry whose file is in a run's training folder under
         `runs_dir` (`<run>/train/`) is of its whole training: it waits on
         the run's final checkpoint, and its result is pending until then,
-        so a build never trains the run for it.
+        so a build never trains the run for it. One in `runs_dir` itself
+        is of the runs' German tables (`_paper_runs`): it waits on each
+        of those (`_run_tables_ready`).
         """
         runs_dir = self.config.get("runs_dir")
         out = []
@@ -584,6 +705,14 @@ class PaperFlow:
                     run.name, -1
                 ):
                     continue
+            if (
+                runs_dir
+                and path.parent == Path(runs_dir)
+                and not all(
+                    self._run_tables_ready(r) for r in self._paper_runs()
+                )
+            ):
+                continue
             out.append(name)
         return out
 
@@ -619,13 +748,19 @@ class PaperFlow:
                 "loss": f"{where}/progress/loss.csv",
                 "seven_day": f"{where}/progress/seven-day.csv",
                 "bdbv": f"{where}/progress/bdbv.csv",
-                "horizons": f"{where}/horizon-scores.csv",
             }
+            # Its German scores by horizon, once its units can be read.
+            if self._run_tables_ready(run):
+                files["horizons"] = f"{where}/horizon-scores.csv"
             # A simulated run's checkpoints on its validation simulations
             # (workflow rule validation_scores), once its first checkpoint
             # is saved: zero-shot there is keyed by its settings.
             entry = (self.config.get("runs") or {}).get(run) or {}
-            if entry.get("data") != "real" and self._saved(run, 0):
+            if (
+                entry.get("data") != "real"
+                and self._saved(run, 0)
+                and self._validation_ready(run)
+            ):
                 files["validation"] = f"{where}/validation-scores.csv"
             # Its selection once recorded: the reported checkpoint.
             chosen = Path(runs_dir) / run / "train" / SELECTION_FILE
@@ -711,8 +846,21 @@ class PaperFlow:
 
     def ablation_unit(self, name: str) -> str:
         """Return an ablation checkpoint's German unit (score_run_germany)."""
+        folder, unit, _ = self._ablation_unit_parts(name)
+        return f"{folder}/{unit}"
+
+    def _ablation_unit_parts(self, name: str) -> tuple[str, str, str]:
+        """Return an ablation checkpoint's German unit's parts.
+
+        Its folder, its name and its key name (`unit_inputs`).
+        """
         segment = self.ablation_segments()[name]
-        return f"{segment.parent.parent}/scores/{GERMANY_UNIT}/{segment.name}"
+        run = segment.parent.parent
+        return (
+            f"{run}/scores/{GERMANY_UNIT}",
+            segment.name,
+            f"{run.name}-{segment.name}",
+        )
 
     def ablation_files(self, mode: str, study: str) -> dict[str, list[str]]:
         """Return each selected ablation's forecasts a run reads, by name.
@@ -724,8 +872,9 @@ class PaperFlow:
         r, out = self.results, {}
         for name in self.ablation_segments():
             files = []
-            if study == "germany" and self.germany["real"]:
-                if self.host_outputs:
+            if study == "germany" and self.germany_real:
+                parts = self._ablation_unit_parts(name)
+                if self.host_outputs and self._unit_ready(*parts):
                     files.append(
                         f"{self.germany['results']}/ablations/{name}/"
                         "paper-forecasts.csv.gz"
@@ -794,7 +943,7 @@ class PaperFlow:
 
     def germany_tables(self, mode: str) -> list[str]:
         """Return the German benchmark's paper tables a run reads."""
-        if not self.germany["real"]:
+        if not self.germany_real:
             return []
         results = self.germany["results"]
         halves = [""] if mode == "development" else ["", "held-out/"]
@@ -808,6 +957,19 @@ class PaperFlow:
         ]
         return tables + extra
 
+    @property
+    def germany_real(self) -> bool:
+        """Whether the German study runs on its real data.
+
+        `germany.real`, and where this machine reads the workflow's
+        scores (`reads_only`), once the reference unit is made: its
+        randomwalknowcast is the German baseline. Until then the study
+        is pending, on dummy data in a development run.
+        """
+        return bool(self.germany["real"]) and self._unit_ready(
+            self.germany["units"], REFERENCE
+        )
+
     def germany_units(self) -> list[str]:
         """Return the German units our development table stacks.
 
@@ -815,13 +977,19 @@ class PaperFlow:
         rule score_germany) and the final run's reported checkpoint's
         unit (rule score_run_germany), the checkpoint the `_ft` models
         load; the reference alone until that checkpoint is selected.
-        Their done stamps are the rule's inputs.
+        Where this machine reads the workflow's scores (`reads_only`),
+        each once made. Their done stamps are the rule's inputs.
         """
-        units = [f"{self.germany['units']}/{REFERENCE}"]
+        units = [(self.germany["units"], REFERENCE, REFERENCE)]
         n = self.config.get("finetuned_selected")
         if (run := self.config.get("final_run")) and n is not None:
-            units.append(f"{run}/scores/{GERMANY_UNIT}/n{n}")
-        return units
+            key = f"{Path(run).name}-n{n}"
+            units.append((f"{run}/scores/{GERMANY_UNIT}", f"n{n}", key))
+        return [
+            f"{folder}/{name}"
+            for folder, name, key in units
+            if self._unit_ready(folder, name, key)
+        ]
 
     def finetuned_inputs(self) -> list[str]:
         """Return the reported checkpoint's release record, once selected.
@@ -1000,7 +1168,7 @@ class PaperFlow:
         if w.study == "synthetic":
             fc = self.synthetic["forecasts"][w.mode]
             return f"--synthetic-forecasts {shlex.quote(fc)}" if fc else ""
-        if w.study == "germany" and self.germany["real"]:
+        if w.study == "germany" and self.germany_real:
             tables = " ".join(self.germany_tables(w.mode))
             return (
                 f"--germany-forecasts {tables} "
@@ -1056,7 +1224,7 @@ class PaperFlow:
     def _source_files(self, w: Wildcards) -> list[str]:
         """Files a study's real data but the ablations' come from."""
         if w.study == "germany":
-            triangle = [self.triangle] if self.germany["real"] else []
+            triangle = [self.triangle] if self.germany_real else []
             return [*self.germany_tables(w.mode), *triangle]
         ebola = self.ebola
         if w.study == "ebola" and ebola["hub"]:

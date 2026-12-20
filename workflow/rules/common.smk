@@ -49,6 +49,11 @@ ON_CLUSTER = (LOCAL.get("COMPUTE") or "single") not in compute.MODES
 memory.NODE_MB = (
     compute.node_mem_mb(LOCAL.get("SLURM_PARTITIONS")) if ON_CLUSTER else None
 )
+# A run on this machine holds its jobs together to its memory budget
+# when the command line gives none (flowlib.machine.pool_mem_mb), so a
+# bare `snakemake` call, such as a paper build's, never runs jobs past it.
+if (_pool_mb := machine.pool_mem_mb(LOCAL, workflow.global_resources)) is not None:
+    workflow.register_resource("mem_mb", _pool_mb)
 
 
 def cluster_rule(rule):
@@ -139,7 +144,7 @@ if LOCAL["VARIANT"] or LOCAL["RUNS"]:
 # The German triangle at packages/nowcastgermany/config/germany.toml's commit
 # (`germany_triangle`),
 # which the German scoring units and the real-data blocks read.
-GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
+GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/{scoring.GERMANY_TRIANGLE}"
 # The Sierra Leone Ebola line list, committed in data/sierra-leone-ebola/
 # (`[realdata_sierra_leone]` in packages/nowcastfoundation/config/
 # finetune.toml), which the real-data blocks and the delay reference read.

@@ -145,6 +145,33 @@ def key_file(folder: Path | str, name: str, key: str) -> str:
     return str(path)
 
 
+GERMANY_TRIANGLE = "germany/COVID-19_hospitalizations.csv"
+"""The German data under ROOT (rule germany_triangle), which every German
+unit reads."""
+
+
+def germany_key() -> str:
+    """Return the German units' code key (`Scoring.germany_key_input`).
+
+    A digest of the files the scoring unit's module imports and the
+    German config (`REFERENCE_ENTRY`, `REFERENCE_FILES`).
+    """
+    return _digest(_code([REFERENCE_ENTRY], REFERENCE_FILES))
+
+
+def unit_inputs(local: Mapping[str, str], name: str) -> list[str]:
+    """Return what German unit `name` is made from that no unit makes.
+
+    Its code key's file (`key_file`, by the unit's key name: a reference
+    label, or `<run>-n<N>` for a run's checkpoint) and the German data
+    (`GERMANY_TRIANGLE`). A done stamp older than either is made again.
+    """
+    return [
+        key_file(f"{local['SCORE_CACHE']}/keys", name, germany_key()),
+        f"{local['ROOT']}/{GERMANY_TRIANGLE}",
+    ]
+
+
 def reference_key(label: str) -> str:
     """Return a digest of `reference_code`'s contents ("" for a checkpoint).
 
@@ -887,8 +914,7 @@ class Scoring:
             name = f"{wc.run}-n{wc.n}"
         else:
             name = wc.label
-        key = _digest(_code([REFERENCE_ENTRY], REFERENCE_FILES))
-        return [key_file(f"{self.cache}/keys", name, key)]
+        return [key_file(f"{self.cache}/keys", name, germany_key())]
 
     def nowcast_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return the German nowcasts' code-key file (`key_file`).

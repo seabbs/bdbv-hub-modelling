@@ -13,7 +13,7 @@ sys.path.insert(0, str(PAPER))
 sys.path.append(str(PAPER.parent / "workflow"))
 
 
-from flowlib import forecast, localconfig  # noqa: E402
+from flowlib import forecast, localconfig, scoring  # noqa: E402
 
 
 from paperpipe.config import MODES  # noqa: E402
@@ -36,7 +36,18 @@ EVIDENCE = {
 }
 
 
-FLOW = PaperFlow.load(config, EVIDENCE, PAPER.parent, localconfig.expand)
+# A machine that does not train reads what the fine-tuning workflow's
+# machine scores, and leaves what it has not made pending
+# (`PaperFlow.reads_only`): a German unit once its done stamp is no older
+# than its code key and the German data (`flowlib.scoring.unit_inputs`).
+FLOW = PaperFlow.load(
+    config,
+    EVIDENCE,
+    PAPER.parent,
+    localconfig.expand,
+    localconfig.read(),
+    functools.partial(scoring.unit_inputs, localconfig.read()),
+)
 # Every forecasting rule's device and threads (`forecast` in the workflow
 # config, overridden by this machine's FORECAST_DEVICE/FORECAST_THREADS).
 FORECAST = forecast.settings(config, localconfig.read())
