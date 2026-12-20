@@ -131,7 +131,6 @@ def test_a_local_run_moves_the_state_once_before_its_task(
         hpc.main(
             [
                 "train",
-                "--local",
                 "--run",
                 "tiny-finetuned",
                 "--fresh",

@@ -467,11 +467,11 @@ def test_cache_folders_in_a_shared_temp_folder_are_each_users_own():
 
 
 LAPTOP = ("train", "status", "logs", "stop", "results")
-"""The tasks that start and watch a run, on the HPC unless LOCAL=1."""
+"""The tasks that start and watch a run, where it lives."""
 
 
 @pytest.mark.parametrize("name", LAPTOP)
-def test_each_run_task_goes_to_the_hpc_unless_local(name):
+def test_each_run_task_goes_to_where_the_run_lives(name):
     def dry(*extra):
         out = subprocess.run(
             ["task", "--dry", f"workflow:{name}", *extra],
@@ -483,8 +483,8 @@ def test_each_run_task_goes_to_the_hpc_unless_local(name):
         return out.stdout + out.stderr
 
     assert f"hpc.py {name}" in dry()
-    assert "--local" not in dry()
-    assert "--local" in dry("LOCAL=1")
+    assert "--local" not in dry() + dry("LOCAL=1")
+    assert "CLUSTER= python3" in dry("LOCAL=1")
 
 
 def _dry(*args):
@@ -535,7 +535,7 @@ def _config_runs():
 
 @pytest.mark.parametrize("run", _config_runs())
 def test_each_run_starts_by_its_own_name(run):
-    # `task workflow:<run>` starts that run, on the HPC unless LOCAL=1,
+    # `task workflow:<run>` starts that run where it lives,
     # through `hpc.py train`, with the same options as `train`.
     def dry(*extra):
         out = subprocess.run(
@@ -548,8 +548,10 @@ def test_each_run_starts_by_its_own_name(run):
         return " ".join((out.stdout + out.stderr).split("\n"))
 
     assert f'hpc.py train --run "{run}"' in dry()
-    assert "--local" not in dry()
-    assert f'hpc.py train --local --run "{run}"' in dry("LOCAL=1")
+    assert "CLUSTER=" not in dry()
+    assert f'CLUSTER= python3 workflow/scripts/hpc.py train --run "{run}"' in (
+        dry("LOCAL=1")
+    )
     assert '--parallel-runs "2"' in dry("PARALLEL_RUNS=2")
     assert f'--fresh "{run}"' in dry(f"FRESH={run}")
 

@@ -158,18 +158,9 @@ def test_release_brings_the_run_home_then_releases_it_here(
     assert all("release_endpoint" not in " ".join(c) for c in _of(calls, "ssh"))
 
 
-@pytest.mark.parametrize("how", ["local", "no cluster"])
-def test_release_here_runs_the_release_alone(how, monkeypatch, tmp_path):
-    calls, _ = _laptop(
-        monkeypatch, tmp_path, cluster="" if how == "no cluster" else "h:p"
-    )
-    argv = [
-        "release",
-        "--run",
-        "tiny",
-        *(["--local"] if how == "local" else []),
-    ]
-    assert hpc.main(argv) == 0
+def test_release_here_runs_the_release_alone(monkeypatch, tmp_path):
+    calls, _ = _laptop(monkeypatch, tmp_path, cluster="")
+    assert hpc.main(["release", "--run", "tiny"]) == 0
     assert calls == [
         [
             "uv", "run", "python", "workflow/scripts/release_endpoint.py",
@@ -211,9 +202,9 @@ def test_a_run_is_needed(monkeypatch, tmp_path):
         hpc.main(["release"])
 
 
-def test_the_tasks_go_through_the_hpc_unless_local():
+def test_the_tasks_go_to_where_the_run_lives_unless_local():
     text = (ROOT / "workflow" / "Taskfile.yml").read_text()
-    local = '{{if eq (.LOCAL | default "0") "1"}} --local{{end}}'
+    local = '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}'
     for task, command in (
         ("release-checkpoint", "hpc.py release"),
         ("results", "hpc.py results"),
