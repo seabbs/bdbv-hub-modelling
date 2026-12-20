@@ -248,3 +248,34 @@ def test_a_shared_pass_out_of_memory_runs_again_alone(monkeypatch):
     budget = memory.pass_budget(44 * 2**30, 2**28, 8)
     assert share.holds[-1] == (budget, budget)
     assert calls == [1, 1]
+
+
+def test_a_small_pass_s_overshoot_leaves_large_passes_sharing(monkeypatch):
+    # Job 8216338: the card never held more than one German block's pass
+    # (at most 14 GB of 44), so the eight workers' passes ran one at a
+    # time. A small pass takes far more than its estimate (the allocator's
+    # blocks), and scaling every pass by that ran each large pass alone.
+    share = _Share(workers=8)
+    total = 44 * 2**30
+    _on_card(monkeypatch, share, total)
+    held = 2**28
+    small, large = _group(20), _group(4998)
+    tokens = runtime.group_tokens(large, 16)
+    est_small = memory.pass_need(20, tokens, "tiny", True, "bf16")
+    est_large = memory.pass_need(4998, tokens, "tiny", True, "bf16")
+    # The small pass took ten times its estimate; the large 1.3 times.
+    peaks = iter(
+        [held + 10 * est_small] + [held + int(1.3 * est_large)] * 10
+    )
+    monkeypatch.setattr(runtime, "card_peak", lambda: next(peaks))
+    pipe = _Pipeline(most=10_000)
+    pipe.size, pipe.options = "tiny", SimpleNamespace(context_upsampling=True)
+    levels = np.asarray(pipe.quantiles)
+    runtime._predict(pipe, [small], 16, levels)
+    runtime._predict(pipe, [large], 16, levels)
+    runtime._predict(pipe, [large], 16, levels)
+    budget = memory.pass_budget(total, held, 8)
+    need = share.holds[-1][0]
+    # Two of the large passes fit the budget at once, as they do the card.
+    assert 2 * need <= budget
+    assert need >= int(1.3 * est_large)
