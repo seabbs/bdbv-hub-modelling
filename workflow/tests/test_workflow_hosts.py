@@ -130,6 +130,38 @@ def test_a_mirrored_round_counts_once_its_qc_ran(tmp_path):
     assert hosts.mirrored_seeds("", there, here) == {901, 902}
 
 
+# macOS's openrsync, given a source that is missing, makes the
+# destination path as a folder; a file copied there later lands inside.
+OPENRSYNC_MISSING = """#!/bin/sh
+src="$2"; dst="$3"
+if [ ! -e "$src" ]; then
+  mkdir -p "$dst"
+  echo "rsync: error: $src: (l)stat: No such file or directory" >&2
+  exit 23
+fi
+cp "$src" "$dst"
+"""
+
+
+def test_a_round_mirrored_before_it_started_counts_once_its_qc_ran(
+    tmp_path, monkeypatch
+):
+    fake = tmp_path / "bin" / "rsync"
+    fake.parent.mkdir()
+    fake.write_text(OPENRSYNC_MISSING)
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:/usr/bin:/bin")
+    there, here = tmp_path / "there", tmp_path / "here"
+    there.mkdir()
+    assert hosts.mirrored_seeds("", there, here) == set()
+    assert not (here / "manifest.csv").is_dir()
+    assert not (here / "qc" / "summary.txt").is_dir()
+    (there / "manifest.csv").write_text("round,seed\n9,901\n9,902\n")
+    (there / "qc").mkdir()
+    (there / "qc" / "summary.txt").write_text("ok\n")
+    assert hosts.mirrored_seeds("", there, here) == {901, 902}
+
+
 def test_an_unreachable_round_is_said_and_has_no_batches(tmp_path, capsys):
     got = hosts.mirrored_seeds("", tmp_path / "none", tmp_path / "here")
     assert got == set()

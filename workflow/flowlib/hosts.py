@@ -119,14 +119,17 @@ def mirrored_seeds(
     `here`. QC runs once the round is whole, so a round counts only once
     its summary is there; until then it has no batches. A manifest that
     cannot be copied (round not started, host unreachable) is said on
-    stderr and the mirror kept so far stays.
+    stderr and the mirror kept so far stays. Each file is copied into
+    its folder, not to its path: given a missing source, macOS's
+    openrsync makes a named destination path as a folder.
     """
     here = Path(here)
     (here / "qc").mkdir(parents=True, exist_ok=True)
     for name in ("manifest.csv", "qc/summary.txt"):
         source = f"{there}/{name}"
+        into = f"{(here / name).parent}/"
         got = subprocess.run(
-            ["rsync", "-a", _at(remote, source), str(here / name)],
+            ["rsync", "-a", _at(remote, source), into],
             capture_output=True,
             text=True,
         )
