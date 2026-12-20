@@ -179,8 +179,9 @@ def ensure(
     return _start(path, command(local, script, driver, runs), None)
 
 
-CLUSTER_EVERY = 600
-"""Seconds between the dashboard snapshots a cluster run writes."""
+CLUSTER_EVERY = 300
+"""Seconds between the dashboard snapshots a cluster run writes, and
+between the laptop's copies of them (`hpc.py dashboard`)."""
 
 
 def on_cluster(local: Mapping[str, str]) -> bool:
