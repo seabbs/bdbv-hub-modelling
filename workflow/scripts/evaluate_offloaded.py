@@ -29,7 +29,8 @@ and `--gather` joins them into the result one pass writes
 
 Every subcommand loads the base model at the size n<N>'s settings
 record (`fe.size_of`), as the trainer loaded it
-(`nowcastfoundation.finetune.adapter.load_base`).
+(`nowcastfoundation.finetune.adapter.load_base`), and scales its inputs
+as the run trained (`fe.scaled`).
 """
 
 from __future__ import annotations
@@ -449,10 +450,13 @@ def validation(where: Path, device: str, base_only: bool = False) -> None:
         where.parent / fs.VALIDATION_SET, settings.get("n_validation")
     )
     model = fa.load_base(device, fe.size_of(where))
+    adapter = where / "finetuned-ckpt"
     if base_only:
+        # The base model scaled as the run trained (`fe.scaled`).
+        model = fe.scaled(model, adapter)
         out, label = where.parent / evaluations.VALIDATION_BASE, "base"
     else:
-        model = fe.merged(model, where / "finetuned-ckpt")
+        model = fe.merged(model, adapter)
         out, label = where / evaluations.VALIDATION_FILE, where.name
     model.eval()
     t0 = time.perf_counter()

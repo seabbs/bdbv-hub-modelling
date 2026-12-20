@@ -351,16 +351,29 @@ def _by_level(
     return {k: float(np.mean(v)) for k, v in losses.items()}
 
 
+def scaled(base: Any, adapter: Path) -> Any:
+    """Return `base` scaled as the checkpoint of `adapter` trained.
+
+    The input scaling its settings state (`place_scale.adapter_mode`),
+    for its own scores and for the base model's beside them. `base` is
+    changed in place; scaling a model twice changes nothing.
+    """
+    place_scale.apply(base, place_scale.adapter_mode(adapter))
+    return base
+
+
 def merged(base: Any, adapter: Path) -> Any:
     """Return `base` with `adapter`'s LoRA merged into its weights.
 
     For scoring: the same outputs as the adapter on top, to float
     rounding, without LoRA's extra low-rank products in every layer.
-    The group attention is installed first, as the trainer installs it
+    The input scaling the checkpoint trained with is applied (`scaled`)
+    and the group attention installed first, as the trainer installs it
     (`finetune.adapter.lora_model`), and any series bias the adapter
     holds is attached and loaded with it (`series_bias.load_adapter`).
     `base` is changed in place.
     """
+    scaled(base, adapter)
     if not group_attention.installed(base):
         group_attention.install(base)
     model = series_bias.load_adapter(base, adapter)
@@ -695,9 +708,7 @@ def _start_worker(
     apply_threads()
     val = load_blocks(blocks, n)
     rows = [val[i] for i in need]
-    model = loader(device, size)
-    place_scale.apply(model, place_scale.adapter_mode(adapter))
-    model = merged(model, adapter)
+    model = merged(loader(device, size), adapter)
     data = fs.ByLength(
         rows, batch_size, DatasetMode.VALIDATION, series_bias.needs_rows(model)
     )
@@ -1232,7 +1243,6 @@ def score(
     worker processes.
     """
     model = copy.deepcopy(base).to(device)
-    place_scale.apply(model, place_scale.adapter_mode(adapter))
     tick = time.perf_counter()
     losses = evaluate(adapter, model, blocks, kinds, batch_size, split)
     del model
