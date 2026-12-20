@@ -478,6 +478,7 @@ A run whose trainer is queued or running is refused.
 Its checkpoints stay, so a segment after the last of them resumes from that checkpoint's state.
 
 Each segment logs its device: the card, its memory, compute capability and bf16 support, the CPU cores it may run on, torch's CPU threads, and the torch and CUDA versions.
+Before its first step, a trainer on CUDA runs its costliest steps by the memory model once (the simulation trainer's first chunk, the real-data trainer's passes), logs each peak against the card and the model (`[train] worst-block check: ...`), and stops at once if one does not fit even recomputed (`finetune.worst_block_check`, off with `false`; training is the same either way).
 Two settings in `config/local.env` change only how fast the trainer steps, and neither enters the settings hash:
 
 - `TRAIN_EMPTY_CACHE_EVERY`: the steps between returning the GPU memory PyTorch caches but does not use to the driver (0, never, unless set). A step that runs out of memory empties the cache before it runs again.

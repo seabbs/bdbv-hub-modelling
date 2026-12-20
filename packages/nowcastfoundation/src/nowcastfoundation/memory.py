@@ -23,8 +23,10 @@ trainer's memory rule then fits each run's own cost on CUDA
 
 Used by the forecast passes' mask guard (`backends.runtime.check_mask`),
 the trainer's `checkpoint_above: auto` (`held_capacity`), the training
-block limit (`training_capacity`, for `finetune.block_limit: auto`) and
-a forecasting job's share of a card (`scorer_bytes`).
+block limit (`training_capacity`, for `finetune.block_limit: auto`),
+the trainer's check of its costliest step at start (`train_bytes`,
+`finetune.worstblock`) and a forecasting job's share of a card
+(`scorer_bytes`).
 """
 
 from __future__ import annotations
@@ -54,6 +56,7 @@ __all__ = [
     "room",
     "scorer_bytes",
     "share_bytes",
+    "train_bytes",
     "training_capacity",
     "within_share",
 ]
@@ -213,17 +216,45 @@ def held_capacity(
     """
     cost = scaled(TRAIN_HELD, size).at(precision)
     spare = room(total, size=size)
-    heads = HEADS[size] if heads is None else heads
     most = cost.most(spare, tokens)
     while most > 1 and (
-        cost.need(most, tokens)
-        + layers * mask_bytes(most, tokens, precision) // MASKS_ALIVE
-        + mask_bytes(most, tokens, precision, heads)
-        - mask_bytes(most, tokens, precision)
-        > spare
+        train_bytes(most, tokens, precision, size, False, layers, heads) > spare
     ):
         most = int(most * 0.95)
     return most
+
+
+def train_bytes(
+    rows: int,
+    tokens: int,
+    precision: str = "fp16",
+    size: str = "base",
+    recomputed: bool = True,
+    layers: int = 24,
+    heads: int | None = None,
+) -> int:
+    """Return the bytes above the weights a training step takes.
+
+    A step of `rows` series over `tokens` tokens, for `size` (`scaled`).
+    Recomputed, its rows' cost (`TRAIN_RECOMPUTED`) and one layer's group
+    masks with their `HEAD_COPIES` per head (`training_capacity`). Held,
+    its rows' cost (`TRAIN_HELD`), each of its `layers` holding its group
+    mask for backward, and the layer in backward its `HEAD_COPIES` per
+    head (`held_capacity`). `heads` is by default `HEADS[size]`.
+    """
+    heads = HEADS[size] if heads is None else heads
+    if recomputed:
+        cost = scaled(TRAIN_RECOMPUTED, size).at(precision)
+        return cost.need(rows, tokens) + mask_bytes(
+            rows, tokens, precision, heads
+        )
+    cost = scaled(TRAIN_HELD, size).at(precision)
+    return (
+        cost.need(rows, tokens)
+        + layers * mask_bytes(rows, tokens, precision) // MASKS_ALIVE
+        + mask_bytes(rows, tokens, precision, heads)
+        - mask_bytes(rows, tokens, precision)
+    )
 
 
 def _with_masks(

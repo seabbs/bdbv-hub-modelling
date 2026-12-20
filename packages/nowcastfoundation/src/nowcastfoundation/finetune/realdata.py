@@ -334,7 +334,50 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
+    # Run the costliest steps once before training, on CUDA, as the
+    # simulation trainer does (`worst_block_check`). Training is the same
+    # either way.
+    parser.add_argument(
+        "--worst-block-check",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     return parser
+
+
+def worst_block_check(
+    model: Any,
+    data: Any,
+    plans: Sequence[Sequence[tuple[int, Sequence[int]]]],
+    accepted: Any,
+    device: Any,
+    precision: str,
+    rule: Any,
+    params: Sequence[Any],
+    enabled: bool = True,
+    size: str = backend3.SIZE,
+    meter: Any = None,
+) -> None:
+    """Run the costliest steps of every pass once before training.
+
+    The simulation trainer's check (`fs.worst_block_check`) over the
+    steps of all the passes' `plans`, each packing the blocks its own
+    way, with the memory model at the run's `size`.
+    """
+    steps = [step for plan in plans for step in plan]
+    fs.worst_block_check(
+        model,
+        data,
+        steps,
+        accepted,
+        device,
+        precision,
+        rule,
+        params,
+        enabled,
+        meter=meter,
+        size=size,
+    )
 
 
 def main() -> None:
@@ -494,6 +537,19 @@ def main() -> None:
     data = fs.ByLength(
         train, args.batch_size, DatasetMode.TRAIN, series_bias.needs_rows(model)
     )
+    # Before the first step: the costliest steps, once.
+    worst_block_check(
+        model,
+        data,
+        plans,
+        accepted,
+        device,
+        precision,
+        rule,
+        params,
+        args.worst_block_check,
+        args.size,
+    )
 
     backward = fs.batch_backward(
         data, model, accepted, device, rule, precision, scaler
@@ -555,6 +611,7 @@ def main() -> None:
         "code_variant": code_variant(args.series_bias),
         "device": device,
         "checkpoint_above": above,
+        "worst_block_check": args.worst_block_check,
         "held_out_loss_start": start["loss"],
         "held_out_loss": parts["loss"],
         **fs.loss_parts("held_out_loss", parts),

@@ -250,8 +250,9 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
     the learning rate, batch size, the final checkpoint whose series its
     passes aim at (`settings`, `series_source`, read by the trainer) and
     their cap, the
-    German validation dates (`validation_split`) and a training
-    precision other than fp32.
+    German validation dates (`validation_split`), a training
+    precision other than fp32, and `--no-worst-block-check` where the
+    run turns the trainer's check off.
     """
     f = run.ft
     dates = validation_split()
@@ -270,6 +271,9 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             option("--max-passes", f.get("max_passes")),
             f"--validation-dates {dates}",
             precision_option(f),
+            ""
+            if f.get("worst_block_check", True)
+            else "--no-worst-block-check",
         )
         if a
     )
@@ -281,8 +285,9 @@ def trainer_options(run: Run) -> str:
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
     layout other than ragged, a scale other than place, the release
-    layer, a training precision other than fp32, the real-data blocks
-    and the model's size and settings (`model_option`).
+    layer, a training precision other than fp32, the real-data blocks,
+    the model's size and settings (`model_option`), and
+    `--no-worst-block-check` where a run turns the trainer's check off.
     """
     f = run.ft
     bias = ""
@@ -311,6 +316,9 @@ def trainer_options(run: Run) -> str:
                 real_training_blocks(run) if f["real_training"] else None,
             ),
             model_option(f),
+            ""
+            if f.get("worst_block_check", True)
+            else "--no-worst-block-check",
         )
         if a
     )

@@ -88,3 +88,21 @@ def test_model_size_is_a_local_setting():
     from flowlib import localconfig
 
     assert "MODEL_SIZE" in localconfig.OPTIONAL
+
+
+def test_the_worst_block_check_is_on_unless_a_run_turns_it_off():
+    # On by default: the trainer runs it without an option.
+    _, found = _found()
+    run = found["finetuned"]
+    assert run.ft["worst_block_check"] is True
+    assert "worst-block-check" not in runs.trainer_options(run)
+    run.ft["worst_block_check"] = False
+    assert "--no-worst-block-check" in runs.trainer_options(run)
+
+
+def test_the_real_data_run_takes_the_worst_block_switch():
+    _, found = _found()
+    run = found["realdata"]
+    assert "worst-block-check" not in runs.real_trainer_options(run)
+    run.ft["worst_block_check"] = False
+    assert "--no-worst-block-check" in runs.real_trainer_options(run)
