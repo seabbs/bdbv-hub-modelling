@@ -82,3 +82,33 @@ def test_on_a_cluster_a_german_shard_starts_above_its_measured_peak(rule):
     # A German shard peaked at 10.1 GB on the LSHTM cluster (a smoke run)
     # and another ended near its 7.7 GB request.
     assert memory.cluster_mb(rule) >= 16_384
+
+
+def test_a_rule_s_cluster_floor_may_hold_for_some_of_its_jobs(
+    tmp_path, monkeypatch
+):
+    # A BDBV check shard of a baseline peaked under 1 GB, a Chronos-3
+    # model's near 15 GB: only the latter takes the rule's 32 GB floor.
+    monkeypatch.setattr(memory, "NODE_MB", None)
+    pattern = str(tmp_path / "bench" / "{fmodel}@{key}-{shard}.tsv")
+    floored = memory.cluster_floor(
+        "ft_check_forecast_shard",
+        lambda wc: wc.fmodel.startswith("foundation"),
+    )
+    mem = memory.from_benchmark(
+        pattern,
+        2048,
+        like=(("key", "shard"), ("fmodel", "key", "shard")),
+        cluster=floored,
+    )
+    _bench(tmp_path / "bench" / "randomwalknowcast@k0-0.tsv", 750)
+    _bench(tmp_path / "bench" / "foundation_zeroshot@k0-0.tsv", 15_000)
+    walk = SimpleNamespace(fmodel="randomwalknowcast", key="k1", shard="0")
+    zero = SimpleNamespace(fmodel="foundation_zeroshot", key="k1", shard="0")
+    assert mem(walk, 1) == 2048
+    assert mem(walk, 2) == 4096
+    assert mem(zero, 1) == memory.cluster_mb("ft_check_forecast_shard")
+    assert mem(zero, 1) >= 32_768
+    # Off a cluster there is no floor.
+    off = memory.cluster_floor(None, lambda wc: True)
+    assert off(zero) is None
