@@ -266,13 +266,17 @@ def machine_mb() -> int:
         for line in meminfo.read_text().splitlines():
             if line.startswith("MemTotal:"):
                 return int(line.split()[1]) // 1024
-    out = subprocess.run(
-        ["sysctl", "-n", "hw.memsize"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return int(out.stdout) // 2**20
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        return pages // 2**20
+    except (ValueError, OSError):
+        out = subprocess.run(
+            ["sysctl", "-n", "hw.memsize"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return int(out.stdout) // 2**20
 
 
 def budget(
