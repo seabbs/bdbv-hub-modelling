@@ -62,7 +62,7 @@ On the host the run lives on (sent by `train`):
 
     hpc.py login-submit [TARGET]  on Slurm: doctor, data fetch, the FRESH
                      runs' progress moved aside, then sbatch the
-                     controller (1 core, 4 GB, 7 days), with the code
+                     controller (1 core, 16 GB, 7 days), with the code
                      checked by git here passed to it (flowlib.codestate).
                      Elsewhere: doctor, FRESH, then the coordinator of
                      TARGET, detached
