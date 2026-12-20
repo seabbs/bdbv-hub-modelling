@@ -197,6 +197,37 @@ def test_a_variant_s_stop_leaves_the_scoring(tmp_path, monkeypatch):
     assert record.read_text().split() == ["9"]
 
 
+def test_stop_all_cancels_every_job_of_ours(tmp_path, monkeypatch):
+    # Trainers and sims too, but not another user's job of ours.
+    _fake_squeue(tmp_path, monkeypatch, REAL + "\n300 other rule_x")
+    record = _fake_scancel(tmp_path)
+    subprocess.run(
+        ["bash", "-c", hpc.stop_command(everything=True)],
+        cwd=tmp_path,
+        check=True,
+    )
+    assert sorted(record.read_text().split()) == sorted(
+        ["201", "202", "203", "204", "205", "206", "207", "8216337"]
+    )
+    assert (tmp_path / "output" / "coordinator.stop").exists()
+
+
+def test_the_stop_task_passes_all(monkeypatch, tmp_path):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["stop", "--all"]) == 0
+    assert sent[-1] == hpc.on_cluster(
+        "h", "p", hpc.stop_command(everything=True)
+    )
+    block = (RULES.parent / "Taskfile.yml").read_text()
+    block = block.split("\n  stop:\n", 1)[1].split("\n\n", 1)[0]
+    assert '{{if eq (.ALL | default "0") "1"}} --all{{end}}' in block
+
+
+def test_stop_all_is_not_for_one_variant(monkeypatch, tmp_path):
+    _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["stop", "--all", "--variant", "v"]) == 2
+
+
 def test_the_controller_is_a_small_long_job_with_the_target():
     cfg = {"ROOT": "/r", "SLURM_ACCOUNT": "acct"}
     got = hpc.sbatch_command(cfg, "finetune")
