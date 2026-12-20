@@ -34,6 +34,7 @@ import pandas as pd
 from nowcasteval import labels
 from nowcasteval.scoring import wis_quantile
 
+from .. import runs as flowruns
 from . import paperstyle, partial
 from .paperstyle import WIS_PARTS
 from .rows import num, sources
@@ -51,7 +52,37 @@ PAGE_LEVELS = (0.025, 0.25, 0.5, 0.75, 0.975)
 """Default levels of `build`; the page draws all seven (`LEVELS`)."""
 
 REFERENCE = "reference"
-"""Reference folders start with this (`reference`, `reference-complete`)."""
+"""Reference folders start with this (`reference`, `reference-complete`,
+`reference-<size>`)."""
+
+SIZED = "@"
+"""Joins a series to the Chronos-3 size it forecasts at: zero-shot of a
+size other than the default, from `reference-<size>`, is `zero@tiny`."""
+
+SIZED_MODELS = "foundation"
+"""Models whose forecasts depend on the Chronos-3 size: Chronos-3's."""
+
+
+def folder_size(folder: str) -> str | None:
+    """Return a reference folder's Chronos-3 size (`reference-<size>`)."""
+    size = folder.removeprefix(f"{REFERENCE}-")
+    if size == folder or size not in flowruns.SIZES:
+        return None
+    return size
+
+
+def sized(series: str, size: str | None) -> str:
+    """Return the series id of `series` at Chronos-3 size `size`."""
+    if not size or size == flowruns.SIZE:
+        return series
+    return f"{series}{SIZED}{size}"
+
+
+def unsized(series: str) -> tuple[str, str]:
+    """Return a series id's series and Chronos-3 size (`sized`)."""
+    base, sep, size = series.rpartition(SIZED)
+    return (base, size) if sep else (series, flowruns.SIZE)
+
 
 TRUTH_FILE = "truth.csv.gz"
 """A dataset's truth context file (`nowcastgermany.checkpoint.TRUTH_FILE`)."""
@@ -203,6 +234,7 @@ def read_rows(
 ) -> dict[tuple[str, str, str, str], dict[str, dict[str, Any]]]:
     """Return quantile rows by (location, series, source, target)."""
     ref_folder = is_reference(folder)
+    size = folder_size(folder) if ref_folder else None
     checkpoint = "zero-shot" if ref_folder else folder
     run_hash = None if ref_folder else split_label(folder)[0]
     refs = {r.key for r in which.references}
@@ -225,6 +257,9 @@ def read_rows(
                     if model in labels.FINETUNED
                     else None
                 )
+            if series is not None and model.startswith(SIZED_MODELS):
+                # Zero-shot at a size of its own is a series of its own.
+                series = sized(series, size)
             by_model[model] = series
         series = by_model[model]
         value = num(r.get("value"))
@@ -856,6 +891,20 @@ def location(
     return out
 
 
+def zero_shot_reference(references: Sequence[Reference]) -> str | None:
+    """Return the key of the reference that is zero-shot Chronos-3."""
+    return next(
+        (
+            r.key
+            for r in references
+            if r.matches(
+                {"model": flowruns.ZERO_SHOT_MODEL, "checkpoint": "zero-shot"}
+            )
+        ),
+        None,
+    )
+
+
 def meta(
     built: Mapping[str, Any],
     run_list: Sequence[Run],
@@ -867,26 +916,38 @@ def meta(
 
     References first, in their configured order, then other reference
     models by name and each checkpoint's variants by size, then each
-    run's checkpoints by size, in the run's colour.
+    run's checkpoints by size, in the run's colour. A reference of more
+    than one Chronos-3 size (`sized`) is labelled with its size. Each
+    series names its own size's zero-shot (`zs`), where shown: a run's
+    is its run's size's, a reference's its own size's.
     """
     which = Classifier(run_list, references, excluded)
     refs = {r.key: r for r in references}
     by_key = {r.key: r for r in run_list}
+    sets = set(built["sets"])
+    zero = zero_shot_reference(references)
+
+    def own_zero(size: str | None) -> str | None:
+        got = sized(zero, size) if zero else None
+        return got if got in sets else None
+
     out = []
     for s in built["sets"]:
-        if s in refs:
+        base, size = unsized(s)
+        if base in refs:
             out.append(
                 {
                     "id": s,
-                    "label": refs[s].label,
+                    "label": refs[base].label,
                     "run": "ref",
                     "n": 0,
-                    "color": refs[s].colour,
-                    "dash": refs[s].dash,
+                    "color": refs[base].colour,
+                    "dash": refs[base].dash,
+                    "zs": own_zero(size),
                 }
             )
-        elif s.startswith("model:"):
-            model = s.removeprefix("model:")
+        elif base.startswith("model:"):
+            model = base.removeprefix("model:")
             out.append(
                 {
                     "id": s,
@@ -895,6 +956,7 @@ def meta(
                     "n": 1,
                     "color": paperstyle.model_colour(model),
                     "dash": paperstyle.model_dash(model),
+                    "zs": own_zero(size),
                 }
             )
         elif variant_of(s):
@@ -914,6 +976,7 @@ def meta(
                     "n": 2 + (n or 0),
                     "color": paperstyle.model_colour(model),
                     "dash": paperstyle.model_dash(model),
+                    "zs": own_zero(by_key[run].size),
                 }
             )
         else:
@@ -929,12 +992,36 @@ def meta(
             # Scored by some of its shards so far: says so, and how many.
             if (built.get("partial") or {}).get(s):
                 label += f", {built['partial'][s]}"
-            out.append({"id": s, "label": label, "run": run, "n": n})
+            out.append(
+                {
+                    "id": s,
+                    "label": label,
+                    "run": run,
+                    "n": n,
+                    "zs": own_zero(by_key[run].size),
+                }
+            )
+    # A reference shown at more than one size names each one's.
+    shown_sizes: dict[str, set[str]] = {}
+    for m in out:
+        if m["run"] == "ref":
+            base, size = unsized(m["id"])
+            shown_sizes.setdefault(base, set()).add(size)
+    for m in out:
+        if m["run"] == "ref":
+            base, size = unsized(m["id"])
+            if len(shown_sizes[base]) > 1:
+                m["label"] += f" ({size})"
     ref_rank = {k: i for i, k in enumerate(refs)}
     run_rank = {r.key: i for i, r in enumerate(run_list)}
     out.sort(
         key=lambda m: (
-            (0, ref_rank.get(m["id"], len(ref_rank)), m["n"], m["id"])
+            (
+                0,
+                ref_rank.get(unsized(m["id"])[0], len(ref_rank)),
+                m["n"],
+                m["id"],
+            )
             if m["run"] == "ref"
             else (1, run_rank[m["run"]], m["n"], m["id"])
         )

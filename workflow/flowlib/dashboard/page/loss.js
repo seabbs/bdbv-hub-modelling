@@ -1,4 +1,13 @@
-(function(){
+// The selected runs' checkpoint marks ([x, label, run]), each x and
+// label once: every training run carries its own (page.loss_section).
+function shownMarks(marks,on){var seen={};return (marks||[]).filter(function(m){
+ if(on.indexOf(m[2])<0)return false;var k=m[0]+"|"+m[1];if(seen[k])return false;seen[k]=true;return true})}
+// The "runs training" zoom: as far as the furthest selected training run's
+// (its `xlim`), else the page's.
+function zoomTo(runs,on,xlim){var z=runs.filter(function(r){return on.indexOf(r.key)>=0&&r.xlim}).map(function(r){return r.xlim});
+ return z.length?Math.max.apply(null,z):xlim}
+if(typeof module!=="undefined")module.exports={shownMarks:shownMarks,zoomTo:zoomTo};
+else (function(){
 var D=JSON.parse(document.getElementById("ldata").textContent);
 var $=function(i){return document.getElementById(i)};
 // Layout and level colours come from the shared map (page data); a key it
@@ -45,7 +54,7 @@ function chart(o,el){
  h+='<text x="'+(W/2)+'" y="'+(H-2)+'" text-anchor=middle class=ax>simulations trained</text>';
  if(o.hl)h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+sy(1)+'" y2="'+sy(1)+'" class=mark />';
  // Checkpoint marks: every line, a label only where it has room (axes.js).
- var mk=(D.marks||[]).filter(function(m){return m[0]<=x1}).sort(function(a,b){return a[0]-b[0]}),keep=thinLabels(mk.map(function(m){return sx(m[0])}),34);
+ var mk=shownMarks(D.marks,ftSel.get()).filter(function(m){return m[0]<=x1}).sort(function(a,b){return a[0]-b[0]}),keep=thinLabels(mk.map(function(m){return sx(m[0])}),34);
  mk.forEach(function(m,i){h+='<line x1="'+sx(m[0])+'" x2="'+sx(m[0])+'" y1="'+T+'" y2="'+(H-B)+'" class=mark><title>'+m[1]+'</title></line>'+(keep.indexOf(i)>=0?'<text x="'+(sx(m[0])+2)+'" y="'+(T+9)+'" class=ax>'+m[1]+'</text>':'')});
  ser.forEach(function(s){var d=s.dash?' stroke-dasharray="'+s.dash+'"':"";
   if(s.kind=="marks"){s.pts.forEach(function(q){h+=mark(s.shape,sx(q[0]),sy(q[1]),s.color,s.label+' at '+Math.round(q[0])+' simulations: '+(+q[1].toPrecision(4))+(q[2]?' ('+q[2]+')':''));
@@ -65,7 +74,7 @@ function cards(list){var box=$("lossplots");
   c.innerHTML=chart(o,c);if(b)c.insertBefore(b,c.firstChild)})}
 function draw(){
  var mode=window.ftMode||"start",rng=window.ftRng||"full",on=ftSel.get(),rel=mode!="raw";
- var xmax=rng=="zoom"?D.xlim:null,runs=D.runs.filter(function(r){return on.indexOf(r.key)>=0});
+ var xmax=rng=="zoom"?zoomTo(D.runs,on,D.xlim):null,runs=D.runs.filter(function(r){return on.indexOf(r.key)>=0});
  var suf={raw:"",start:", relative to start",base:", relative to base Chronos-3"}[mode],hl=rel;
  var tr=[],held=[],byRuns=[];
  runs.forEach(function(r){var i=D.runs.indexOf(r);
@@ -101,7 +110,7 @@ function draw(){
   +(keyed.length?byRuns.map(function(r){return '<span>'+sw("var(--fg)",STY[D.runs.indexOf(r)%4])+' '+r.label+'</span>'}).join(""):"")
   +(held.length?'<span>'+msw("o")+' step 0 and each checkpoint</span>':"")
   +(has(function(h){return h.partial})?'<span>'+msw("p")+' partial: the finished shards\' blocks alone (shards done / all)</span>':"");
- var trLeg=(runs.some(function(r){return r.live})?'<span><svg width=12 height=10><circle cx=6 cy=5 r=1.8 fill="var(--fg)" opacity=".3"/></svg> logged values (live run)</span>':"")+'<span>'+sw("var(--fg)","")+' rolling mean of 20</span>';
+ var trLeg=(runs.some(function(r){return r.live})?'<span><svg width=12 height=10><circle cx=6 cy=5 r=1.8 fill="var(--fg)" opacity=".3"/></svg> logged values (runs training)</span>':"")+'<span>'+sw("var(--fg)","")+' rolling mean of 20</span>';
  var ttl="Validation loss on the full validation set, "+{total:"all steps",nowcast:"nowcast steps",forecast:"forecast steps",layout:"by layout",level:"by level"}[LT];
  cards([{title:"Training loss"+suf,info:"train",series:tr,xmax:xmax,hl:hl,leg:trLeg},{title:ttl+suf,info:"held",series:held,xmax:xmax,hl:hl,leg:heldLeg}]);
  [].forEach.call(document.querySelectorAll("[data-lt]"),function(b){b.classList.toggle("on",b.dataset.lt==LT)});

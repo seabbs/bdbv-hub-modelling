@@ -3,7 +3,6 @@
 # from config/local.env (flowlib.localconfig).
 
 import functools
-import hashlib
 import json
 import shlex
 import time
@@ -542,23 +541,15 @@ VALIDATION_GATHER_MEMORY = slurm_grows(1024)
 # runs' folders, keyed by what it forecasts (`zero_shot_key`).
 ZERO_SHOT_DIR = f"{Path(RUNS_DIR).parent}/validation-synthetic"
 ZERO_SHOT = f"{ZERO_SHOT_DIR}/zero-shot-{{key}}"
-ZERO_SHOT_MODEL = "foundation_zeroshot"
+ZERO_SHOT_MODEL = runs.ZERO_SHOT_MODEL
 
 
 def zero_shot_key(run, model=ZERO_SHOT_MODEL):
     """The key of a zero-shot model's forecasts of run `run`'s validation
     simulations: its scored seeds, outbreaks, draws and model, and the
-    run's Chronos-3 size where it is not the default."""
-    what = {
-        "seeds": validation_scored_seeds(run),
-        "outbreaks": VALIDATION["outbreaks"],
-        "samples": VALIDATION["samples"],
-        "model": model,
-    }
-    if RUNS[run].size != runs.SIZE:
-        what["size"] = RUNS[run].size
-    text = json.dumps(what, sort_keys=True).encode()
-    return hashlib.sha256(text).hexdigest()[:12]
+    run's Chronos-3 size where it is not the default
+    (`flowlib.runs.zero_shot_key`, which the dashboard reads too)."""
+    return runs.zero_shot_key(RUNS[run], config, model)
 
 
 def zero_shot_run(key, model=ZERO_SHOT_MODEL):

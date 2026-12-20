@@ -98,3 +98,5 @@ font-size:12px;margin:4px 0}.wrap{overflow-x:auto}
 .kvi{background:var(--bg);border:1px solid var(--line);border-radius:6px;
 padding:2px 6px;font-size:12px;display:flex;gap:4px;align-items:baseline;
 flex-wrap:wrap}.kvi .kv{margin-top:0}.kvk{color:var(--mut);font-size:11px}
+/* Relative to own zero-shot (page/mode.js): the validation table's relative WIS alone. */
+body.s-zs .vabs{display:none}
