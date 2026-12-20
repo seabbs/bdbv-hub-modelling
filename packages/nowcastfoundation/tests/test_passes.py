@@ -10,6 +10,7 @@ import pytest
 
 from nowcastfoundation import memory
 from nowcastfoundation.backends import runtime
+from nowcastutils import workers
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("torch") is None, reason="needs torch"
@@ -170,3 +171,80 @@ def test_the_cuda_cache_is_freed_after_each_call(monkeypatch):
     pipe = _Pipeline(most=10)
     runtime._predict(pipe, [_group(1)], 3, np.asarray(pipe.quantiles))
     assert frees == [True]
+
+
+class _Share:
+    """A pool's card share that records each pass's bytes and budget."""
+
+    def __init__(self, workers: int) -> None:
+        self.workers = workers
+        self.holds: list[tuple[int, int]] = []
+
+    def hold(self, need: int, budget: int):
+        import contextlib
+
+        self.holds.append((need, budget))
+        return contextlib.nullcontext()
+
+
+def _on_card(monkeypatch, share, total: int = 44 * 2**30) -> list[bool]:
+    """Forecast as a pool's worker on a CUDA card of `total` bytes."""
+    monkeypatch.setenv("CHRONOS_BATCH", "1000")
+    monkeypatch.setattr(runtime, "torch_device", lambda *_: "cuda")
+    monkeypatch.setattr(runtime, "inference_precision", lambda *_: "bf16")
+    monkeypatch.setattr(runtime, "device_memory", lambda: (total, total))
+    monkeypatch.setattr(workers, "card_share", lambda: share)
+    monkeypatch.setattr(runtime, "card_reserved", lambda: 2**28)
+    peaks = iter([2**28 + 3 * 2**30] * 100)
+    monkeypatch.setattr(runtime, "card_peak", lambda: next(peaks))
+    monkeypatch.setattr(runtime, "reset_card_peak", lambda: None)
+    frees: list[bool] = []
+    monkeypatch.setattr(runtime, "free_cuda_cache", lambda: frees.append(True))
+    runtime._SEEN.clear()
+    return frees
+
+
+def test_a_worker_s_passes_share_the_card_with_the_pool_s(monkeypatch):
+    monkeypatch.setenv("DEVICE", "cpu")
+    groups = [_group(200), _group(200), _group(200)]
+    pipe = _Pipeline(most=1000)
+    alone = runtime._predict(pipe, groups, 16, np.asarray(pipe.quantiles))
+    share = _Share(workers=8)
+    frees = _on_card(monkeypatch, share)
+    pipe.size, pipe.options = "tiny", SimpleNamespace(context_upsampling=True)
+    got = runtime._predict(pipe, groups, 16, np.asarray(pipe.quantiles))
+    # The same quantiles as one process alone gives.
+    for a, b in zip(alone, got, strict=True):
+        assert np.array_equal(np.asarray(a), np.asarray(b))
+    budget = memory.pass_budget(44 * 2**30, 2**28, 8)
+    tokens = runtime.group_tokens(groups[0], 16)
+    need = memory.pass_need(200, tokens, "tiny", True, "bf16")
+    # Its first pass holds the whole budget, as its peak is not yet
+    # seen; the rest their estimate, scaled to the peak it took.
+    seen = (3 * 2**30) / need
+    assert share.holds == [(budget, budget)] + [(int(need * seen), budget)] * 2
+    # Each pass gives its memory back before the next worker's takes it.
+    assert len(frees) >= len(groups)
+
+
+def test_a_shared_pass_out_of_memory_runs_again_alone(monkeypatch):
+    share = _Share(workers=8)
+    _on_card(monkeypatch, share)
+    runtime._SEEN["ratio"] = 1.0
+    calls: list[int] = []
+
+    class _Crowded(_Pipeline):
+        def predict_quantiles(self, inputs, **kw):
+            import torch
+
+            calls.append(len(inputs))
+            if len(calls) == 1:
+                raise torch.OutOfMemoryError("the others' passes")
+            return super().predict_quantiles(inputs, **kw)
+
+    pipe = _Crowded(most=1000)
+    got = runtime._predict(pipe, [_group(200)], 16, np.asarray(pipe.quantiles))
+    assert got[0] is not None
+    budget = memory.pass_budget(44 * 2**30, 2**28, 8)
+    assert share.holds[-1] == (budget, budget)
+    assert calls == [1, 1]

@@ -365,7 +365,8 @@ START_METHOD: Final = workers.START_METHOD
 CUDA_WORKERS_ENV: Final = "CUDA_SCORE_WORKERS"
 """The worker processes of a German unit on a GPU of its own: each
 prepares its dates and calls the model on the card, so the card is fed
-while the others prepare theirs."""
+while the others prepare theirs. Their passes share the card's memory
+(`nowcastfoundation.backends.runtime.shared_pass`)."""
 
 GPU_LOG: Final = "gpu.csv"
 """A unit's card use, a row a chunk (`nowcastutils.gpulog`), on CUDA."""
