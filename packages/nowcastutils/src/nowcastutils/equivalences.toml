@@ -357,3 +357,17 @@ test = "packages/nowcastfoundation/tests/test_nowcast_cache_unavailable.py::test
 "nowcastfoundation.forecaster:_keep_unavailable" = ["", "3516df5f2d0dbfd9"]
 "nowcastfoundation.forecaster:_unavailable" = ["", "f382ec69c99c8ea4"]
 "nowcastfoundation.forecaster:cached_nowcast" = ["477af858bc014209", "6c69f87a76b804d1"]
+
+# A checkpoint's input scaling applied as its adapter merges
+# (`finetune.evaluate.scaled`), not before: the trainer's backfill
+# scores every checkpoint and step 0 as it did. Limited to the trainer by
+# its backfill, which the evaluator does not reach.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_trainer_s_backfill_scores_a_place_checkpoint_as_it_did"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.evaluate:_start_worker" = ["3763b0642d1b4fa1", "a3590b5b9bbadfb1"]
+"nowcastfoundation.finetune.evaluate:merged" = ["9abd5b56d6820316", "e92fc2b9c859a033"]
+"nowcastfoundation.finetune.evaluate:scaled" = ["", "32ee757806ffa846"]
+"nowcastfoundation.finetune.evaluate:score" = ["3d1cc7ace0e58e52", "43e907495124c647"]
+"nowcastfoundation.finetune.stream:backfill" = ["c36f770eab9ae767", "c36f770eab9ae767"]
