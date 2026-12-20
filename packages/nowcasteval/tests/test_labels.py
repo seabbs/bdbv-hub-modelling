@@ -277,3 +277,54 @@ def test_dashboard_colour_maps_are_shared_and_distinct() -> None:
 def test_our_group_s_ebola_models_are_named_as_submitted(model) -> None:
     assert model_label(model).endswith("(submitted)")
     assert MODEL_STYLES[model][0] != "#6b7280"
+
+
+SHOWN_TOGETHER = (
+    "foundation",
+    "randomwalknowcast",
+    "foundation_zeroshot",
+    "foundation_zeroshot_complete",
+    "foundation_zeroshot_baselinenowcast",
+)
+"""The references every study's main figures and the dashboard draw
+together (`paperfigs.rows.OURS`)."""
+
+BESIDE_BASELINENOWCAST = (
+    "foundation",
+    "randomwalknowcast",
+    "foundation_zeroshot",
+    "foundation_zeroshot_complete",
+    "hub_ensemble",
+    "MeanEnsemble",
+    "epiforecasts_integral_submitted",
+    "renewalbvd",
+    "BDBVHub-baseline",
+    "randomwalk",
+)
+"""Models drawn beside zero-shot on the random walk nowcast: our main
+models, the hubs' ensembles, baselines and our group's submissions, and
+the random walk in the SI's figures of every model."""
+
+
+def test_references_shown_together_have_distinct_colours() -> None:
+    colours = [MODEL_STYLES[m][0] for m in SHOWN_TOGETHER]
+    assert len(set(colours)) == len(colours), colours
+
+
+def test_zero_shot_baselinenowcast_is_distinct_from_what_it_is_beside():
+    # The dataviz validator's thresholds for every pair: OKLab Delta E
+    # x 100 of at least 8 under simulated deuteranopia and protanopia and
+    # 15 under normal vision, and a contrast of 3 or more on white.
+    colour = MODEL_STYLES["foundation_zeroshot_baselinenowcast"][0]
+    assert _contrast(colour, _BACKGROUNDS["light"]) >= 3
+    for model in BESIDE_BASELINENOWCAST:
+        other = MODEL_STYLES[model][0]
+        for vision, floor in (("normal", 15), ("deutan", 8), ("protan", 8)):
+            cvd = np.array(_CVD[vision])
+            gap = 100 * float(
+                np.linalg.norm(
+                    _oklab(cvd @ _linear(colour)) - _oklab(cvd @ _linear(other))
+                )
+            )
+            assert gap >= floor, (model, vision, gap)
+    assert MODEL_STYLES["foundation_zeroshot_baselinenowcast"][1] == "dotted"
