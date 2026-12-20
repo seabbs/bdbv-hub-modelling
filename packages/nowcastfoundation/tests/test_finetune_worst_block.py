@@ -401,7 +401,10 @@ def test_the_real_data_check_takes_the_costliest_step_of_every_pass(
     assert lines[0].startswith(f"worst-block check: {rows} series")
     # Predicted at the real-data run's size, not the stream trainer's.
     tokens = fs.view_tokens(fs.tensors(toy_block(0)), 16)
-    predicted = 2 * GB + memory.train_bytes(rows, tokens, "fp32", "tiny")
+    # Held, as the rule holds a step this small.
+    assert not cuda_rule().needs_recompute(rows, tokens)
+    step = memory.train_bytes(rows, tokens, "fp32", "tiny", recomputed=False)
+    predicted = 2 * GB + step
     assert f"model predicted {predicted / GB:.2f} GB" in lines[0]
 
 

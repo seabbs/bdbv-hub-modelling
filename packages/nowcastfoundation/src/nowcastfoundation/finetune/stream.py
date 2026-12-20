@@ -1659,6 +1659,7 @@ def worst_block_check(
     params: Sequence[Any],
     enabled: bool = True,
     meter: Any = None,
+    size: str | None = None,
 ) -> None:
     """Run the chunk's costliest steps once before training them.
 
@@ -1675,7 +1676,8 @@ def worst_block_check(
     the gradients are discarded, the optimiser is not touched and the
     random state is restored (`worstblock.kept_rng`), so training is as
     it would have been. Off (`--no-worst-block-check`) or without CUDA it
-    logs one line and runs nothing.
+    logs one line and runs nothing. The memory model sizes the model at
+    `size`, by default the trainer's (`SIZE`).
     """
     if _WORST_CHECKED["done"]:
         return
@@ -1686,6 +1688,7 @@ def worst_block_check(
     if rule is None or not str(device).startswith("cuda"):
         log(f"worst-block check skipped: no CUDA device ({device})")
         return
+    size = SIZE if size is None else size
 
     def run(view: worstblock.View, recompute: bool) -> None:
         batch = data._build_batch(list(plan[view.step][1]))
@@ -1699,11 +1702,11 @@ def worst_block_check(
 
     with worstblock.kept_rng():
         worstblock.check(
-            plan_views(data, plan, precision, SIZE),
+            plan_views(data, plan, precision, size),
             run,
             needs_recompute=lambda v: rule.needs_recompute(v.rows, v.tokens),
             predict=lambda v, recomputed: memory_model.train_bytes(
-                v.rows, v.tokens, precision, SIZE, recomputed
+                v.rows, v.tokens, precision, size, recomputed
             ),
             meter=meter or CudaPeak(),
             total=rule.total,

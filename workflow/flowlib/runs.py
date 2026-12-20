@@ -250,8 +250,9 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
     the learning rate, batch size, the final checkpoint whose series its
     passes aim at (`settings`, `series_source`, read by the trainer) and
     their cap, the
-    German validation dates (`validation_split`) and a training
-    precision other than fp32.
+    German validation dates (`validation_split`), a training
+    precision other than fp32, and `--no-worst-block-check` where the
+    run turns the trainer's check off.
     """
     f = run.ft
     dates = validation_split()
@@ -270,6 +271,9 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             option("--max-passes", f.get("max_passes")),
             f"--validation-dates {dates}",
             precision_option(f),
+            ""
+            if f.get("worst_block_check", True)
+            else "--no-worst-block-check",
         )
         if a
     )
