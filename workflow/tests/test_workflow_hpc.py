@@ -308,7 +308,7 @@ def _laptop(monkeypatch, tmp_path, cluster="h:p"):
 
 
 @pytest.mark.parametrize("what", ["train", "status", "logs", "stop", "results"])
-def test_each_laptop_command_runs_on_the_hpc_unless_local(
+def test_each_command_goes_to_the_host_the_run_lives_on(
     what, monkeypatch, tmp_path
 ):
     sent = _laptop(monkeypatch, tmp_path)
@@ -317,7 +317,8 @@ def test_each_laptop_command_runs_on_the_hpc_unless_local(
     assert sent[0][0] in ("ssh", "rsync")
     assert "h" in sent[0] or any(a.startswith("h:") for a in sent[0])
     sent.clear()
-    assert hpc.main([what, "--local"]) == 0
+    monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
+    assert hpc.main([what]) == 0
     assert all(cmd[0] not in ("ssh", "rsync") for cmd in sent)
 
 
@@ -424,7 +425,8 @@ def test_train_starts_one_run_by_name(monkeypatch, tmp_path):
     assert "RUNS=tiny-finetuned " in command
     assert command.endswith("hpc.py login-submit finetune")
     sent.clear()
-    assert hpc.main(["train", "--run", "tiny-finetuned", "--local"]) == 0
+    monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
+    assert hpc.main(["train", "--run", "tiny-finetuned"]) == 0
     assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
 
 
