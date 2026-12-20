@@ -247,3 +247,16 @@ def test_the_run_tasks_name_no_backend():
         assert "HPC" not in desc, name
         assert "LOCAL" not in desc, name
     assert not [n for n in tasks if n.startswith("workflow:hpc-")]
+
+
+def test_a_host_without_slurm_moves_its_checkout_quietly(tmp_path):
+    # No squeue on the host: no controller can be queued, and nothing
+    # is said.
+    got = subprocess.run(
+        ["bash", "-c", hpc.busy_command()],
+        env={"PATH": str(tmp_path), "USER": "u"},
+        capture_output=True,
+        text=True,
+    )
+    assert got.returncode == 0
+    assert got.stderr == ""
