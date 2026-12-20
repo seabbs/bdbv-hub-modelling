@@ -149,12 +149,12 @@ CHRONOS = (
 
 
 def cluster(cfg: Mapping[str, str]) -> tuple[str, str]:
-    """Return the cluster's ssh host and checkout (`CLUSTER`)."""
+    """Return the ssh host and checkout the run lives on (`CLUSTER`)."""
     host, sep, path = (cfg.get("CLUSTER") or "").partition(":")
     if not (host and sep and path):
         raise SystemExit(
-            "set CLUSTER=<ssh host>:<checkout on the cluster> in "
-            "config/local.env (for example CLUSTER=hpc:bdbv-hub-modelling)"
+            "set CLUSTER=<ssh host>:<checkout there> in config/local.env "
+            "(for example CLUSTER=gpu-box:bdbv-hub-modelling)"
         )
     return host, path
 
@@ -1134,11 +1134,11 @@ def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
     The newest of ROOT's controller logs and of the run's trainer logs
     (`runs/<run>/train/*.log`; any run's without `run`), `lines` each.
     """
-    where = run or "*"
+    runs = run or "*"
     tail = f"tail -n {int(lines)}"
     return (
         f"c=$(ls -t {root}/logs/controller-*.log 2>/dev/null | head -1); "
-        f"t=$(ls -t {root}/runs/{where}/train/*.log 2>/dev/null | head -1); "
+        f"t=$(ls -t {root}/runs/{runs}/train/*.log 2>/dev/null | head -1); "
         'for f in $c $t; do echo "== $f"; '
         f'{tail} "$f"; done; '
         '[ -n "$c$t" ] || echo "no logs yet"'
