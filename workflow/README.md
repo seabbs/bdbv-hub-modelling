@@ -628,6 +628,7 @@ It is not a Snakemake job, so it never holds the workflow's lock.
 - **With a run.** `dashboard.serve: true` (the default) writes both dashboards as files when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`, on every backend alike. It writes `<DASHBOARD_ROOT>/reports/dashboard-snapshot/` every 5 minutes at the lowest priority, swapping each in whole, and stops when the coordinator stops.
 - **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
 - **Once.** `task workflow:dashboard-write` writes the snapshot once where the run lives (`RUN=` for one run).
+- **One file.** The rule `dashboard` renders the fine-tuning page as one file, `<ROOT>/reports/dashboard.html`, for a finished run or the record.
 
 ```sh
 task workflow:dashboard RUN=finetuned
