@@ -9,6 +9,7 @@ stubbed, and a dry run never calls it.
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -36,6 +37,8 @@ FILES = (
     "sha256sums.txt",
 )
 """The Hub repository's files."""
+
+NEEDS_TASK = pytest.mark.skipif(not shutil.which("task"), reason="needs task")
 
 
 def _endpoint():
@@ -156,6 +159,7 @@ def test_a_real_data_checkpoint_is_refused(staged, monkeypatch):
         ep.release_hf(staged, repo="", dry_run=True)
 
 
+@NEEDS_TASK
 @pytest.mark.parametrize(
     ("given", "has", "lacks"),
     [
@@ -177,6 +181,7 @@ def test_the_task_dry_runs_only_with_1(given, has, lacks):
     assert [x for x in lacks if x in text] == []
 
 
+@NEEDS_TASK
 def test_the_task_needs_a_run():
     out = subprocess.run(
         ["task", "--dry", "workflow:release-hf"],
