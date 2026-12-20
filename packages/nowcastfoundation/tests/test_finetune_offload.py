@@ -599,3 +599,68 @@ def test_a_checkpoint_s_size_comes_from_its_settings(tmp_path):
     assert fe.size_of(where) == "mini"
     assert fe.size_of(where / "finetuned-ckpt") == "mini"
     assert fe.size_of(tmp_path / "none") == "base"
+
+
+def placed_snapshot(where: Path):
+    """A trained tiny Chronos-3 scaled by place, saved as a snapshot."""
+    from nowcastfoundation import place_scale
+
+    model = trained()
+    place_scale.apply(model, "place")
+    fs.save_snapshot(model, where, {"step": 100})
+    return model
+
+
+@pytest.mark.usefixtures("short_context")
+@pytest.mark.parametrize("kinds", [["start"], ["checkpoint"]])
+def test_a_place_checkpoint_s_shards_give_what_score_gives(tmp_path, kinds):
+    # A checkpoint trained scaled by place is scored scaled by place by
+    # every path: one pass (`score`) and its shards (`shard_entries`),
+    # each giving the trainer's own loss.
+    val = blocks(7)
+    where = tmp_path / "step-0000100"
+    model = placed_snapshot(where)
+    adapter = where / "adapter"
+    whole, _ = fe.score(toy_base("cpu"), adapter, val, kinds, 2, "cpu")
+    shards = [
+        fe.shard_entries(adapter, toy_base("cpu"), val, kinds, 2, "cpu", k, 3)
+        for k in range(3)
+    ]
+    assert fe.gather_shards(val, kinds, shards) == _approx(whole)
+    assert whole["held_out_loss"] == pytest.approx(
+        fs.validation_loss(model, val, 2), rel=1e-5
+    )
+
+
+def test_a_checkpoint_loads_with_the_scaling_it_trained_with(tmp_path):
+    from nowcastfoundation import place_scale
+
+    placed_snapshot(tmp_path / "place")
+    fs.save_snapshot(trained(), tmp_path / "row", {"step": 100})
+    for mode in ("place", "row"):
+        model = fe.merged(toy_base("cpu"), tmp_path / mode / "adapter")
+        assert place_scale.installed(model) == (mode == "place")
+
+
+@pytest.mark.usefixtures("short_context")
+@pytest.mark.parametrize("workers", [1, 3])
+def test_the_trainer_s_backfill_scores_a_place_checkpoint_as_it_did(
+    tmp_path, workers
+):
+    # The trainer's backfill scores through `score` and its workers
+    # (`_start_worker`): the scaling applied while the adapter merges
+    # gives what scaling the base model first did, bit for bit.
+    from nowcastfoundation import place_scale
+
+    val = blocks(7)
+    path = tmp_path / fs.VALIDATION_SET
+    fs.save_blocks(val, path)
+    where = tmp_path / "step-0000100"
+    placed_snapshot(where)
+    adapter = where / "adapter"
+    split = fe.Split(workers, path, len(val), toy_base)
+    got, _ = fe.score(toy_base("cpu"), adapter, val, ["start"], 2, "cpu", split)
+    first = toy_base("cpu")
+    place_scale.apply(first, "place")
+    want = fe.evaluate(adapter, first, val, ["start"], 2, split)
+    assert got == want
