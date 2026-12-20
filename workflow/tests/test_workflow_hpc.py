@@ -96,6 +96,74 @@ def test_the_controller_waits_only_on_old_sims_and_trainers(
     assert "--dependency=singleton,afterany:101:103" in got
 
 
+RULES = Path(__file__).parents[2] / "workflow" / "rules"
+
+
+def _rules() -> dict[str, str]:
+    """Return each rule of the workflow's rule files with its body."""
+    out: dict[str, str] = {}
+    name = None
+    for smk in sorted(RULES.glob("*.smk")):
+        for line in smk.read_text().splitlines():
+            if line.startswith(("rule ", "checkpoint ")):
+                name = line.split()[1].rstrip(":")
+                out[name] = ""
+            elif line and not line[0].isspace():
+                name = None
+            elif name:
+                out[name] += line + "\n"
+    return out
+
+
+def test_every_trainer_and_sim_rule_is_kept():
+    # A trainer (it takes the GPU) or a sim job a stop or a relaunch
+    # cancelled would be lost work; each must be in KEEP_RULES, and each
+    # kept rule a rule of the workflow.
+    rules = _rules()
+    trainers = {r for r, body in rules.items() if "gpu=1," in body}
+    sims = {
+        r
+        for r, body in rules.items()
+        if r.startswith("simulate_") and "localrule: True" not in body
+    }
+    assert {"train_run", "train_real", "simulate_batch"} <= trainers | sims
+    assert trainers | sims == set(hpc.KEEP_RULES)
+    # The partly done chunks' rules, named in a loop.
+    part = (RULES / "simulate.smk").read_text()
+    assert 'f"simulate_part_{_stem}"' in part
+
+
+REAL = (
+    "201 bdbv_0d64d55c rule_train_run_wildcards_tiny-finetuned_1\n"
+    "202 bdbv_cf3f6a99 rule_train_run_wildcards_mini-finetuned_1\n"
+    "203 bdbv_a96f2f00 rule_gpu-tiny-finetuned-n200_ebola_run_forecast_"
+    "shard_tiny-finetuned_n200_3\n"
+    "204 bdbv_7e1527a7 rule_simulate_part_3020\n"
+    "205 bdbv_7e1527a8 rule_simulate_chunk_wildcards_369_3\n"
+    "206 bdbv_7e1527a9 rule_score_germany_shard_wildcards_x_2\n"
+    "207 bdbv_7e1527aa rule_train_real_wildcards_real-tiny_100\n"
+    "8216337 bdbv-controller-20ec36d2 variant=-;commit=72dd850d4c84"
+)
+"""squeue lines as the Slurm executor writes them: its comment is
+`rule_<rule or group>_wildcards_<the wildcards' values, joined by _>`."""
+
+
+def test_a_relaunch_waits_on_live_trainers_and_cancels_scoring(
+    tmp_path, monkeypatch
+):
+    _fake_squeue(tmp_path, monkeypatch, REAL)
+    assert hpc.old_jobs() == ["201", "202", "204", "205", "207"]
+    assert hpc.stale_jobs() == ["203", "206"]
+
+
+def test_a_run_s_trainer_is_found_by_its_wildcards(tmp_path, monkeypatch):
+    # FRESH refuses while one of its runs trains (`trainer_jobs`).
+    _fake_squeue(tmp_path, monkeypatch, REAL)
+    assert hpc.trainer_jobs(["tiny-finetuned"]) == ["201"]
+    assert hpc.trainer_jobs(["real-tiny"]) == ["207"]
+    assert hpc.trainer_jobs(["tiny"]) == []
+
+
 def _fake_scancel(tmp_path):
     record = tmp_path / "cancelled"
     scancel = tmp_path / "bin" / "scancel"
@@ -113,6 +181,13 @@ def test_stop_cancels_the_controller_and_old_scoring(tmp_path, monkeypatch):
     assert got.returncode == 0
     cancelled = record.read_text().split()
     assert sorted(cancelled) == ["102", "105", "9"]
+
+
+def test_stop_keeps_live_trainers_and_sims(tmp_path, monkeypatch):
+    _fake_squeue(tmp_path, monkeypatch, REAL)
+    record = _fake_scancel(tmp_path)
+    subprocess.run(["bash", "-c", hpc.stop_command()], cwd=tmp_path, check=True)
+    assert sorted(record.read_text().split()) == ["203", "206", "8216337"]
 
 
 def test_a_variant_s_stop_leaves_the_scoring(tmp_path, monkeypatch):
