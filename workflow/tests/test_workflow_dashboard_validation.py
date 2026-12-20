@@ -6,6 +6,7 @@ lowest priority on the checkpoint scoring device, which the loss section
 sets against the truth.
 """
 
+import dataclasses
 import gzip
 import json
 import sys
@@ -82,7 +83,10 @@ def _run(tmp_path):
 def test_a_run_s_validation_index_lists_its_blocks_and_models(tmp_path):
     got = validation.index(_run(tmp_path))
     assert [m["key"] for m in got["models"]] == ["base", "n100"]
-    assert got["models"][0]["label"] == "Zero-shot"
+    # Base Chronos-3 names its size: the run's, base when unsized.
+    assert got["models"][0]["label"] == "Zero-shot base"
+    tiny = dataclasses.replace(_run(tmp_path), size="tiny")
+    assert validation.index(tiny)["models"][0]["label"] == "Zero-shot tiny"
     assert got["models"][1]["n"] == 100
     assert got["blocks"] == [
         {
