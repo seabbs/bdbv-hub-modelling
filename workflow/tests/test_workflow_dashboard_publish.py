@@ -26,7 +26,8 @@ from test_workflow_dashboard_sims import (
 
 def test_the_public_page_leaves_out_the_live_only_parts(tmp_path):
     live = page.build(_machine(tmp_path / "live"))
-    assert "id=status" in live and "id=mailbox" in live
+    assert "id=status" in live
+    assert "id=mailbox" in live
     ctx = dataclasses.replace(_machine(tmp_path / "public"), public=True)
     html = page.build(ctx)
     for part in ("status", "workflow", "mailbox"):
@@ -39,7 +40,9 @@ def test_the_public_page_leaves_out_the_live_only_parts(tmp_path):
 def test_every_keeps_one_nowcast_date_in_every(tmp_path):
     days = [f"2022-01-{d:02d}" for d in range(1, 15)]
     for day in days:
-        _quantiles(tmp_path / "reference" / f"{day}.csv.gz", "foundation_zeroshot")
+        _quantiles(
+            tmp_path / "reference" / f"{day}.csv.gz", "foundation_zeroshot"
+        )
     rs, refs = _setup()
     built = nowcasts.build(tmp_path, rs, refs, levels=PAGE, every=7)
     kept = sorted(built["series"]["DE"]["zero"]["7day"]["daily"])
@@ -178,8 +181,13 @@ def test_the_upload_makes_the_release_once_then_replaces_its_asset():
     assert calls[1][3] == publish.RELEASE
     assert "--clobber" in calls[2]
     calls.clear()
-    publish.upload(Path("d.tar.gz"), "o/r", run=lambda c, **_: calls.append(c)
-                   or type("Done", (), {"returncode": 0})())
+    publish.upload(
+        Path("d.tar.gz"),
+        "o/r",
+        run=lambda c, **_: (
+            calls.append(c) or type("Done", (), {"returncode": 0})()
+        ),
+    )
     assert [c[2] for c in calls] == ["view", "upload"]
 
 
@@ -187,7 +195,8 @@ def test_the_check_reads_the_held_out_parts_from_the_config():
     got = publish.settings()
     assert got["held_out"] == {"germany": "2022-02-10"}
     assert got["test_round"] == 74
-    assert 37400 in got["test_seeds"] and 37300 not in got["test_seeds"]
+    assert 37400 in got["test_seeds"]
+    assert 37300 not in got["test_seeds"]
 
 
 def test_the_cluster_writes_the_public_copy_under_its_reports():
@@ -219,8 +228,8 @@ def test_publish_builds_copies_checks_then_uploads(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(hpc, "remote_value", lambda *_: "/theirs")
     monkeypatch.setattr(hpc, "remote_names", lambda *_: ["someone", "login1"])
-    monkeypatch.setattr(hpc.publish, "archive", lambda f, o: Path(o))
-    monkeypatch.setattr(hpc.publish, "upload", lambda p, r: uploads.append(r))
+    monkeypatch.setattr(hpc.publish, "archive", lambda _f, o: Path(o))
+    monkeypatch.setattr(hpc.publish, "upload", lambda _p, r: uploads.append(r))
     assert hpc.publish_dashboard(run=_publish_run(calls), repo="o/r") == 0
     kinds = [" ".join(map(str, c)) for c in calls]
     assert "--public /theirs/reports/dashboard-public" in kinds[0]
@@ -237,7 +246,7 @@ def test_a_failed_check_uploads_nothing(tmp_path, monkeypatch):
     calls, uploads = [], []
     monkeypatch.setattr(hpc, "PUBLIC", tmp_path / "public")
     monkeypatch.setattr(hpc.localconfig, "read", lambda: {"ROOT": "/mine"})
-    monkeypatch.setattr(hpc.publish, "upload", lambda p, r: uploads.append(r))
+    monkeypatch.setattr(hpc.publish, "upload", lambda _p, r: uploads.append(r))
     run = _publish_run(calls, fail=("publish.py",))
     assert hpc.publish_dashboard(run=run, repo="o/r") == 1
     assert "--public" in " ".join(map(str, calls[0]))
@@ -250,8 +259,8 @@ def test_a_dry_run_packs_but_uploads_nothing(tmp_path, monkeypatch):
     uploads = []
     monkeypatch.setattr(hpc, "PUBLIC", tmp_path / "public")
     monkeypatch.setattr(hpc.localconfig, "read", lambda: {"ROOT": "/mine"})
-    monkeypatch.setattr(hpc.publish, "archive", lambda f, o: Path(o))
-    monkeypatch.setattr(hpc.publish, "upload", lambda p, r: uploads.append(r))
+    monkeypatch.setattr(hpc.publish, "archive", lambda _f, o: Path(o))
+    monkeypatch.setattr(hpc.publish, "upload", lambda _p, r: uploads.append(r))
     run = _publish_run([])
     assert hpc.publish_dashboard(run=run, repo="o/r", dry_run=True) == 0
     assert uploads == []

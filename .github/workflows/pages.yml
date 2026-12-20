@@ -265,6 +265,35 @@ jobs:
       # yet available and has no data, which passes with a warning.
       - name: Check the German page for held-out dates
         run: uv run germany-site-check _site
+      # The training dashboard's public copy, as `task
+      # workflow:dashboard-publish` uploaded it (the `dashboard` release's
+      # asset), checked again here (flowlib.dashboard.publish) and served
+      # at dashboard/ by the deploy. Apart from the site, so previews and
+      # the round releases' site.zip stay light. Without the release the
+      # site has no dashboard/.
+      - name: Check the training dashboard's public copy
+        id: dashboard
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/dashboard-release
+          if ! gh release download dashboard -R "$GITHUB_REPOSITORY" \
+              -p dashboard.tar.gz -D output/dashboard-release; then
+            echo "::warning::no dashboard release yet; the site has no dashboard/"
+            exit 0
+          fi
+          tar -xzf output/dashboard-release/dashboard.tar.gz \
+            -C output/dashboard-release
+          uv run python workflow/flowlib/dashboard/publish.py check \
+            output/dashboard-release/dashboard
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - if: steps.dashboard.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard
+          path: output/dashboard-release/dashboard
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
@@ -309,6 +338,12 @@ jobs:
         with:
           name: site
           path: _site
+      # The training dashboard's public copy, where the build checked one.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: dashboard
+          path: _site/dashboard
       # Pages serves the branch as it is, without Jekyll. Only the root
       # needs this: a preview's copy would survive its removal.
       - run: touch _site/.nojekyll

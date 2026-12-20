@@ -46,7 +46,9 @@ PRIVATE = [
         "an email address",
     ),
     (
-        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|hf_[A-Za-z0-9]{20,})"),
+        re.compile(
+            r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|hf_[A-Za-z0-9]{20,})"
+        ),
         "a token",
     ),
     (re.compile(r"\.snakemake\.log|\bsnakemake\.log\b"), "a workflow log"),
@@ -119,7 +121,11 @@ def problems(
     for key, first in (held_out or {}).items():
         for path in sorted((folder / "data" / key).glob("*.json")):
             late = sorted(
-                {d for d in _date_keys(json.loads(path.read_text())) if d >= first}
+                {
+                    d
+                    for d in _date_keys(json.loads(path.read_text()))
+                    if d >= first
+                }
             )
             if late:
                 out.append(
@@ -171,10 +177,15 @@ def upload(
             ],
             check=True,
         )  # fmt: skip
-    run([*gh, "upload", RELEASE, str(packed), "-R", repo, "--clobber"], check=True)
+    run(
+        [*gh, "upload", RELEASE, str(packed), "-R", repo, "--clobber"],
+        check=True,
+    )
 
 
-def settings(config: Path | str = CHECKOUT / "workflow" / "config.yaml") -> dict:
+def settings(
+    config: Path | str = CHECKOUT / "workflow" / "config.yaml",
+) -> dict:
     """Return what `problems` checks from the workflow's config.
 
     The German held-out half's first date (`dashboard.held_out.from`),
@@ -182,6 +193,7 @@ def settings(config: Path | str = CHECKOUT / "workflow" / "config.yaml") -> dict
     `simulate.seed_base`, `simulate.batches`).
     """
     import yaml
+
     from nowcastgermany.evaluation import load_germany_config
 
     cfg = yaml.safe_load(Path(config).read_text())

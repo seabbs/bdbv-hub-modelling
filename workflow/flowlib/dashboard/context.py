@@ -151,9 +151,7 @@ def build(
         local,
     )
     source = Sources(local, datasets)
-    excluded = {
-        str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()
-    }
+    excluded = {str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()}
     shown = publish_settings(config) if public else {}
     if public:
         excluded |= older_checkpoints(run_list, shown["checkpoints"])
@@ -210,7 +208,8 @@ def older_checkpoints(run_list: Sequence[spec.Run], keep: int) -> set[str]:
         if r.folder is None:
             continue
         hashes = [
-            str(s["hash"]) for _, s, _ in logs.checkpoints(r.folder)
+            str(s["hash"])
+            for _, s, _ in logs.checkpoints(r.folder)
             if s.get("hash")
         ]
         out |= set(hashes[:-keep])
