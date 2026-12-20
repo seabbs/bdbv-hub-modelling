@@ -109,7 +109,9 @@ def test_train_on_a_slurm_login_node_submits_there(monkeypatch, tmp_path):
         return 0
 
     monkeypatch.setattr(hpc, "login_submit", submit)
-    monkeypatch.delenv("RUNS", raising=False)
+    # Set first, so the RUNS the submit sets is undone after the test.
+    monkeypatch.setenv("RUNS", "")
+    monkeypatch.delenv("RUNS")
     assert hpc.main(["train", "--run", "tiny-finetuned"]) == 0
     assert seen == [("finetune", "tiny-finetuned")]
 
