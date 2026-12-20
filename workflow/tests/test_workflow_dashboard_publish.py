@@ -25,9 +25,9 @@ from test_workflow_dashboard_sims import (
 
 
 def test_the_public_page_leaves_out_the_live_only_parts(tmp_path):
-    live = page.build(_machine(tmp_path))
+    live = page.build(_machine(tmp_path / "live"))
     assert "id=status" in live and "id=mailbox" in live
-    ctx = dataclasses.replace(_machine(tmp_path), public=True)
+    ctx = dataclasses.replace(_machine(tmp_path / "public"), public=True)
     html = page.build(ctx)
     for part in ("status", "workflow", "mailbox"):
         assert f"id={part}" not in html
@@ -135,12 +135,13 @@ def test_the_test_round_s_simulations_fail_the_check(tmp_path):
     out = _folder(tmp_path)
     index = out / "sims" / "index"
     (index / "r73.json").write_text(json.dumps({"ids": ["37300-0001"]}))
-    assert not publish.problems(out, test_seeds=range(37400, 37440))
+    test = {"test_round": 74, "test_seeds": range(37400, 37440)}
+    assert not publish.problems(out, **test)
     (index / "r74.json").write_text(json.dumps({"ids": []}))
-    assert publish.problems(out, test_seeds=range(37400, 37440))
+    assert publish.problems(out, **test)
     (index / "r74.json").unlink()
     (index / "finetuned.json").write_text(json.dumps({"ids": ["37401-0003"]}))
-    assert publish.problems(out, test_seeds=range(37400, 37440))
+    assert publish.problems(out, **test)
 
 
 def test_a_held_out_nowcast_date_fails_the_check(tmp_path):
@@ -180,3 +181,77 @@ def test_the_upload_makes_the_release_once_then_replaces_its_asset():
     publish.upload(Path("d.tar.gz"), "o/r", run=lambda c, **_: calls.append(c)
                    or type("Done", (), {"returncode": 0})())
     assert [c[2] for c in calls] == ["view", "upload"]
+
+
+def test_the_check_reads_the_held_out_parts_from_the_config():
+    got = publish.settings()
+    assert got["held_out"] == {"germany": "2022-02-10"}
+    assert got["test_round"] == 74
+    assert 37400 in got["test_seeds"] and 37300 not in got["test_seeds"]
+
+
+def test_the_cluster_writes_the_public_copy_under_its_reports():
+    import hpc
+
+    got = hpc.public_command("/r/reports/dashboard-public")
+    assert "--public /r/reports/dashboard-public" in got
+    assert got.startswith("nice -n 19 uv run --group paper python ")
+    rsync = hpc.rsync_snapshot("h", "/r", Path("here"), "dashboard-public")
+    assert rsync[-2] == "h:/r/reports/dashboard-public/"
+
+
+def _publish_run(calls, fail=()):
+    def run(cmd, **_):
+        calls.append(cmd)
+        bad = any(word in " ".join(map(str, cmd)) for word in fail)
+        return type("Done", (), {"returncode": 1 if bad else 0, "stdout": ""})()
+
+    return run
+
+
+def test_publish_builds_copies_checks_then_uploads(tmp_path, monkeypatch):
+    import hpc
+
+    calls, uploads = [], []
+    monkeypatch.setattr(hpc, "PUBLIC", tmp_path / "public")
+    monkeypatch.setattr(
+        hpc.localconfig, "read", lambda: {"CLUSTER": "h:co", "ROOT": "/mine"}
+    )
+    monkeypatch.setattr(hpc, "remote_value", lambda *_: "/theirs")
+    monkeypatch.setattr(hpc, "remote_names", lambda *_: ["someone", "login1"])
+    monkeypatch.setattr(hpc.publish, "archive", lambda f, o: Path(o))
+    monkeypatch.setattr(hpc.publish, "upload", lambda p, r: uploads.append(r))
+    assert hpc.publish_dashboard(run=_publish_run(calls), repo="o/r") == 0
+    kinds = [" ".join(map(str, c)) for c in calls]
+    assert "--public /theirs/reports/dashboard-public" in kinds[0]
+    assert kinds[1].startswith("rsync")
+    assert "publish.py check" in kinds[2]
+    for word in ("h", "co", "/theirs", "/mine", "someone", "login1"):
+        assert f"--forbid={word}" in calls[2]
+    assert uploads == ["o/r"]
+
+
+def test_a_failed_check_uploads_nothing(tmp_path, monkeypatch):
+    import hpc
+
+    calls, uploads = [], []
+    monkeypatch.setattr(hpc, "PUBLIC", tmp_path / "public")
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: {"ROOT": "/mine"})
+    monkeypatch.setattr(hpc.publish, "upload", lambda p, r: uploads.append(r))
+    run = _publish_run(calls, fail=("publish.py",))
+    assert hpc.publish_dashboard(run=run, repo="o/r") == 1
+    assert "--public" in " ".join(map(str, calls[0]))
+    assert uploads == []
+
+
+def test_a_dry_run_packs_but_uploads_nothing(tmp_path, monkeypatch):
+    import hpc
+
+    uploads = []
+    monkeypatch.setattr(hpc, "PUBLIC", tmp_path / "public")
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: {"ROOT": "/mine"})
+    monkeypatch.setattr(hpc.publish, "archive", lambda f, o: Path(o))
+    monkeypatch.setattr(hpc.publish, "upload", lambda p, r: uploads.append(r))
+    run = _publish_run([])
+    assert hpc.publish_dashboard(run=run, repo="o/r", dry_run=True) == 0
+    assert uploads == []
