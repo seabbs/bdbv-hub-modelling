@@ -512,3 +512,8 @@ def test_the_options_survive_the_task_s_unquoted_substitution():
 def test_an_option_the_shell_would_split_is_refused():
     with pytest.raises(ValueError, match="a b"):
         compute.words(["--x", "a b"])
+
+
+def test_a_partly_done_chunk_runs_its_missing_seeds_on_up_to_a_chunk_s_cores():
+    assert compute.part_cores(9) == compute.CHUNK_CORES
+    assert compute.part_cores(3) == 3

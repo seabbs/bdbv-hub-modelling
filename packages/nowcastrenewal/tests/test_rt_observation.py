@@ -1,6 +1,7 @@
 import math
 
 import jax.numpy as jnp
+import numpy as np
 import numpyro
 import pytest
 
@@ -67,13 +68,13 @@ def test_repr_names_the_component():
     )
 
 
-def test_group_rt_weights_each_place_by_its_infections():
+def test_group_rt_is_summed_infections_over_summed_pressure():
     from nowcastrenewal.model.rt_observation import group_rt
 
-    rt = jnp.array([1.0, 2.0, 4.0])
-    weight = jnp.array([1.0, 3.0, 0.0])
+    infections = jnp.array([1.0, 6.0, 0.0])
+    pressure = jnp.array([1.0, 3.0, 0.0])
     members = jnp.array([[1.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 1.0, 1.0]])
-    out = group_rt(rt, weight, members)
+    out = group_rt(infections, pressure, members)
     assert float(out[0]) == pytest.approx(7.0 / 4.0)
     assert math.isnan(float(out[1]))
     assert float(out[2]) == pytest.approx(7.0 / 4.0)
@@ -118,3 +119,44 @@ def test_a_term_with_no_infections_is_masked_out():
     assert float(log_prob[0]) == 0.0
     assert float(log_prob[1]) != 0.0
     assert jnp.isfinite(tr["bvd_log_rt_model"]["value"]).all()
+
+
+def _renewal(rt, start, gt):
+    """Infections of a renewal with no depletion or mixing."""
+    days, n_init = rt.shape[0], start.shape[0]
+    infections = np.vstack([start, np.zeros((days - n_init, start.shape[1]))])
+    for t in range(n_init, days):
+        pressure = gt @ infections[t - 1 : t - 1 - gt.size : -1]
+        infections[t] = rt[t] * pressure
+    return infections
+
+
+def test_area_rt_is_the_renewal_ratio_of_the_summed_infections():
+    from nowcastrenewal.model.model import weekly_rt_from_days
+    from nowcastrenewal.model.rt_observation import group_rt
+
+    # A small zone growing and a large one shrinking.
+    gt = np.array([0.2, 0.5, 0.3])
+    n_init, days = 7, 42
+    rt = np.tile([1.4, 0.7], (days, 1))
+    infections = _renewal(rt, np.tile([1.0, 50.0], (n_init, 1)), gt)
+    out = weekly_rt_from_days(rt[None], infections[None], gt, n_init)
+    area = np.asarray(
+        group_rt(out["infections"], out["weight"], np.array([[1.0, 1.0]]))
+    )[0, :, 0]
+    # The area's Rt is what a renewal fitted to its summed infections
+    # gives: its new infections over its infection pressure.
+    total = infections.sum(axis=1)
+    pressure = np.array(
+        [gt @ total[t - 1 : t - 1 - gt.size : -1] for t in range(n_init, days)]
+    )
+    expected = total[n_init:].reshape(-1, 7).sum(1) / pressure.reshape(
+        -1, 7
+    ).sum(1)
+    np.testing.assert_allclose(area[1:], expected, rtol=1e-10)
+    # The seeding week has no renewal, so no Rt.
+    assert np.isnan(area[0])
+    # Each zone keeps its own Rt.
+    np.testing.assert_allclose(
+        out["rt"][0, 1:], rt[n_init:].reshape(-1, 7, 2)[:, 0]
+    )

@@ -242,3 +242,12 @@ parts = { "nowcastfoundation.finetune.evaluate:_RowLosses" = ["562112c9d1eda583"
 [[equivalence]]
 test = "packages/nowcastgermany/tests/test_checkpoint.py::test_label_models_change_only_which_models_a_size_s_reference_runs"
 parts = { "nowcastgermany.checkpoint:label_models" = ["aa922871810a24a4", "537316609b8b90c5"] }
+
+# A block and its views read the system's counts, releases, lag count,
+# triangle and truth once, not once a view: every block as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_view_cost.py::test_the_views_are_as_they_were_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.chronos:outbreak_blocks" = ["237e7faa7bec51de", "e7b1e28b50c25f76"]
+"nowcastfoundation.finetune:training_block" = ["0e955231c571887c", "77755850327e83e9"]

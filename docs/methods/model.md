@@ -28,9 +28,14 @@ flowchart TD
 ## Weekly Rt { #weekly-rt }
 
 Each fit also gives the hub's `wk R_t` target, the weekly effective reproduction number by week of infection.
-For place $p$ and week $w$ it is the daily effective Rt (Rt times the susceptible share) weighted by that day's infections,
-$$R_{p,w} = \frac{\sum_{t \in w} I_p(t) R^{\text{eff}}_p(t)}{\sum_{t \in w} I_p(t)}.$$
-A province above fitted zones and the country pool their fitted places in the same way, weighting each by $\sum_{t \in w} I_p(t)$, draw by draw.
+For fitted place $p$ and week $w$ it is the daily effective Rt (Rt times the susceptible share) weighted by that day's infection pressure $\Lambda_p(t) = \sum_{s \ge 1} g_s I_p(t - s)$,
+$$R_{p,w} = \frac{\sum_{t \in w} \Lambda_p(t) R^{\text{eff}}_p(t)}{\sum_{t \in w} \Lambda_p(t)}.$$
+A province above fitted zones and the country take the Rt of their summed infections, as BVDOutbreakSize's national Rt is,
+$$R_{G,w} = \frac{\sum_{p \in G} \sum_{t \in w} I_p(t)}{\sum_{p \in G} \sum_{t \in w} \Lambda_p(t)},$$
+draw by draw.
+This is the Rt a renewal fitted to the area's infections gives.
+With no mixing between zones it equals each zone's Rt weighted by its pressure, to first order in the depletion.
+The seeding days have no renewal, so their weeks have no Rt.
 Rt is given for the fitted zones, the provinces above them and the country.
 A zone is fitted if it had a case in the 9 weeks to the cut-off, the random walks' walk window ([Baseline models](baselines.md)).
 Places outside the fit have no Rt and add nothing to their province or the country.

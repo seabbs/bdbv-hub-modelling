@@ -100,7 +100,8 @@ the CPU nodes, 4 shards a job, while a run trains, on a GPU kept for it
 with `HPC_SHARE=large` (`slurm_gpus`), and on the GPU once no run trains.
 A Slurm run's simulation batches go `CHUNK_SEEDS` consecutive to a job
 on `CHUNK_CORES` cores, at most `SLURM_SIM_CORES` cores at once
-(`slurm_sim_cores`).
+(`slurm_sim_cores`); a partly done chunk's missing ones go to one job
+(`part_cores`).
 """
 
 from __future__ import annotations
@@ -708,6 +709,24 @@ def args(
     return [*_profile_args(cfg, path, budgets, checkout), *monitor.args(cfg)]
 
 
+WAIT_RESOURCES: dict[str, int] = {"_nodes": 0}
+"""A wait's resources (`await_segment`, `await_batch`): a local rule that
+holds a worker of the local pool until what it waits for lands. Every
+Snakemake job takes one of `--jobs`' places unless it sets `_nodes` to 0,
+so a wait takes none, and the jobs the run submits keep them all."""
+
+LOCAL_JOBS = 128
+"""The controller's `--cores` on Slurm and the ssh pool: its local rules
+run at once in a pool of this many workers and 5 more. A checkpoint's wait
+(`await_segment`, no threads) holds a worker until the trainer saves the
+checkpoint, so every wait of every run fits at once with the other local
+rules. Snakemake's pool has 5 workers without `--cores`, and on Slurm
+it does not read `local-cores`. A Slurm job is passed it in place of
+`all`, above any job's threads or group; an ssh worker's job takes its
+threads instead (`read_jobscript`). One machine's run keeps its own
+`--cores`, where only one batch waits at a time (`awaiting`)."""
+
+
 def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     """Return a Slurm run's default resources and the site's partitions.
 
@@ -722,7 +741,8 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     GPU job a checkpoint (`grouped_gpu`), `GPU_TURN` is a local resource
     of 1, so each group job runs its shards one after another. The
     simulation batches hold at most `slurm_sim_cores` `sim_slots` at
-    once, one a core, outside the share's cores.
+    once, one a core, outside the share's cores. `--cores` sizes the
+    controller's pool of local rules (`LOCAL_JOBS`).
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
@@ -742,6 +762,8 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     )
     return [
         *(["--jobs", str(int(jobs))] if jobs else []),
+        "--cores",
+        str(LOCAL_JOBS),
         "--default-resources",
         *SLURM_DEFAULTS,
         *([f"slurm_account={account}"] if account else []),
@@ -995,6 +1017,15 @@ CHUNK_CORES = 5
 paid once for about 5 minutes of work. Its memory is that many batches'
 measured peak (`memory.cluster_mb`)."""
 
+
+def part_cores(missing: int) -> int:
+    """Return a partly done chunk's job's cores, for its `missing` batches.
+
+    One a batch, at most `CHUNK_CORES` (rules `simulate_part_<stem>`).
+    """
+    return max(1, min(CHUNK_CORES, missing))
+
+
 SIM_CORES = 40
 """The cores a Slurm run's simulations hold at once by default: 8 chunk
 jobs, about 25 minutes for 400 batches."""
@@ -1234,6 +1265,8 @@ def _profile_args(
         "workflow/profiles/ssh",
         "--jobs",
         str(max(1, total["cores"])),
+        "--cores",
+        str(LOCAL_JOBS),
         *(["--set-resources", *sets] if sets else []),
         "--resources",
         f"mem_mb={total['mem_mb']}",

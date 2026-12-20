@@ -14,8 +14,9 @@ jobs: 32
 max-jobs-per-timespan: 20/1m
 seconds-between-status-checks: 60
 max-status-checks-per-second: 1
-# The controller runs one local rule (bookkeeping, a release) at a time.
-local-cores: 1
+# The controller's local rules (bookkeeping, a release, a checkpoint's
+# wait) run at once, in a pool sized by `--cores` (flowlib.compute
+# LOCAL_JOBS); Snakemake does not read `local-cores` on Slurm.
 # The simulation batches go 10 consecutive to a job on 5 cores (rule
 # simulate_chunk), at most SLURM_SIM_CORES cores at once (40 by default;
 # flowlib.compute.slurm_sim_cores); never a group, whose job runs its jobs

@@ -76,6 +76,7 @@ OLD = (
     "103 bdbv_u rule_simulate_chunk_wildcards_round=369\n"
     "104 bdbv_u rule_simulate_batch_wildcards_round=369\n"
     "105 bdbv_u rule_validation_forecasts_base_shard\n"
+    "106 bdbv_u rule_simulate_part_3020\n"
     "9 bdbv-controller-1 variant=;commit=a\n"
     "7 other_job rule_train_segment"
 )
@@ -87,7 +88,8 @@ def test_the_controller_waits_only_on_old_sims_and_trainers(
     # Sims and the trainer write files the new run plans on; old scoring
     # is planned again, its finished dates kept, so it is cancelled.
     _fake_squeue(tmp_path, monkeypatch, OLD)
-    assert hpc.old_jobs() == ["101", "103", "104"]
+    # A partly done chunk's job (`simulate_part_<stem>`) is kept too.
+    assert hpc.old_jobs() == ["101", "103", "104", "106"]
     assert hpc.stale_jobs() == ["102", "105"]
     got = hpc.sbatch_command({"ROOT": "/r"}, "finetune", after=["101", "103"])
     assert "--dependency=singleton,afterany:101:103" in got
@@ -455,3 +457,18 @@ def test_the_controller_stops_when_a_pass_makes_no_progress(capsys):
     assert hpc.controller("finetune", run=fake) == 1
     assert len(_passes(fake)) == 2
     assert "no progress" in capsys.readouterr().err
+
+
+def test_status_counts_the_partly_done_chunks_as_one_rule():
+    listing = (
+        "bdbv_rule_simulate_part_3020 RUNNING\n"
+        "bdbv_rule_simulate_part_3021 RUNNING\n"
+    )
+    got = subprocess.run(
+        ["bash", "-c", f"printf '{listing}' | {hpc.FAMILY_SED}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert got.stdout.split("\n")[:2] == ["bdbv_rule_simulate_part RUNNING"] * 2
+    assert hpc.FAMILY_SED in hpc.status_command()

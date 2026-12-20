@@ -336,7 +336,7 @@ def _prior_draws(model, data, n=4):
     )
 
 
-def test_weekly_rt_is_infection_weighted_by_week_of_infection(latest_vintage):
+def test_weekly_rt_is_pressure_weighted_by_week_of_infection(latest_vintage):
     from nowcastrenewal.model import weekly_rt
 
     model = build_model(latest_vintage, MAIN)
@@ -370,9 +370,23 @@ def test_weekly_rt_is_infection_weighted_by_week_of_infection(latest_vintage):
     counts = np.asarray(pred["latent_infections_by_subpop"]) * np.asarray(
         latest_vintage.populations
     )
+    # Each day's infection pressure, from the generation interval.
+    gt = np.asarray(model.latent.gen_int_rv())
     week = 7 * (n_init // 7 + 2)
-    w = counts[:, week : week + 7]
+    days = range(week, week + 7)
+    w = np.stack(
+        [
+            np.einsum("s,msp->mp", gt, counts[:, t - 1 :: -1][:, : gt.size])
+            for t in days
+        ],
+        axis=1,
+    )
     np.testing.assert_allclose(out["weight"][:, week // 7], w.sum(1), rtol=1e-5)
+    np.testing.assert_allclose(
+        out["infections"][:, week // 7],
+        counts[:, week : week + 7].sum(1),
+        rtol=1e-5,
+    )
     np.testing.assert_allclose(
         out["rt"][:, week // 7],
         (w * rt[:, week : week + 7]).sum(1) / w.sum(1),
@@ -380,3 +394,5 @@ def test_weekly_rt_is_infection_weighted_by_week_of_infection(latest_vintage):
     )
     assert np.all(out["weight"] >= 0)
     assert np.all(np.isnan(out["rt"]) == (out["weight"] == 0))
+    # The seeding weeks have no renewal, so no Rt.
+    assert np.isnan(out["rt"][:, : n_init // 7]).all()

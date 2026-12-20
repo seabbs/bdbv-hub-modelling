@@ -148,16 +148,21 @@ class Log:
                 if self._open:
                     a, b, n, before = self._open
                     t = datetime.strptime(ct[1], "%Y-%m-%d %H:%M:%S")
+                    split = {
+                        k: float(v)
+                        for k, v in zip(SPLIT, ct.groups()[1:], strict=True)
+                    }
+                    # The log has no start: the end less the chunk's time.
                     self._times[a] = {
                         "t": t.timestamp(),
                         "first": a,
+                        "last": b,
                         "sims": b - a + 1,
                         "steps": n,
                         "before": before,
-                        **{
-                            k: float(v)
-                            for k, v in zip(SPLIT, ct.groups()[1:], strict=True)
-                        },
+                        **split,
+                        "started": t.timestamp() - sum(split.values()),
+                        "ended": t.timestamp(),
                     }
                     self._open = None
                 continue
@@ -195,8 +200,9 @@ class Log:
         """Return each finished chunk's simulations, steps and time split.
 
         `steps` is the chunk's planned steps and `before` those done
-        before a restart resumed it, which its time leaves out. A chunk
-        logged twice (a resumed segment) keeps its newest time.
+        before a restart resumed it, which its time leaves out; `started`
+        is its end less its time. A chunk logged twice (a resumed
+        segment) keeps its newest time.
         """
         self._update()
         return [self._times[k] for k in sorted(self._times)]
@@ -324,32 +330,92 @@ TIMINGS = "timings"
 `finetune.stream.TIMINGS`)."""
 
 
+def _stored(folder: Path | str) -> list[tuple[Path, dict[str, Any]]]:
+    """Return each stored timings file and its content, by segment size."""
+    paths = Path(folder, "train", TIMINGS).glob("n*.json")
+    out = []
+    for path in sorted(paths, key=lambda p: _size(p.name)):
+        got = CACHE.get(path)
+        if isinstance(got, dict):
+            out.append((path, got))
+    return out
+
+
 def stored_chunk_times(folder: Path | str) -> list[dict[str, Any]]:
     """Return the finished chunks of each segment's stored timings.
 
     The trainer keeps them in its state across restarts and writes them
     to `train/timings/n<N>.json`, so a chunk's time covers every attempt
     from its `timed_from` batch (0 unless the state it resumed from kept
-    no timings). Rows as `Log.chunk_times`', with their segment.
+    no timings). Rows as `Log.chunk_times`', with their segment: the
+    file's, which may hold many checkpoints' chunks when one trainer
+    trains to the run's last checkpoint (`by_checkpoint`).
     """
     out = []
-    paths = Path(folder, "train", TIMINGS).glob("n*.json")
-    for path in sorted(paths, key=lambda p: _size(p.name)):
-        got = CACHE.get(path)
-        if not isinstance(got, dict):
-            continue
+    for path, got in _stored(folder):
         for c in got.get("chunks", []):
             out.append(
                 {
                     "t": c["ended"],
                     "first": c["first"],
+                    "last": c["last"],
                     "sims": c["last"] - c["first"] + 1,
                     "steps": c["steps"],
                     "before": c.get("timed_from", 0),
                     **{k: float(c[f"{k}_s"]) for k in SPLIT},
+                    "started": c.get("started"),
+                    "ended": c["ended"],
                     "segment": path.stem,
                 }
             )
+    return out
+
+
+def stored_open_chunk(folder: Path | str) -> dict[str, Any] | None:
+    """Return the chunk the trainer is in, from its stored timings.
+
+    Its first and last simulation, the batch timed from, when it began
+    and its time so far as last saved (`split`, by `SPLIT`). The newest
+    open chunk of any timings file, None with none: a file of an
+    earlier segment may still hold one a crash left open.
+    """
+    found = []
+    for _, got in _stored(folder):
+        o = got.get("open")
+        if not isinstance(o, dict) or "-" not in str(o.get("chunk", "")):
+            continue
+        first, last = (int(x) for x in str(o["chunk"]).split("-"))
+        split = o.get("split") or {}
+        found.append(
+            {
+                "first": first,
+                "last": last,
+                "before": o.get("timed_from", 0),
+                "started": o.get("started"),
+                **{k: float(split.get(f"{k}_s", 0.0)) for k in SPLIT},
+            }
+        )
+    if not found:
+        return None
+    return max(found, key=lambda o: (o["first"], o["started"] or 0.0))
+
+
+def by_checkpoint(
+    rows: Sequence[dict[str, Any]], sizes: Sequence[int]
+) -> dict[int, list[dict[str, Any]]]:
+    """Return the chunks of each checkpoint, by their simulations.
+
+    A checkpoint of `n` simulations holds the chunks from the one before
+    it, whichever segment's log or timings file holds them: one trainer
+    may train many checkpoints (rule train_run) or one each. A chunk
+    past every size is left out.
+    """
+    out: dict[int, list[dict[str, Any]]] = {}
+    ordered = sorted(set(sizes))
+    for r in rows:
+        n = next((s for s in ordered if s >= r["first"]), None)
+        if n is not None:
+            out.setdefault(n, []).append(r)
     return out
 
 

@@ -633,6 +633,8 @@ LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard LOCAL=1 RUN=finetuned
 ```
 
 It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active first.
+Every run whose trainer runs shows its current status, checkpoint table, attention bias and LoRA update.
+With several training at once, the top bar has a tab for each and one for all.
 `--run NAME` shows only the named runs, and `--ref` adds references.
 `task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
 
@@ -825,13 +827,14 @@ A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflo
 
 - The profile is `workflow/profiles/slurm/config.yaml` (threads, runtimes, groups); each rule's memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
 - Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), and each checkpoint is the output of a wait on the controller (`await_segment`), so its scoring is submitted as it lands.
+  Every checkpoint's wait runs at once: the controller's local rules run in a pool sized by `--cores` (`flowlib.compute.LOCAL_JOBS`), and each wait holds one of `--jobs`' places while it waits.
   The trainer's job waits on its first segment's batches alone and streams the later ones as they land.
   A wait starts once its segment's batches exist and gives up after 15 minutes with no run's trainer queued or running (`trainrun.GRACE_S`).
 - `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its units whole in turn, and every zero-shot unit of one Chronos-3 size (the run's zero-shot validation loss and forecasts, the synthetic references, the German reference and the zero-shot check and Ebola forecasts) in one GPU job, so a size waits for a GPU and loads its model once (`flowlib.compute.score_group`). The baselines (randomwalknowcast's check forecasts) run on CPUs. `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
   A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).
   By default (`HPC_SHARE=large`) the trainer takes one GPU and these jobs run in turn on the second (`SLURM_SCORE_GPUS`, `flowlib.compute.slurm_gpus`); `HPC_SHARE=normal` takes one GPU.
 - `PARALLEL_RUNS=<n>` queues up to n runs' trainers at once, a GPU each on any listed GPU partition, beside the scoring's GPU (`flowlib.compute.parallel_runs`).
-- Simulation batches go 10 consecutive to a job on 5 cores, 5 at a time, each checked and linked into the runs as it lands (`simulate_chunk`). At most `SLURM_SIM_CORES` cores at once (40 by default, so 8 jobs), held by the `sim_slots` resource. A chunk with a batch already in is simulated one batch a job (`simulate_batch`).
+- Simulation batches go 10 consecutive to a job on 5 cores, 5 at a time, each checked and linked into the runs as it lands (`simulate_chunk`). At most `SLURM_SIM_CORES` cores at once (40 by default, so 8 jobs), held by the `sim_slots` resource. A chunk with some batches already in runs its missing ones the same way in one job, on a core each up to 5 (`simulate_part_<stem>`), and never remakes a finished batch. A chunk missing one batch runs it alone (`simulate_batch`).
   A Slurm group job runs its jobs one at a time, so batches are never grouped.
 - The doctor (`task workflow:doctor`, `-- --plan finetune` for the run's footprint) checks the site's partitions and limits before a run.
 

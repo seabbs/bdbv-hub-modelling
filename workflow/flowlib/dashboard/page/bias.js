@@ -84,8 +84,17 @@ function layers(lat,keys,lim){var n=0;keys.forEach(function(k){n=Math.max(n,lat[
   m.forEach(function(v,i){s+='<circle cx="'+f.sx(i).toFixed(1)+'" cy="'+f.sy(v).toFixed(1)+'" r=2.5 fill="'+c+'"><title>'+k.label+', layer '+i+': mean '+fmt(v)+'</title></circle>'})});
  return s+'</svg>'}
 function card(id,title,sub,info){return '<div class="card bpanel" id="'+id+'"><h3>'+title+(info?ftInfo(info):"")+'</h3><div class="leg bsub">'+sub+'</div><div class=bplot></div></div>'}
+// The learning rate's card shown: the detailed run's (sel0), else the
+// first selected run's with one; the others are hidden where they sit.
+var placed=null;
+function pickLr(on){var cards=[].slice.call(document.querySelectorAll("#biasgrid .lrc")),sel=D.runs.filter(function(r){return on.indexOf(r.key)>=0});
+ if(!sel0||!sel.some(function(r){return r.key==sel0}))sel0=sel.length?sel[0].key:sel0;
+ var lr=cards.find(function(c){return c.dataset.run==sel0})||cards.find(function(c){return on.indexOf(c.dataset.run)>=0})||null;
+ cards.forEach(function(c){if(c!==lr)c.style.display="none"});
+ if(lr&&placed&&placed!==lr&&placed.parentNode)placed.parentNode.insertBefore(lr,placed);
+ if(lr)placed=lr;return lr}
 function draw(){
- var on=ftSel.get(),grid=$("biasgrid"),head=$("biashead"),lr=$("lrcard");
+ var on=ftSel.get(),grid=$("biasgrid"),head=$("biashead"),lr=pickLr(on);
  var plan=biasPlan(D,on,lr?lr.dataset.run:null),runs=plan.runs,named=runs.length>1||plan.notes.length>0;
  $("biasrefs").innerHTML=ftSel.refsOn().map(function(r){return '<span class="tog dis" title="'+r.label+' is a reference with no attention bias">'+r.label+'</span>'}).join("");
  if(lr)lr.style.display=plan.lr?"":"none";

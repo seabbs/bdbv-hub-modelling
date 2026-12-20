@@ -304,7 +304,14 @@ plans on (batches, checkpoints). Every other workflow job, its scoring,
 is planned again, the dates it finished kept (its done-store), so it is
 cancelled (`stale_jobs`, `stop_command`)."""
 
-KEEP = re.compile(rf"^rule_({'|'.join(KEEP_RULES)})(_wildcards|$)")
+PART_RULE = "simulate_part_[0-9]+"
+"""The rules of partly done chunks (`simulate_part_<stem>`), one a chunk:
+kept as the batch rules are, and counted as one rule, `simulate_part`.
+A pattern both Python and awk read."""
+
+KEEP = re.compile(
+    rf"^rule_({'|'.join([*KEEP_RULES, PART_RULE])})(_wildcards|$)"
+)
 """A kept job's Slurm comment, which the executor sets to `rule_<rule>`
 and its wildcards."""
 
@@ -865,13 +872,17 @@ def dashboard(every: float = 300) -> int:
         server.terminate()
 
 
+FAMILY_SED = r"sed -E 's/simulate_part_[0-9]+/simulate_part/'"
+"""Names the jobs of every `PART_RULE` `simulate_part`, to count them."""
+
+
 def status_command() -> str:
     """Return the shell summarising the controllers, jobs and runs."""
     controller = f"{JOB_PREFIX}-controller"
     return (
         f'squeue -u "$USER" -h -o "%j %T %k" | grep "^{controller}"; '
         f'squeue -u "$USER" -h -o "%j %T" | grep "^{JOB_PREFIX}" | '
-        "grep -v controller | sort | uniq -c; "
+        f"grep -v controller | {FAMILY_SED} | sort | uniq -c; "
         "python3 workflow/scripts/hpc.py runs"
     )
 
@@ -971,7 +982,8 @@ def stop_command(variant: str = "") -> str:
     Every controller, the coordinator at its next tick too, and the old
     scoring jobs (`stale_jobs`), planned again by the next run; or only
     the controller whose comment names `variant`. Sims and trainers
-    (`KEEP_RULES`) finish, and the next controller waits on them.
+    (`KEEP_RULES`, `PART_RULE`) finish, and the next controller waits on
+    them.
     """
     pick = f'grep "variant={variant};"' if variant else "cat"
     stop = (
@@ -981,7 +993,7 @@ def stop_command(variant: str = "") -> str:
     )
     if variant:
         return stop
-    keep = "|".join(KEEP_RULES)
+    keep = "|".join([*KEEP_RULES, PART_RULE])
     scoring = (
         f'squeue -u "$USER" -h -o "%i %j %k" | awk '
         f"'$2 ~ /^{JOB_PREFIX}/ && $2 !~ /^{JOB_PREFIX}-controller/ "

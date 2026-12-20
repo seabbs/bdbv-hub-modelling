@@ -1487,14 +1487,16 @@ def rt_quantiles(
 ) -> pd.DataFrame:
     """Weekly effective Rt quantiles of every place a fit models.
 
-    Each fitted place (a zone, or a province fitted on its own), each
-    province above fitted zones and the nation take the infection
-    weighted Rt of their fitted places (`rt_observation.group_rt`),
-    draw by draw, so every level comes from joint draws. Fits of
-    provinces on their own pair draws by index, as their samples do.
-    Places outside the fits (silent ones) have no Rt, and so add nothing
-    to their province or the nation. A location and week with no
-    infections in some draw has no row.
+    Each fitted place (a zone, or a province fitted on its own) takes
+    its own weekly effective Rt (`model.weekly_rt`). Each province above
+    fitted zones and the nation take the Rt of their summed infections,
+    their fitted places' new infections over their infection pressure
+    (`rt_observation.group_rt`), as BVDOutbreakSize's national Rt is.
+    Both are taken draw by draw, so every level comes from joint draws.
+    Fits of provinces on their own pair draws by index, as their samples
+    do. Places outside the fits (silent ones) have no Rt, and so add
+    nothing to their province or the nation. A location and week with no
+    infection pressure in some draw has no row.
 
     Parameters
     ----------
@@ -1530,20 +1532,25 @@ def rt_quantiles(
 
     members = np.array([[within(p, c) for p in places] for c in codes])
     out: list[pd.DataFrame] = []
+    own = [places.index(c) if c in places else None for c in codes]
     for date in task.target_end_dates:
-        rt, weight = [], []
+        rt, weight, infections = [], [], []
         for w in weekly:
             i = (epiweek_end(date) - (w["start"] + dt.timedelta(days=6))).days
             k, p = i // 7, w["rt"].shape[2]
             if 0 <= k < w["rt"].shape[1]:
                 rt.append(w["rt"][:n, k])
                 weight.append(w["weight"][:n, k])
+                infections.append(w["infections"][:n, k])
             else:
                 rt.append(np.full((n, p), np.nan))
                 weight.append(np.zeros((n, p)))
-        draws = np.asarray(
-            group_rt(np.hstack(rt), np.hstack(weight), members), dtype=float
-        )
+                infections.append(np.zeros((n, p)))
+        place_rt = np.hstack(rt)
+        draws = group_rt(np.hstack(infections), np.hstack(weight), members)
+        for j, i in enumerate(own):
+            if i is not None:
+                draws[:, j] = place_rt[:, i]
         keep = np.isfinite(draws).all(axis=0)
         levels = np.quantile(draws[:, keep], RT_QUANTILES, axis=0)
         kept = [c for c, k in zip(codes, keep, strict=True) if k]

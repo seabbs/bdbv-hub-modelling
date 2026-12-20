@@ -656,7 +656,6 @@ def test_every_run_training_at_once_has_its_status(tmp_path):
         runs.make_run("idle", tmp_path / "idle", label="idle run"),
     ]
     status = _status_section(page.build(ctx))
-    assert "Also training" in status
     assert "<b>other run</b>" in status
     assert "idle run" not in status
     assert status.count("<div class=tiles>") == 2 * alone
@@ -665,6 +664,16 @@ def test_every_run_training_at_once_has_its_status(tmp_path):
 def test_one_run_training_shows_its_status_alone(tmp_path):
     status = _status_section(page.build(_machine(tmp_path)))
     assert "Also training" not in status
+
+
+def test_the_live_run_s_status_names_its_run(tmp_path):
+    # Its tiles are titled with the run's label, as each run also
+    # training is, so two runs' blocks are told apart.
+    ctx = _machine(tmp_path)
+    status = _status_section(page.build(ctx))
+    assert status.split("</summary>", 1)[1].startswith(
+        "<h3><b>my run</b></h3><div class=tiles>"
+    )
 
 
 def test_each_location_level_can_be_picked_or_cleared_at_once(tmp_path):
