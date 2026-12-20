@@ -1338,6 +1338,21 @@ def test_an_unreachable_rounds_host_is_said(tmp_path):
     assert "could not copy" in out.stderr
 
 
+def test_a_dry_run_s_blocks_end_at_each_rule_and_checkpoint():
+    text = (
+        "rule a:\n    shell: one\n"
+        "checkpoint b:\n    shell: n250\n"
+        "localrule c:\n    shell: three"
+    )
+    got = dry_blocks(text)
+    assert [b.split(":")[0] for b in got] == [
+        "rule a",
+        "checkpoint b",
+        "localrule c",
+    ]
+    assert "n250" not in got[0]
+
+
 def score_jobs(tmp_path, config, local_extra="", target="score"):
     """Return each score rule's shell command, priority and resources."""
     local = tmp_path / "local.env"
