@@ -71,9 +71,7 @@ def _cpu(threads: int) -> None:
     torch.set_num_threads(threads)
 
 
-def _worker_argv(
-    args: argparse.Namespace, k: int, out: Path
-) -> list[str]:
+def _worker_argv(args: argparse.Namespace, k: int, out: Path) -> list[str]:
     """Return worker `k`'s command: shard `k` of the run's shard's outbreaks.
 
     The run's shard `s` of `S` is every `S`th outbreak from the `s`th; its
@@ -131,7 +129,7 @@ def _over_workers(args: argparse.Namespace) -> None:
         p for p in (paper, env.get("PYTHONPATH")) if p
     )
     procs = [
-        subprocess.Popen(_worker_argv(args, k, part), env=env)  # noqa: S603
+        subprocess.Popen(_worker_argv(args, k, part), env=env)
         for k, part in enumerate(parts)
     ]
     while True:
