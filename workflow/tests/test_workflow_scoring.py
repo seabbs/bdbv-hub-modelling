@@ -24,12 +24,18 @@ def test_the_report_names_the_references_and_saved_checkpoints():
     )
 
 
-def test_a_size_s_report_takes_the_baseline_from_base_s_reference():
+def test_a_size_s_report_takes_the_baseline_from_its_own_reference():
+    # A size's reference unit runs randomwalknowcast too.
     got = scoring.report_args("tiny", [100], ["reference"], "/c/g", "tiny")
-    assert got.endswith(
-        "--from reference=/c/g/reference-tiny "
-        "--from randomwalknowcast=/c/g/reference"
-    )
+    assert got.endswith("--from reference=/c/g/reference-tiny")
+    assert "/c/g/reference " not in f"{got} "
+
+
+def test_a_size_s_run_needs_only_its_own_size_s_reference(tmp_path):
+    s = _scoring(tmp_path, labels=[])
+    s.training.runs["x"].ft["size"] = "tiny"
+    unit = f"{tmp_path}/cache/{scoring.GERMANY_UNIT}"
+    assert s.run_references("x") == [f"{unit}/ref-tiny.done"]
 
 
 def _scoring(

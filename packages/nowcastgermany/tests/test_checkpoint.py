@@ -1248,8 +1248,12 @@ def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
     assert ck.is_reference("reference-tiny")
     assert not ck.is_reference("reference-nope")
     assert not ck.is_reference("abc123")
-    # Only the models a size changes: randomwalknowcast is base's.
-    assert ck.label_models("reference-tiny", config) == ("foundation_zeroshot",)
+    # The baseline too, so a size's reference files hold every model its
+    # runs are compared with, whether or not base's reference runs.
+    assert ck.label_models("reference-tiny", config) == (
+        "randomwalknowcast",
+        "foundation_zeroshot",
+    )
     rows = pd.DataFrame({"model": ["foundation_zeroshot"]})
     assert ck.tag(rows, "reference-tiny")["checkpoint"].tolist() == [
         "zero-shot"
@@ -1264,6 +1268,34 @@ def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
     monkeypatch.delenv("CHRONOS_SIZE", raising=False)
     ck._pin("reference")
     assert "CHRONOS_SIZE" not in os.environ
+
+
+def test_a_size_s_reference_keeps_its_own_baseline_rows(tmp_path):
+    # A size's unit that holds randomwalknowcast takes none from base's.
+    for label in ("reference", "reference-tiny"):
+        (tmp_path / label).mkdir()
+        pd.DataFrame(
+            {
+                "model": ["randomwalknowcast", "foundation_zeroshot"],
+                "origin": ["2022-01-01"] * 2,
+            }
+        ).to_csv(tmp_path / label / "2022-01-01.csv.gz", index=False)
+    got = ck.unit_cached("reference-tiny", tmp_path / "reference-tiny")
+    assert sorted(got["model"]) == ["foundation_zeroshot", "randomwalknowcast"]
+
+
+def test_label_models_change_only_which_models_a_size_s_reference_runs():
+    # Each model's rows are forecast on their own (`germany_forecasts`),
+    # so running the baseline in a size's reference leaves every other
+    # model's rows, and every unit's at base, as they were.
+    config = Path("packages/nowcastgermany/config/germany.toml")
+    models = ck.german_models(config)
+    zero = tuple(m for m in models if m.startswith(ck.ZERO_SHOT))
+    assert ck.label_models("reference", config) == (ck.BASELINE, *zero)
+    for size in ("tiny", "mini", "small", "large"):
+        got = ck.label_models(f"reference-{size}", config)
+        assert got == ck.label_models("reference", config)
+    assert all(not m.startswith(ck.ZERO_SHOT) for m in ck.label_models("n1"))
 
 
 def test_a_size_s_reference_takes_the_baseline_from_base_s_unit(tmp_path):
