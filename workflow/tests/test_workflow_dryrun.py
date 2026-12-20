@@ -1372,7 +1372,16 @@ def score_jobs(tmp_path, config, local_extra="", target="score"):
         text=True,
     )  # fmt: skip
     assert out.returncode == 0, out.stderr + out.stdout
-    return re.split(r"\n(?=(?:local)?rule \w+:)", out.stdout)
+    return dry_blocks(out.stdout)
+
+
+def dry_blocks(text):
+    """Split a dry run's printout into each job's block.
+
+    A block starts at its rule, local rule or checkpoint, so a
+    checkpoint's lines never join the block before it.
+    """
+    return re.split(r"\n(?=(?:local)?(?:rule|checkpoint) \w+:)", text)
 
 
 def test_score_units_run_torch_beside_the_trainer_on_the_cpu(tmp_path):
