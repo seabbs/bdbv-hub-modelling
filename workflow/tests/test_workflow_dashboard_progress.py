@@ -161,3 +161,45 @@ def test_the_workflow_panel_reads_the_checkout_s_snakemake_logs(tmp_path):
     ctx = context.build(CONFIG, local)
     checkout = Path(__file__).parents[2]
     assert ctx.snakemake_logs == checkout / ".snakemake" / "log"
+
+
+def test_the_panel_is_one_line_of_counts_with_the_rules_folded(tmp_path):
+    (tmp_path / "2026-12-20T004703.853289.snakemake.log").write_text(LOG)
+    out = progress.section(tmp_path)
+    head, folded = out.split("<details", 1)
+    # The counts across rules, before the fold.
+    assert "2 running" in head
+    assert "1 failed" in head
+    assert "2 queued" in head
+    assert "<table" not in head
+    # The full table is folded, closed, and keeps its state.
+    assert "<table" in folded
+    assert " open" not in folded.split(">", 1)[0]
+    assert "data-keep=workflow-rules" in folded.split(">", 1)[0]
+
+
+def test_failed_and_running_rules_show_unfolded(tmp_path):
+    (tmp_path / "2026-12-20T004703.853289.snakemake.log").write_text(LOG)
+    head = progress.section(tmp_path).split("<details", 1)[0]
+    assert "germany_nowcasts_shard" in head
+    assert "evaluate_base_shard" in head
+    assert "checkpoint_check" in head
+    # Rules only done or queued wait in the fold.
+    assert "await_segment" not in head
+    assert "finetune" not in head
+
+
+def test_with_nothing_failed_or_running_only_the_counts_show(tmp_path):
+    head = LOG.split("[Sun Dec 20 00:48:10 2026]")[0]
+    (tmp_path / "2026-12-20T004703.853289.snakemake.log").write_text(head)
+    shown = progress.section(tmp_path).split("<details", 1)[0]
+    assert "7 queued" in shown
+    assert "failed" not in shown
+    assert "running" not in shown
+
+
+def test_folds_keep_their_state_across_updates(tmp_path):
+    from test_workflow_dashboard_page import _machine
+
+    out = page.build(_machine(tmp_path))
+    assert "data-keep" in out and "localStorage" in out
