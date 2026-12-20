@@ -10,6 +10,7 @@ import pytest
 
 from nowcastfoundation import memory
 from nowcastfoundation.backends import runtime
+from nowcastutils import workers
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("torch") is None, reason="needs torch"
@@ -192,7 +193,7 @@ def _on_card(monkeypatch, share, total: int = 44 * 2**30) -> list[bool]:
     monkeypatch.setattr(runtime, "torch_device", lambda *_: "cuda")
     monkeypatch.setattr(runtime, "inference_precision", lambda *_: "bf16")
     monkeypatch.setattr(runtime, "device_memory", lambda: (total, total))
-    monkeypatch.setattr(runtime.workers, "card_share", lambda: share)
+    monkeypatch.setattr(workers, "card_share", lambda: share)
     monkeypatch.setattr(runtime, "card_reserved", lambda: 2**28)
     peaks = iter([2**28 + 3 * 2**30] * 100)
     monkeypatch.setattr(runtime, "card_peak", lambda: next(peaks))
@@ -221,9 +222,7 @@ def test_a_worker_s_passes_share_the_card_with_the_pool_s(monkeypatch):
     # Its first pass holds the whole budget, as its peak is not yet
     # seen; the rest their estimate, scaled to the peak it took.
     seen = (3 * 2**30) / need
-    assert share.holds == [(budget, budget)] + [
-        (int(need * seen), budget)
-    ] * 2
+    assert share.holds == [(budget, budget)] + [(int(need * seen), budget)] * 2
     # Each pass gives its memory back before the next worker's takes it.
     assert len(frees) >= len(groups)
 
