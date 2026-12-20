@@ -396,6 +396,14 @@ def held_out_from(german_config: Path | str) -> str:
     return str(load_germany_config(ROOT / german_config).split_date)
 
 
+def shown_date(origin: str, every: int) -> bool:
+    """Whether a nowcast date is one shown with one in every `every` days.
+
+    By its day number, so every folder and location keeps the same dates.
+    """
+    return pd.Timestamp(origin).toordinal() % every == 0
+
+
 @functools.lru_cache(maxsize=1 << 16)
 def _offset(day: str, origin: str) -> int:
     """Return the days from `origin` to `day`."""
@@ -650,11 +658,13 @@ def build(
     ranges: Mapping[str, Range] | None = None,
     until: str | None = None,
     shards: int | None = None,
+    every: int | None = None,
 ) -> dict[str, Any] | None:
     """Return every location's nowcasts by series, target, source, origin.
 
     `until` is the first nowcast date of a held-out half (`held_out_from`):
-    no file of that date or later is read.
+    no file of that date or later is read. With `every`, only one nowcast
+    date in every that many days is read (`shown_date`).
 
     `shards` is how many shard jobs a run checkpoint's unit is scored
     in: one not yet joined is `partial`, its hash to the share done
@@ -699,6 +709,8 @@ def build(
             continue
         for origin, path, rows_of in forecast_files(cache, folder):
             if until is not None and origin >= until:
+                continue
+            if every and not shown_date(origin, every):
                 continue
             if ref:
                 origins.add(origin)
@@ -841,6 +853,7 @@ def cached_build(
     ranges: Mapping[str, Range] | None = None,
     until: str | None = None,
     shards: int | None = None,
+    every: int | None = None,
 ) -> dict[str, Any] | None:
     """Return `build`'s result, reused while no file of the folders changes."""
     cache = Path(cache)
@@ -852,6 +865,7 @@ def cached_build(
         days,
         tuple(sorted((ranges or {}).items())),
         until,
+        every,
     )
     if store.get("sig") != sig or "built" not in store:
         store["built"] = build(
@@ -868,6 +882,7 @@ def cached_build(
             ranges,
             until,
             shards,
+            every,
         )
         store["sig"] = sig
     return store["built"]

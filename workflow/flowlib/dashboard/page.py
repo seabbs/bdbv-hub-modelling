@@ -96,6 +96,12 @@ class Context:
     """Written once beside its locations' nowcasts (a snapshot's
     `data/<dataset>/<location>.json`): the page fetches them as the
     served one does, so they are not in it."""
+    public: bool = False
+    """The public copy (`flowlib.dashboard.publish`): written once, without
+    the parts only the live dashboard can show (`LIVE_ONLY`)."""
+    every: dict[str, int] = field(default_factory=dict)
+    """Each dataset's nowcast dates shown, one in every that many days
+    (`nowcasts.shown_date`); all where a dataset has none."""
     view: Mapping[str, Any] = field(default_factory=dict)
     logs: dict[str, logs.RunLog] = field(default_factory=dict)
     stores: dict[str, dict] = field(default_factory=dict)
@@ -177,6 +183,7 @@ class Context:
             days=days,
             ranges=ranges,
             until=self.held_out_from.get(key),
+            every=self.every.get(key),
             shards=self.shards.get(ds.get("unit") or key),
         )
 
@@ -1849,7 +1856,18 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
     tables = tables_section(ctx, info)
     parts.append(("tables", "Tables", tables, False))
     bar = f"{bar} <span class=mut>{datetime.now():%H:%M:%S}</span>"
+    if ctx.public:
+        parts = [p for p in parts if p[0] not in LIVE_ONLY]
+        bar = (
+            f"<span class=mut>Snapshot of {datetime.now():%Y-%m-%d %H:%M}"
+            "</span>"
+        )
     return name, bar, selector_data(ctx, builts, sizes), parts
+
+
+LIVE_ONLY = ("status", "mailbox")
+"""Sections only the live dashboard shows: the trainers' status and the
+workflow's jobs, and the notes file's lines."""
 
 
 NAV = {

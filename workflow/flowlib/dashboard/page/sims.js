@@ -401,6 +401,7 @@ function table(){var d=S.data,cols=["cases","strata","weeks","peak","peak_at","d
 function dayNum(s){return Date.parse(s+"T00:00:00Z")/864e5}
 function dayLabel(n){return new Date(n*864e5).toISOString().slice(0,10)}
 function openSim(id){S.sim=id;$("simid").value=id;setHash();$("dive").open=true;
+ if(window.simsStatic){$("divestatus").textContent="One simulation's detail is shown on the live dashboard only.";$("divebody").innerHTML="";return}
  $("divestatus").textContent="loading…";
  fetch("sim/"+encodeURIComponent(S.src)+"/"+encodeURIComponent(id)+".json").then(function(r){
   if(!r.ok)throw new Error(r.status===404?"no such simulation in "+S.src:"error "+r.status);return r.json()})

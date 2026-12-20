@@ -482,6 +482,13 @@ dashboard:
   mail_filter: "slots|ckpt-scores|fm-finetune|sim round|workflow:"
   # How often the server rebuilds the nowcast panels' data (s).
   refresh_every: 300
+  # The public copy on the site (`task workflow:dashboard-publish`,
+  # flowlib.dashboard.publish): each run's newest checkpoints
+  # (`checkpoints`; 0 keeps all) and, by dataset, one nowcast date in
+  # every that many days (`every`), so it stays light.
+  publish:
+    checkpoints: 2
+    every: {germany: 7}
   # The nowcast panels' datasets, in selector order. Rows carry quantile,
   # value and truth, from the per-checkpoint forecast folders in
   # SCORE_CACHE/<unit>. sources: the model inputs shown (daily, weekly),
