@@ -495,6 +495,24 @@ def test_the_simulation_figures_read_only_the_training_rounds() -> None:
     assert any(f.endswith(f"counts-{seed}.csv.gz") for f in examples["counts"])
 
 
+def test_the_realism_step_reads_each_training_batch_s_settings() -> None:
+    # Each training round's settings files are the step's inputs, so a
+    # missing one is the workflow's to make, not a failed glob.
+    sim = CONFIG["simulate"]
+    rounds = CONFIG["grid_rounds"]["rounds"]
+    got = _flow().realism_inputs()["settings"]
+    want = [
+        f"{CONFIG['rounds_dir']}/r{r}/sims/settings-{s}.csv"
+        for r in rounds
+        for s in range(
+            sim["seed_base"] + 100 * r,
+            sim["seed_base"] + 100 * r + sim["batches"],
+        )
+    ]
+    assert got == want
+    assert {_round_of(f) for f in got} == set(rounds)
+
+
 def test_the_examples_are_the_example_round_s_seeds() -> None:
     examples = CONFIG["synthetic"]["examples"]
     round_ = examples["round"]
