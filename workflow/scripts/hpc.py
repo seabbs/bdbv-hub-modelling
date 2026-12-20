@@ -104,10 +104,11 @@ REMADE = (
     "blocks",
     "jax-cache",
     "dashboard/sims",
+    "dashboard/nowcasts",
 )
 """What `clean` removes under ROOT: simulations, trainer state, cut
-blocks, compile caches and simulation summaries, all remade from the
-code and seeds."""
+blocks, compile caches, simulation summaries and the nowcast panels'
+digests, all remade from the code, seeds and scores."""
 
 LEFT = (
     "runs/*/sims",
@@ -115,10 +116,12 @@ LEFT = (
     "blocks",
     "jax-cache",
     "dashboard/sims",
+    "dashboard/nowcasts",
 )
 """What `results` leaves on the cluster, under ROOT: the runs' links to
-their rounds' batches, trainer state, cut blocks, compile caches and
-simulation summaries. The rounds' simulations come home, as the paper's
+their rounds' batches, trainer state, cut blocks, compile caches,
+simulation summaries and the nowcast panels' digests (each keyed by its
+file's path there). The rounds' simulations come home, as the paper's
 simulation figures, the round summaries and the validation forecasts'
 inputs read them; the test round's never do (`config_test_round`)."""
 

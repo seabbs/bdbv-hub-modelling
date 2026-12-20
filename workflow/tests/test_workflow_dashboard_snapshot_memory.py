@@ -172,9 +172,7 @@ def _counting(monkeypatch):
     return read
 
 
-def test_a_new_process_reads_only_new_or_changed_files(
-    tmp_path, monkeypatch
-):
+def test_a_new_process_reads_only_new_or_changed_files(tmp_path, monkeypatch):
     ctx = _machine(tmp_path, locations=3, dates=3)
     _fresh(ctx).nowcasts("germany")
     read = _counting(monkeypatch)
@@ -211,13 +209,16 @@ def test_a_digest_is_not_reused_for_other_references(tmp_path, monkeypatch):
 def test_the_digests_of_files_gone_are_dropped(tmp_path):
     ctx = _machine(tmp_path, locations=2, dates=3)
     _fresh(ctx).nowcasts("germany")
+    files = sorted((tmp_path / "scores" / "germany").rglob("*.csv.gz"))
     kept = sorted((tmp_path / "digests").rglob("*.pkl"))
-    assert len(kept) == 6
-    for p in (tmp_path / "scores" / "germany" / "reference").glob("*.gz"):
+    assert len(kept) == len(files)
+    gone = list((tmp_path / "scores" / "germany" / "reference").glob("*.gz"))
+    for p in gone:
         p.unlink()
     nowcasts.Digests.STALE_AFTER, stale = 0.0, nowcasts.Digests.STALE_AFTER
     try:
         _fresh(ctx).nowcasts("germany")
     finally:
         nowcasts.Digests.STALE_AFTER = stale
-    assert len(sorted((tmp_path / "digests").rglob("*.pkl"))) == 3
+    left = sorted((tmp_path / "digests").rglob("*.pkl"))
+    assert len(left) == len(files) - len(gone) > 0
