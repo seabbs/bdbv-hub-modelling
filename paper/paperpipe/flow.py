@@ -13,7 +13,7 @@ import re
 import shlex
 import sys
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -548,6 +548,45 @@ class PaperFlow:
                 out[run] = int(record["n"])
         return out
 
+    def _saved(self, run: str, k: int) -> bool:
+        """Return whether run `run`'s k-th checkpoint is saved.
+
+        Under `runs_dir`, by its `prefixes` in the workflow's `runs`, else
+        `finetune`'s.
+        """
+        runs_dir = self.config.get("runs_dir")
+        if not runs_dir:
+            return False
+        entry = (self.config.get("runs") or {}).get(run) or {}
+        prefixes = entry.get("prefixes") or self.config["finetune"]["prefixes"]
+        n = int(prefixes[k])
+        return (
+            Path(runs_dir) / run / "train" / f"n{n}" / "settings.json"
+        ).exists()
+
+    def ready_evidence(self, names: Iterable[str]) -> list[str]:
+        """Return the evidence entries of `names` that can be read now.
+
+        An entry whose file is in a run's training folder under
+        `runs_dir` (`<run>/train/`) is of its whole training: it waits on
+        the run's final checkpoint, and its result is pending until then,
+        so a build never trains the run for it.
+        """
+        runs_dir = self.config.get("runs_dir")
+        out = []
+        for name in names:
+            if name not in self.evidence:
+                continue
+            path = Path(self.evidence_file(name))
+            if runs_dir and path.parent.name == "train":
+                run = path.parent.parent
+                if run.parent == Path(runs_dir) and not self._saved(
+                    run.name, -1
+                ):
+                    continue
+            out.append(name)
+        return out
+
     def selection_files(self) -> list[str]:
         """Return the selection records `selections` reads, as inputs."""
         runs_dir = self.config.get("runs_dir")
@@ -583,9 +622,10 @@ class PaperFlow:
                 "horizons": f"{where}/horizon-scores.csv",
             }
             # A simulated run's checkpoints on its validation simulations
-            # (workflow rule validation_scores).
+            # (workflow rule validation_scores), once its first checkpoint
+            # is saved: zero-shot there is keyed by its settings.
             entry = (self.config.get("runs") or {}).get(run) or {}
-            if entry.get("data") != "real":
+            if entry.get("data") != "real" and self._saved(run, 0):
                 files["validation"] = f"{where}/validation-scores.csv"
             # Its selection once recorded: the reported checkpoint.
             chosen = Path(runs_dir) / run / "train" / SELECTION_FILE
