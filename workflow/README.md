@@ -838,6 +838,8 @@ The runs' links to their batches, trainer state, blocks and caches stay behind (
 Files keep the HPC's times, so `task paper` rebuilds the development target on the laptop without simulating, training or scoring again.
 Committed data a rule reads (the Sierra Leone line list, `paper/data/reference-values.csv`) is keyed by its content (`data_key`), so a checkout's newer copy reruns nothing made from it on the HPC, and other content reruns it.
 A checkpoint's units and validation forecasts, made whole on the HPC's GPUs in one shard, stay done on the laptop, which shards them 8 ways.
+While runs still train, the paper reads the checkpoints they have saved and leaves pending what waits on others: a run's validation scores wait on its first checkpoint and the block combinations on their run's final one.
+A machine with `finetune` in `TARGETS` (the default) asks for every checkpoint within reach and trains them, so on a laptop set `TARGETS=score` in `config/local.env`, or run `TARGETS=score task paper`.
 It never overwrites a newer file on the laptop and deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
