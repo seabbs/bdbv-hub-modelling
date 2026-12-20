@@ -88,10 +88,10 @@ sys.path.insert(0, str(CHECKOUT / "workflow"))
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
 from flowlib.dashboard.serve import CLUSTER_EVERY  # noqa: E402
 
-CONTROLLER = ("--cpus-per-task=1", "--mem=16G", "--time=7-00:00:00")
-"""The controller job's request: it plans and submits jobs, and builds
-the dashboard snapshot beside them (`flowlib.dashboard.serve.command`),
-whose builds take several GB."""
+CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
+"""The controller job's request: it plans and submits jobs (4 GB), and
+builds the dashboard snapshot beside them
+(`flowlib.dashboard.serve.command`), each build under 1 GB."""
 
 JOB_PREFIX = "bdbv"
 """The prefix of every Slurm job of the workflow (the profile's
@@ -104,10 +104,11 @@ REMADE = (
     "blocks",
     "jax-cache",
     "dashboard/sims",
+    "dashboard/nowcasts",
 )
 """What `clean` removes under ROOT: simulations, trainer state, cut
-blocks, compile caches and simulation summaries, all remade from the
-code and seeds."""
+blocks, compile caches, simulation summaries and the nowcast panels'
+digests, all remade from the code, seeds and scores."""
 
 LEFT = (
     "runs/*/sims",
@@ -115,10 +116,12 @@ LEFT = (
     "blocks",
     "jax-cache",
     "dashboard/sims",
+    "dashboard/nowcasts",
 )
 """What `results` leaves on the cluster, under ROOT: the runs' links to
-their rounds' batches, trainer state, cut blocks, compile caches and
-simulation summaries. The rounds' simulations come home, as the paper's
+their rounds' batches, trainer state, cut blocks, compile caches,
+simulation summaries and the nowcast panels' digests (each keyed by its
+file's path there). The rounds' simulations come home, as the paper's
 simulation figures, the round summaries and the validation forecasts'
 inputs read them; the test round's never do (`config_test_round`)."""
 

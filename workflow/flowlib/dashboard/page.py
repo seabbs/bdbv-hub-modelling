@@ -100,6 +100,10 @@ class Context:
     logs: dict[str, logs.RunLog] = field(default_factory=dict)
     stores: dict[str, dict] = field(default_factory=dict)
     excluded: set = field(default_factory=set)
+    nowcast_cache: Path | None = None
+    """Where each forecast file's digest is kept across builds and each
+    build's locations are spilled (`nowcasts.build`'s `on_disk`); None
+    keeps them in memory."""
     held_out_from: dict[str, str] = field(default_factory=dict)
     """Each dataset's held-out half's first nowcast date: never read."""
     shards: dict[str, int] = field(default_factory=dict)
@@ -178,6 +182,11 @@ class Context:
             ranges=ranges,
             until=self.held_out_from.get(key),
             shards=self.shards.get(ds.get("unit") or key),
+            on_disk=(
+                None
+                if self.nowcast_cache is None
+                else self.nowcast_cache / (ds.get("unit") or key)
+            ),
         )
 
 
@@ -1206,7 +1215,7 @@ def nowcasts_section(
             built, ctx.runs, ctx.references, sizes, ctx.excluded
         )
         days, ranges, default = nowcasts.horizons(ds)
-        first = built["series"][built["locs"][0]]
+        first = nowcasts.location(built, built["locs"][0])["series"]
         for m in meta:
             m["count"] = max(
                 (
@@ -1216,10 +1225,7 @@ def nowcasts_section(
                 ),
                 default=0,
             )
-        for loc in built["series"].values():
-            for by_target in loc.values():
-                for by_source in by_target.values():
-                    sources |= set(by_source)
+        sources |= set(built["sources"])
         datasets.append(
             {
                 "key": ds["key"],
