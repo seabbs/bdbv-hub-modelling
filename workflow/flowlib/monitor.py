@@ -6,7 +6,10 @@ plugin (`snakemake-logger-plugin-panoptes`). `args` gives a run's logger
 options from the machine's `MONITOR_URL` (config/local.env), and
 `task workflow:monitor` serves the page on `MONITOR_HOST` and
 `MONITOR_PORT`. The plugin drops events it cannot send, so a run goes on
-when no server is listening.
+when no server is listening. A Slurm run reports to none: its controller
+runs on a compute node, where the monitor is not at `MONITOR_URL`, and
+its group jobs have ids the plugin cannot send. The dashboard's Workflow
+panel shows its progress (flowlib.dashboard.progress).
 
     python3 workflow/flowlib/monitor.py
 
@@ -33,10 +36,10 @@ def args(cfg: Mapping[str, str]) -> list[str]:
     """Return the Snakemake options that report a run to the monitor.
 
     None (an empty list) when `MONITOR_URL` is empty, which switches the
-    monitor off.
+    monitor off, or on Slurm (`COMPUTE=slurm`).
     """
     url = cfg.get("MONITOR_URL", "")
-    if not url:
+    if not url or cfg.get("COMPUTE") == "slurm":
         return []
     return [
         "--logger",

@@ -645,7 +645,9 @@ The loss panels draw every training run alike, each with its checkpoint marks an
 
 <details><summary>What the pages show and where their settings live</summary>
 
-The fine-tuning page has sections for status, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
+The fine-tuning page has sections for status, workflow, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
+The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`): its steps done of the total, and each rule's jobs done, running, queued and failed against the jobs it planned.
+It reads the same log on one machine, an ssh pool and Slurm, and on Slurm it is in the snapshot the laptop copies.
 Every chart has an info marker (`page/explain.json`).
 The loss section also shows each checkpoint's and base Chronos-3's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 
@@ -827,6 +829,8 @@ On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and p
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
 The set-up, each run's commands, the settings and troubleshooting are on the docs site: [Run on a Slurm cluster](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/) (`docs/foundation/slurm.md`).
 
+`task workflow:dashboard` on the laptop serves the run's dashboards, copied every 5 minutes; its Workflow section shows the run's steps done and each rule's jobs done, running, queued and failed.
+
 After an HPC run, `task workflow:results` brings it home; the paper and releases then build from it.
 It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out (simulations, trainer state, blocks and caches stay behind), with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
 It never overwrites a newer file on the laptop and deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
@@ -913,12 +917,15 @@ Each handed-back shard records the machine, device and precision that made it, s
 
 `task workflow:monitor` serves [Panoptes](https://github.com/panoptes-organization/panoptes), Snakemake's web monitor, showing every run's jobs and their state.
 A fine-tuning or simulating run starts it if none is serving, and it keeps serving after the run ends.
+On Slurm (`COMPUTE=slurm`) runs report to no monitor and start none.
+The controller runs on a compute node, where `MONITOR_URL` does not reach a monitor the laptop can see, and the plugin cannot send the ids of Slurm's group jobs.
+The dashboard's Workflow section shows a Slurm run's progress instead (see [Dashboard](#6-dashboard-workflowflowlibdashboard)).
 It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/sims/` and a DAG view at `/dag/`.
 
 | Key | What it sets | Default |
 |---|---|---|
 | `MONITOR_HOST`, `MONITOR_PORT` | Where it serves | `127.0.0.1`, `8795` |
-| `MONITOR_URL` | Where runs report. Empty switches reporting off | `http://$MONITOR_HOST:$MONITOR_PORT` |
+| `MONITOR_URL` | Where runs report. Empty switches reporting off, as does Slurm | `http://$MONITOR_HOST:$MONITOR_PORT` |
 | `MONITOR_DAG` | Targets drawn at `/dag/`, as `NAME=TARGET` | none |
 | `MONITOR_DAG_OPTIONS` | Snakemake options for those graphs | none |
 | `MONITOR_DAG_EVERY` | Seconds between rebuilds | 900 |
