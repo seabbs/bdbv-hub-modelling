@@ -4,8 +4,9 @@ Each adapted module's update is `(alpha / r) B @ A`. From it: its size
 (Frobenius norm) by encoder layer and kind of module, by projection and
 for the output layer, over checkpoints; how much it moved since the
 previous checkpoint; and at the last checkpoint its effective rank and
-the sizes of A and B. page/lora.js draws them as one grid of equal
-panels. No scoring: only the trainer's own files are read.
+the sizes of A and B. A training run's current adapter (its state,
+`train/state`) is the last point. page/lora.js draws them as one grid
+of equal panels. No scoring: only the trainer's own files are read.
 """
 
 from __future__ import annotations
@@ -65,8 +66,47 @@ def _script() -> str:
     return ASSET.read_text()
 
 
+@dataclass(frozen=True)
+class Adapter:
+    """An adapter's weights and the config that scales them.
+
+    A checkpoint's are side by side (`finetuned-ckpt`); a training run's
+    state has its weights alone, scaled as its saved checkpoints are.
+    """
+
+    weights: Path
+    config: Path
+
+
+def _source(ckpt: Path | str | Adapter) -> Adapter:
+    """Return a checkpoint folder's adapter, or `ckpt` if one already."""
+    if isinstance(ckpt, Adapter):
+        return ckpt
+    ckpt = Path(ckpt)
+    return Adapter(
+        ckpt / "adapter_model.safetensors", ckpt / "adapter_config.json"
+    )
+
+
+def _pt(path: Path) -> dict[str, tuple[list[int], array]]:
+    """Return a torch file's LoRA matrices as float32, without torch none."""
+    try:
+        import torch
+    except ImportError:
+        return {}
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    out = {}
+    for name, t in state.items():
+        if LORA.search(name) and hasattr(t, "shape") and len(t.shape) == 2:
+            values = t.detach().float().contiguous().numpy().tobytes()
+            out[name] = (list(t.shape), array("f", values))
+    return out
+
+
 def _matrices(path: Path) -> dict[str, tuple[list[int], array]]:
-    """Return a safetensors file's float32 LoRA matrices."""
+    """Return a safetensors (or torch) file's float32 LoRA matrices."""
+    if path.suffix in (".pt", ".bin"):
+        return _pt(path)
     out = {}
     with path.open("rb") as f:
         n = int.from_bytes(f.read(8), "little")
@@ -95,11 +135,14 @@ def _mat(shape: list[int], values: array) -> np.ndarray:
     return np.frombuffer(values, dtype=np.float32).reshape(shape).astype(float)
 
 
-def _factors(ckpt: Path) -> dict[str, tuple[float, np.ndarray, np.ndarray]]:
+def _factors(
+    ckpt: Path | Adapter,
+) -> dict[str, tuple[float, np.ndarray, np.ndarray]]:
     """Return each module's scale (alpha / r), B and A, by its name."""
-    config = json.loads((ckpt / "adapter_config.json").read_text())
+    src = _source(ckpt)
+    config = json.loads(src.config.read_text())
     scale = config["lora_alpha"] / config["r"]
-    mats = _matrices(ckpt / "adapter_model.safetensors")
+    mats = _matrices(src.weights)
     out = {}
     for name, (shape, values) in mats.items():
         other = mats.get(name.replace("lora_A", "lora_B"))
@@ -173,14 +216,19 @@ _MOVED: dict[tuple[str, str], tuple[Any, dict[str, float]]] = {}
 """Each pair of checkpoints' changes, by their folders (`stamped`)."""
 
 
-def _stamp(ckpt: Path) -> tuple[int, int]:
-    st = (ckpt / "adapter_model.safetensors").stat()
+def _stamp(ckpt: Path | Adapter) -> tuple[int, int]:
+    st = _source(ckpt).weights.stat()
     return st.st_mtime_ns, st.st_size
 
 
-def modules(ckpt: Path | str) -> dict[str, Module]:
+def _key(ckpt: Path | Adapter) -> str:
+    # A checkpoint by its folder, a run's state by its weights.
+    return str(ckpt.weights if isinstance(ckpt, Adapter) else ckpt)
+
+
+def modules(ckpt: Path | str | Adapter) -> dict[str, Module]:
     """Return each shown module's update at a checkpoint, by name."""
-    ckpt = Path(ckpt)
+    ckpt = ckpt if isinstance(ckpt, Adapter) else Path(ckpt)
 
     def compute() -> dict[str, Module]:
         out = {}
@@ -190,16 +238,19 @@ def modules(ckpt: Path | str) -> dict[str, Module]:
                 out[name] = _module(where, scale, b, a)
         return out
 
-    return stamped.get(_SEEN, str(ckpt), _stamp(ckpt), compute)
+    return stamped.get(_SEEN, _key(ckpt), _stamp(ckpt), compute)
 
 
-def changes(old: Path | str, new: Path | str) -> dict[str, float]:
+def changes(
+    old: Path | str | Adapter, new: Path | str | Adapter
+) -> dict[str, float]:
     """Return each module's squared change of update between checkpoints.
 
     `||P1 - P0||^2 = ||P1||^2 + ||P0||^2 - 2 <P1, P0>`, with
     `<B1 A1, B0 A0> = sum((B1^T B0) * (A1 A0^T))`, all r x r.
     """
-    old, new = Path(old), Path(new)
+    old = old if isinstance(old, Adapter) else Path(old)
+    new = new if isinstance(new, Adapter) else Path(new)
 
     def compute() -> dict[str, float]:
         before, after = _factors(old), _factors(new)
@@ -216,7 +267,7 @@ def changes(old: Path | str, new: Path | str) -> dict[str, float]:
         return out
 
     return stamped.get(
-        _MOVED, (str(old), str(new)), (*_stamp(old), *_stamp(new)), compute
+        _MOVED, (_key(old), _key(new)), (*_stamp(old), *_stamp(new)), compute
     )
 
 
@@ -233,6 +284,21 @@ def _adapters(run: Run) -> list[tuple[int, Path]]:
     return sorted(out, key=lambda x: x[0])
 
 
+def live_weights(run: Run) -> Path | None:
+    """Return a run's current adapter weights (`train/state`), if any.
+
+    `adapter.pt` as the trainer saves its state, else a safetensors
+    file, as the attention bias reads it (`bias.run_bias`).
+    """
+    if run.folder is None:
+        return None
+    state = Path(run.folder) / "train" / "state"
+    if (state / "adapter.pt").is_file():
+        return state / "adapter.pt"
+    found = sorted(state.glob("adapter*.safetensors"))
+    return found[0] if found else None
+
+
 def _by_layer(mods: Mapping[str, Module], kind: str, n: int) -> list[list[str]]:
     """Return each of `n` layers' module names of one kind."""
     out: list[list[str]] = [[] for _ in range(n)]
@@ -246,11 +312,20 @@ def _quad(xs: Sequence[float]) -> float:
     return math.sqrt(sum(x * x for x in xs))
 
 
-def run_payload(run: Run) -> dict[str, Any] | None:
-    """Return one run's LoRA views, or None without a saved adapter."""
-    ckpts = _adapters(run)
+def run_payload(run: Run, at: float | None = None) -> dict[str, Any] | None:
+    """Return one run's LoRA views, or None without a saved adapter.
+
+    For a training run, `at` is the simulations it has trained: its
+    current adapter (`live_weights`), scaled as its last checkpoint's,
+    is the last point when past that checkpoint.
+    """
+    ckpts: list[tuple[float, Path | Adapter]] = list(_adapters(run))
     if not ckpts:
         return None
+    weights = live_weights(run) if at is not None else None
+    if weights is not None and at is not None and at > ckpts[-1][0]:
+        config = _source(ckpts[-1][1]).config
+        ckpts.append((at, Adapter(weights, config)))
     mods = [modules(c) for _, c in ckpts]
     every = {name: m for ms in mods for name, m in ms.items()}
     layers = 1 + max(
@@ -311,11 +386,17 @@ def run_payload(run: Run) -> dict[str, Any] | None:
     }
 
 
-def payload(run_list: Sequence[Run]) -> dict[str, Any]:
-    """Return every run's LoRA views, the runs with none and the colours."""
+def payload(
+    run_list: Sequence[Run], live: Mapping[str, float] | None = None
+) -> dict[str, Any]:
+    """Return every run's LoRA views, the runs with none and the colours.
+
+    `live` is each training run's simulations trained, by run key: its
+    current adapter is its last point (`run_payload`).
+    """
     out, missing = [], []
     for r in run_list:
-        got = run_payload(r)
+        got = run_payload(r, (live or {}).get(r.key))
         if got is None:
             missing.append({"key": r.key, "label": r.label})
         else:
@@ -324,13 +405,16 @@ def payload(run_list: Sequence[Run]) -> dict[str, Any]:
 
 
 def section(
-    run_list: Sequence[Run], tip: Callable[[str], str] = lambda _: ""
+    run_list: Sequence[Run],
+    tip: Callable[[str], str] = lambda _: "",
+    live: Mapping[str, float] | None = None,
 ) -> str:
     """Return the LoRA section: one grid of equal panels (page/lora.js).
 
-    `tip` gives the info marker of an explainer key (`page.tip`).
+    `tip` gives the info marker of an explainer key (`page.tip`); `live`
+    each training run's simulations trained (`payload`).
     """
-    data = json.dumps(payload(run_list), separators=(",", ":"))
+    data = json.dumps(payload(run_list, live=live), separators=(",", ":"))
     tips = json.dumps({k: tip(k) for k in EXPLAINERS})
     return (
         "<div id=lorahead class=biashead></div>"
