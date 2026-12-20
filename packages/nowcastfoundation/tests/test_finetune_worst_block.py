@@ -56,7 +56,8 @@ def test_the_costliest_view_is_taken_and_the_costliest_at_the_most_tokens():
     chosen = wb.costliest(views)
     assert [v.step for v in chosen] == [1, 2]
     # One view both the costliest and at the most tokens is run once.
-    assert [v.step for v in wb.costliest(views[:2])] == [1]
+    same = [views[1], view(3, 100, 21)]
+    assert [v.step for v in wb.costliest(same)] == [1]
     assert wb.costliest([]) == []
 
 

@@ -115,6 +115,13 @@ finetune:
   # stay. A number fixes it (CHECKPOINT_ABOVE in config/local.env, or
   # --config finetune.checkpoint_above=N).
   checkpoint_above: auto
+  # Before its first step, the trainer runs the first chunk's costliest
+  # steps by the memory model once each on CUDA, logs their peaks against
+  # the card and the model, and stops at once if one does not fit even
+  # recomputed (nowcastfoundation.finetune.worstblock). Training and the
+  # hash are the same either way; false turns it off
+  # (--no-worst-block-check).
+  worst_block_check: true
   # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
   # weights and the loss kept fp32), or auto, the device's mixed
   # precision on a CUDA GPU (bf16 from compute capability 8, fp16 below

@@ -48,6 +48,7 @@ NOT_HASHED = (
     "train_seconds",
     "wall_seconds",
     "checkpoint_above",
+    "worst_block_check",
     "real_validation_sha256",
     "real_validation_loss",
     "real_validation_loss_nowcast",

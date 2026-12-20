@@ -57,6 +57,7 @@ from nowcastfoundation import (
     series_bias,
     sidecar,
 )
+from nowcastfoundation import memory as memory_model
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends import runtime
 from nowcastfoundation.backends.runtime import check_cuda, torch_device
@@ -68,6 +69,7 @@ from nowcastfoundation.finetune import (
     simulations,
     speed,
     verify,
+    worstblock,
 )
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.forecaster import (
@@ -1593,6 +1595,123 @@ class CudaPeak:
         return int(torch.cuda.max_memory_allocated()) - self.base
 
 
+def view_tokens(block: dict[str, Any], length: int) -> int:
+    """Return the tokens a training batch of `block` alone runs over.
+
+    Its context (`ft.CONTEXT` steps, as a training batch slices it) less
+    the leading patches no row observes (`trim_context`), the reg token
+    and its output patches (`batch_tokens`). A batch runs over the most
+    of its blocks'.
+    """
+    import torch
+
+    context = torch.as_tensor(block["context"])[:, : ft.CONTEXT]
+    width = int(context.shape[1])
+    seen = (~torch.isnan(context)).any(dim=0)
+    first = int(seen.to(torch.int8).argmax()) if bool(seen.any()) else width
+    keep = max(INPUT_PATCH, -(-(width - first) // INPUT_PATCH) * INPUT_PATCH)
+    keep = min(keep, width)
+    return -(-keep // INPUT_PATCH) + 1 + -(-length // ft.OUTPUT_PATCH)
+
+
+def plan_views(
+    data: Any,
+    plan: Sequence[tuple[int, Sequence[int]]],
+    precision: str,
+    size: str,
+) -> list[worstblock.View]:
+    """Return each step of a chunk's `plan` as the memory model sees it.
+
+    Its series, its tokens (`view_tokens`) and the memory model's bytes
+    for it recomputed (`memory.train_bytes`), from `data`'s blocks
+    (`ByLength`) without building its batch.
+    """
+    views = []
+    for step, (_, indices) in enumerate(plan):
+        rows = sum(int(data.inputs[i]["context"].shape[0]) for i in indices)
+        tokens = max(
+            view_tokens(data.inputs[i], int(data.lengths[i])) for i in indices
+        )
+        views.append(
+            worstblock.View(
+                step,
+                rows,
+                tokens,
+                memory_model.train_bytes(rows, tokens, precision, size),
+            )
+        )
+    return views
+
+
+_WORST_CHECKED: dict[str, bool] = {"done": False}
+"""Whether this process has run its worst-block check
+(`worst_block_check`): once a process, not once a chunk."""
+
+
+def worst_block_check(
+    model: Any,
+    data: Any,
+    plan: Sequence[tuple[int, Sequence[int]]],
+    accepted: Any,
+    device: Any,
+    precision: str,
+    rule: MemoryRule | None,
+    params: Sequence[Any],
+    enabled: bool = True,
+    meter: Any = None,
+) -> None:
+    """Run the chunk's costliest steps once before training them.
+
+    Once a process (`_WORST_CHECKED`), before its first training step:
+    the steps of `plan` the memory model ranks costliest
+    (`worstblock.costliest`, `plan_views`), each one forward and backward
+    pass (`train_step`) of its batch as training builds it, at
+    `precision`, recomputed where the `rule` would recompute it, with
+    the LoRA and series bias as trained. It runs without the gradient
+    scaler, which scales only the loss and is left as it was. Its peak
+    (`meter`, by default `CudaPeak`) is logged against the card and the
+    memory model's prediction (`worstblock.check`), which stops the run
+    if the step does not fit even recomputed. The rule records nothing,
+    the gradients are discarded, the optimiser is not touched and the
+    random state is restored (`worstblock.kept_rng`), so training is as
+    it would have been. Off (`--no-worst-block-check`) or without CUDA it
+    logs one line and runs nothing.
+    """
+    if _WORST_CHECKED["done"]:
+        return
+    _WORST_CHECKED["done"] = True
+    if not enabled:
+        log("worst-block check off (--no-worst-block-check)")
+        return
+    if rule is None or not str(device).startswith("cuda"):
+        log(f"worst-block check skipped: no CUDA device ({device})")
+        return
+
+    def run(view: worstblock.View, recompute: bool) -> None:
+        batch = data._build_batch(list(plan[view.step][1]))
+        with recompute_every_block() if recompute else nullcontext():
+            train_step(model, batch, accepted, device, 1.0, precision=precision)
+
+    def clear() -> None:
+        for p in params:
+            p.grad = None
+        free_memory()
+
+    with worstblock.kept_rng():
+        worstblock.check(
+            plan_views(data, plan, precision, SIZE),
+            run,
+            needs_recompute=lambda v: rule.needs_recompute(v.rows, v.tokens),
+            predict=lambda v, recomputed: memory_model.train_bytes(
+                v.rows, v.tokens, precision, SIZE, recomputed
+            ),
+            meter=meter or CudaPeak(),
+            total=rule.total,
+            clear=clear,
+            log=log,
+        )
+
+
 TRAINER_GPU_ENV = "TRAINER_GPU_MB"
 """The environment variable with the GPU memory (MB) a trainer plans its
 steps in, where it shares its card with forecasting jobs; unset, the
@@ -3019,6 +3138,13 @@ def build_parser() -> argparse.ArgumentParser:
     # the settings hash are the same whatever they are.
     parser.add_argument("--eval-every", type=int, default=ft.EVAL_EVERY)
     parser.add_argument("--by-source-every", type=int, default=BY_SOURCE_EVERY)
+    # Run the first chunk's costliest steps once before training, on
+    # CUDA (`worst_block_check`). Training is the same either way.
+    parser.add_argument(
+        "--worst-block-check",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     return parser
 
 
@@ -3778,6 +3904,18 @@ def _main(root: Path | None = None) -> None:
             f"outbreaks {done + 1}-{hi}: {len(blocks)} blocks, "
             f"{sizes.sum()} series, {len(plan)} steps"
         )
+        # Once a process, before its first step: the costliest steps.
+        worst_block_check(
+            model,
+            data,
+            plan,
+            accepted,
+            device,
+            precision,
+            rule,
+            params,
+            args.worst_block_check,
+        )
         while position < len(plan):
             _, indices = plan[position]
             while pause.exists():
@@ -3949,8 +4087,10 @@ def _main(root: Path | None = None) -> None:
                 "cadence_mix": seen.get("cadences", {}),
                 "tokens": seen.get("tokens", 0),
                 "checkpoint_above": above,
+                "worst_block_check": args.worst_block_check,
             }
-            # Memory settings (checkpoint_above) are outside the hash.
+            # Memory settings (checkpoint_above, worst_block_check) are
+            # outside the hash.
             settings_key = verify.settings_hash(settings)
             settings["hash"] = settings_key
             # The commit the trainer ran from, outside the hash: the

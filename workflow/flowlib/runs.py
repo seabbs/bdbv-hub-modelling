@@ -281,8 +281,9 @@ def trainer_options(run: Run) -> str:
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
     layout other than ragged, a scale other than place, the release
-    layer, a training precision other than fp32, the real-data blocks
-    and the model's size and settings (`model_option`).
+    layer, a training precision other than fp32, the real-data blocks,
+    the model's size and settings (`model_option`), and
+    `--no-worst-block-check` where a run turns the trainer's check off.
     """
     f = run.ft
     bias = ""
@@ -311,6 +312,9 @@ def trainer_options(run: Run) -> str:
                 real_training_blocks(run) if f["real_training"] else None,
             ),
             model_option(f),
+            ""
+            if f.get("worst_block_check", True)
+            else "--no-worst-block-check",
         )
         if a
     )
