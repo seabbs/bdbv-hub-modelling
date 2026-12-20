@@ -303,16 +303,6 @@ tasks:
 
 
 
-  dashboard-snapshot:
-    dir: ..
-    desc: Write both dashboards once as files (<DASHBOARD_ROOT>/reports/dashboard-snapshot/), as a cluster run does every 5 minutes
-    vars:
-      ROOT:
-        sh: python3 workflow/flowlib/localconfig.py DASHBOARD_ROOT
-    cmds:
-      - nice -n 19 uv run --group paper python workflow/scripts/dashboard.py --snapshot "{{.ROOT}}/reports/dashboard-snapshot" {{.CLI_ARGS}}
-
-
   doctor:
     dir: ..
     desc: "Check this machine can run the workflow before starting it, naming the fix for each problem; `-- --plan finetune` adds the run's footprint, `-- --gpu` asks a GPU node for its GPU"
@@ -365,9 +355,17 @@ tasks:
 
   dashboard:
     dir: ..
-    desc: "Copy the HPC run's dashboards every 5 minutes and serve them here on DASHBOARD_PORT; LOCAL=1 serves this machine's fine-tuning dashboard on DASHBOARD_HOST:DASHBOARD_PORT for the runs under DASHBOARD_ROOT (RUN= for one)"
+    desc: "Serve the dashboard's snapshot here on DASHBOARD_HOST:DASHBOARD_PORT, every run's (RUN= for one), kept current every 5 minutes: copied from the host CLUSTER names, or served from this machine's ROOT, written here while no run writes it"
     cmds:
-      - python3 workflow/scripts/hpc.py dashboard{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}" {{.CLI_ARGS}}
+      - python3 workflow/scripts/hpc.py dashboard --run "{{.RUN}}"
+
+
+  dashboard-write:
+    dir: ..
+    aliases: [dashboard-snapshot, dashboard-static]
+    desc: "Write the dashboard's snapshot once where the run lives (<DASHBOARD_ROOT>/reports/dashboard-snapshot/, or dashboard-snapshot-<RUN>/ for one run), as a run does every 5 minutes"
+    cmds:
+      - python3 workflow/scripts/hpc.py dashboard-write --run "{{.RUN}}"
 
 
   logs:
@@ -469,11 +467,3 @@ tasks:
       vars: [HOST]
     cmds:
       - uv run --group paper python workflow/scripts/score_here.py stop --host "{{.HOST}}"
-
-
-  dashboard-static:
-    dir: ..
-    desc: Write the dashboard once as a static page (<ROOT>/reports/dashboard.html)
-    cmds:
-      - task: wf
-        vars: {WF_TARGET: "dashboard --forcerun dashboard"}

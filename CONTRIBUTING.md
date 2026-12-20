@@ -57,7 +57,7 @@ The tasks' names before the project Taskfiles:
 | `score` | `workflow:score` |
 | `land` | `workflow:land` |
 | `dashboard` | `workflow:dashboard` |
-| `dashboard:static` | `workflow:dashboard-static` |
+| `dashboard:static` | `workflow:dashboard-write` |
 | `all` | `workflow:all` |
 | `tick` | `workflow:tick` |
 | `run` | `workflow:run` |

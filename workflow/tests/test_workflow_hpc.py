@@ -321,7 +321,7 @@ def test_each_laptop_command_runs_on_the_hpc_unless_local(
     assert all(cmd[0] not in ("ssh", "rsync") for cmd in sent)
 
 
-class _Stopped(Exception):
+class _StoppedError(Exception):
     pass
 
 
@@ -337,7 +337,7 @@ def _serving(monkeypatch):
             pass
 
     def stop(_):
-        raise _Stopped
+        raise _StoppedError
 
     monkeypatch.setattr(hpc.subprocess, "Popen", Server)
     monkeypatch.setattr(hpc.time, "sleep", stop)
@@ -353,7 +353,7 @@ def test_the_dashboard_copies_the_snapshot_from_where_the_run_lives(
 ):
     sent = _laptop(monkeypatch, tmp_path)
     served = _serving(monkeypatch)
-    with pytest.raises(_Stopped):
+    with pytest.raises(_StoppedError):
         hpc.main(["dashboard"])
     assert sent[0][0] == "rsync"
     assert sent[0][-2] == "h:/r/reports/dashboard-snapshot/"
@@ -371,7 +371,7 @@ def test_the_dashboard_serves_the_snapshot_here_when_the_run_is_here(
     sent = _laptop(monkeypatch, tmp_path, cluster="")
     served = _serving(monkeypatch)
     monkeypatch.setattr(hpc.serve, "writing", lambda _cfg: writing)
-    with pytest.raises(_Stopped):
+    with pytest.raises(_StoppedError):
         hpc.main(["dashboard"])
     assert all(c[0] not in ("ssh", "rsync") for c in sent)
     folder = tmp_path / "reports" / "dashboard-snapshot"
@@ -387,13 +387,11 @@ def test_the_dashboard_serves_the_snapshot_here_when_the_run_is_here(
         assert write[write.index("--snapshot") + 1] == str(folder)
 
 
-def test_the_dashboard_of_one_run_writes_that_run_alone(
-    monkeypatch, tmp_path
-):
+def test_the_dashboard_of_one_run_writes_that_run_alone(monkeypatch, tmp_path):
     sent = _laptop(monkeypatch, tmp_path, cluster="")
     served = _serving(monkeypatch)
     monkeypatch.setattr(hpc.serve, "writing", lambda _cfg: True)
-    with pytest.raises(_Stopped):
+    with pytest.raises(_StoppedError):
         hpc.main(["dashboard", "--run", "tiny-finetuned"])
     folder = tmp_path / "reports" / "dashboard-snapshot-tiny-finetuned"
     (write,) = _snapshot_writes(sent)

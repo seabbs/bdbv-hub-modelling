@@ -87,9 +87,7 @@ def test_two_writers_never_remove_each_other_s_work(root, tmp_path):  # noqa: F8
     assert (out / "index.html").is_file()
 
 
-def test_a_snapshot_posts_the_alerts_a_served_page_did(
-    monkeypatch, tmp_path
-):
+def test_a_snapshot_posts_the_alerts_a_served_page_did(monkeypatch, tmp_path):
     ctx = _machine(tmp_path)
     posted = []
     monkeypatch.setattr(

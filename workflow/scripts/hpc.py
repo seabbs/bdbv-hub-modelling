@@ -84,7 +84,7 @@ CHECKOUT = Path(__file__).parents[2]
 sys.path.insert(0, str(CHECKOUT / "workflow"))
 
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
-from flowlib.dashboard.serve import CLUSTER_EVERY  # noqa: E402
+from flowlib.dashboard import serve  # noqa: E402
 
 CONTROLLER = ("--cpus-per-task=1", "--mem=4G", "--time=7-00:00:00")
 """The controller job's request: it only plans and submits jobs."""
@@ -647,12 +647,12 @@ def login_submit(target: str) -> int:
 
 
 def rsync_snapshot(host: str, root: str, local: Path) -> list[str]:
-    """Return the rsync copying the cluster's dashboard snapshot here."""
+    """Return the rsync copying `host`'s dashboard snapshot here."""
     return [
         "rsync",
         "-az",
         "--delete",
-        f"{host}:{root}/reports/dashboard-snapshot/",
+        f"{host}:{serve.snapshot_dir({'ROOT': root})}/",
         f"{local}/",
     ]
 
@@ -865,22 +865,89 @@ def release(o: argparse.Namespace) -> int:
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
-def dashboard(every: float = CLUSTER_EVERY) -> int:
-    """Copy the dashboards every `every` seconds and serve them here."""
+SNAPSHOT_COPY = "output/dashboard-snapshot"
+"""Where `dashboard` copies the snapshot to, in this checkout, when the
+run lives on another host."""
+
+
+def where(cfg: Mapping[str, str]) -> tuple[str, str] | None:
+    """Return the host and checkout the run lives on, or None for here.
+
+    `CLUSTER` names them where the run is on another host, a Slurm
+    cluster or any machine running the workflow; empty, it is here.
+    """
+    return cluster(cfg) if cfg.get("CLUSTER") else None
+
+
+def write_command(folder: Path | str, run: str = "") -> list[str]:
+    """Return the command writing the dashboard's snapshot once.
+
+    Into `folder`, of run `run` alone if given, at the lowest priority.
+    """
+    return [
+        "nice", "-n", "19", "uv", "run", "--group", "paper", "python",
+        "workflow/scripts/dashboard.py", "--snapshot", str(folder),
+        *(["--run", run] if run else []),
+    ]  # fmt: skip
+
+
+def dashboard_write(run: str = "") -> int:
+    """Write the dashboard's snapshot once, where the run lives."""
     cfg = localconfig.read()
-    host, path = cluster(cfg)
-    root = remote_value(host, path, "DASHBOARD_ROOT")
-    local = CHECKOUT / "output" / "dashboard-remote"
-    local.mkdir(parents=True, exist_ok=True)
-    port = cfg["DASHBOARD_PORT"]
+    if there := where(cfg):
+        host, path = there
+        root = remote_value(host, path, "DASHBOARD_ROOT")
+        folder = serve.snapshot_dir({"ROOT": root}, run)
+        command = shlex.join(write_command(folder, run))
+        return subprocess.run(on_cluster(host, path, command)).returncode
+    folder = serve.snapshot_dir(cfg, run)
+    return subprocess.run(write_command(folder, run), cwd=CHECKOUT).returncode
+
+
+def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
+    """Serve the dashboard's snapshot here, kept current.
+
+    Where the run lives on another host (`where`), its snapshot is copied
+    here every `every` seconds. Where it is here, the folder is served
+    as it is, and written here each time while no run writes it
+    (`serve.writing`). With `run`, that run's own snapshot is written
+    here; a copy from another host shows every run.
+    """
+    cfg = localconfig.read()
+    there = where(cfg)
+    if there:
+        host, path = there
+        root = remote_value(host, path, "DASHBOARD_ROOT")
+        folder = CHECKOUT / SNAPSHOT_COPY
+        if run:
+            print(f"The copy from {host} shows every run; {run} has a tab.")
+
+        def step() -> None:
+            subprocess.run(rsync_snapshot(host, root, folder))
+
+        source = f"copied from {host}:{root}"
+    else:
+        folder = serve.snapshot_dir(cfg, run)
+
+        def step() -> None:
+            if run or not serve.writing(cfg):
+                subprocess.run(write_command(folder, run), cwd=CHECKOUT)
+
+        source = f"from {folder}"
+    folder.mkdir(parents=True, exist_ok=True)
+    address = cfg.get("DASHBOARD_HOST") or "127.0.0.1"
+    port = cfg.get("DASHBOARD_PORT") or "8765"
     server = subprocess.Popen(
-        [sys.executable, "-m", "http.server", "-b", "127.0.0.1", "-d",
-         str(local), port]
+        [sys.executable, "-m", "http.server", "-b", address, "-d",
+         str(folder), port]
     )  # fmt: skip
-    print(f"http://127.0.0.1:{port}/ and /sims/, copied from {host}:{root}")
+    print(
+        f"http://{address}:{port}/ and /sims/, {source} every "
+        f"{every / 60:g} minutes"
+    )
     try:
         while True:
-            subprocess.run(rsync_snapshot(host, root, local))
+            step()
             time.sleep(every)
     finally:
         server.terminate()
@@ -1096,13 +1163,10 @@ def unknown_runs(given: str) -> list[str]:
     return [r for r in given.split() if r not in known]
 
 
-def local_command(
-    what: str, o: argparse.Namespace, extra: list[str]
-) -> list[str]:
+def local_command(what: str, o: argparse.Namespace) -> list[str]:
     """Return the command a laptop command runs for a run on this machine.
 
-    `train` the target's task with the runs; `dashboard` the dashboard
-    server, of the run if given, with `extra`; `logs` the logs under
+    `train` the target's task with the runs; `logs` the logs under
     ROOT; `stop` the coordinator's stop file; `status` and `results` run
     nothing (`main` prints them).
     """
@@ -1117,12 +1181,6 @@ def local_command(
             f"workflow:{o.target or 'finetune'}",
             *(f"{k}={v}" for k, v in given if v),
         ]
-    if what == "dashboard":
-        return [
-            "uv", "run", "--group", "paper", "python",
-            "workflow/scripts/dashboard.py",
-            *(["--run", o.run] if o.run else []), *extra,
-        ]  # fmt: skip
     if what == "logs":
         root = str(Path(localconfig.read()["ROOT"]).expanduser())
         return ["bash", "-c", logs_command(root, o.run, o.lines)]
@@ -1135,7 +1193,7 @@ def local_command(
     return []
 
 
-def _local(what: str, o: argparse.Namespace, extra: list[str]) -> int:
+def _local(what: str, o: argparse.Namespace) -> int:
     """Run a laptop command for a run on this machine (`local_command`)."""
     root = Path(localconfig.read()["ROOT"]).expanduser()
     if what == "status":
@@ -1146,7 +1204,7 @@ def _local(what: str, o: argparse.Namespace, extra: list[str]) -> int:
         return 0
     if what == "train" and o.fresh:
         print(start_afresh(root, fresh_runs(o.fresh)))
-    command = local_command(what, o, extra)
+    command = local_command(what, o)
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
@@ -1161,12 +1219,13 @@ def main(argv: list[str] | None = None) -> int:
         "train",
         "status",
         "dashboard",
+        "dashboard-write",
         "logs",
         "stop",
         "results",
         "release",
     )
-    o, extra = _options(rest) if what in laptop else (None, [])
+    o = _options(rest)[0] if what in laptop else None
     if what == "train" and (bad := unknown_runs(o.runs or o.run or "")):
         print(
             f"No run {', '.join(bad)} in workflow/config.yaml; its runs: "
@@ -1176,8 +1235,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if what == "release":
         return release(o)
+    if what == "dashboard":
+        return dashboard(o.run)
+    if what == "dashboard-write":
+        return dashboard_write(o.run)
     if o is not None and o.local:
-        return _local(what, o, extra)
+        return _local(what, o)
     if what == "train":
         return submit(
             o.target or "finetune",
@@ -1195,8 +1258,6 @@ def main(argv: list[str] | None = None) -> int:
         return login_submit(target)
     if what == "controller":
         return controller(target)
-    if what == "dashboard":
-        return dashboard()
     if what == "status":
         host, path = cluster(localconfig.read())
         return subprocess.run(
