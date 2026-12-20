@@ -339,7 +339,7 @@ tasks:
   # laptop; LOCAL=1 does the same for a run on this machine.
   train:
     dir: ..
-    desc: "Train every run of train_runs, in its order, on the HPC: bring its checkout to this pushed commit, run the doctor, fetch, and submit the controller of TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one, PARALLEL_RUNS=<n>, REF=, VARIANT=, FRESH=<run>[,<run>] trains those runs from step 0 (progress moved aside, checkpoints kept); LOCAL=1 trains here. One run: task workflow:<run>"
+    desc: "Train every run of train_runs, in its order, on the HPC: bring its checkout to this pushed commit, run the doctor, fetch, and submit the controller of TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one, PARALLEL_RUNS=<n>, REF=, VARIANT=, FRESH=<run>[,<run>] trains those runs from step 0 (their training and checkpoints moved aside); LOCAL=1 trains here. One run: task workflow:<run>"
     cmds:
       - python3 workflow/scripts/hpc.py train{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}" --runs "{{.RUNS}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"
 

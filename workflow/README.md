@@ -472,10 +472,11 @@ The block limit also changes what is trained on.
 Set `BLOCK_LIMIT` in `config/local.env` to compare or resume a run trained on another card.
 A trainer refuses to resume a state saved with another batch, learning rate, block limit or precision, and its message names the settings that fix the saved values.
 To train such a run from step 0 instead, name it in `FRESH`: `task workflow:train FRESH=<run>[,<run>]`, or `task workflow:<run> FRESH=<run>`.
-The submit moves each named run's training progress (its `train/state`, the order, history, status, memory and views files, and its evaluation snapshots) to `train/state-old-<UTC stamp>`, deleting nothing.
+The submit moves each named run's training (its checkpoints `train/n<N>`, its `train/state`, the order, history, status, memory and views files, its evaluation snapshots, timings, benchmarks and trainer parts) to `train/state-old-<UTC stamp>`, with write permission back on the checkpoints' read-only files, deleting nothing.
+Its blocks and batch cache stay.
 It does so once, at the submit: the controller is not passed `FRESH`, so its passes and retries resume as usual.
 A run whose trainer is queued or running is refused.
-Its checkpoints stay, so a segment after the last of them resumes from that checkpoint's state.
+The move comes before the submit cleans up the marks a stopped run left on its checkpoints, so those marks are on files no longer there.
 
 Each segment logs its device: the card, its memory, compute capability and bf16 support, the CPU cores it may run on, torch's CPU threads, and the torch and CUDA versions.
 Before its first step, a trainer on CUDA runs its costliest steps by the memory model once (the simulation trainer's first chunk, the real-data trainer's passes), logs each peak against the card and the model (`[train] worst-block check: ...`), and stops at once if one does not fit even recomputed (`finetune.worst_block_check`, off with `false`; training is the same either way).
