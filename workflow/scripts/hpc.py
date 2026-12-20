@@ -33,9 +33,11 @@ CLUSTER, for the run on this machine):
                      run lives
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
-    hpc.py stop [--variant V]  on Slurm stop the controller (of one
-                     variant), work jobs already running finishing;
-                     elsewhere stop the coordinator after its tick
+    hpc.py stop [--variant V | --all]  on Slurm stop the controllers and
+                     cancel the old scoring jobs, or stop one variant's
+                     controller alone; sims and trainers run on. --all
+                     cancels every job of ours, sims and trainers too.
+                     Elsewhere stop the coordinator after its tick
     hpc.py results [--run R]  copy what the run on a host keeps (the
                      rounds' simulations but the test round's, not the
                      runs' links to them, trainer state, blocks or
@@ -340,11 +342,13 @@ def controller_name(root: str) -> str:
     return f"{JOB_PREFIX}-controller-{key[:8]}"
 
 
-KEEP_RULES = ("simulate_batch", "simulate_chunk", "train_segment", "train_real")
-"""The rules whose old jobs a new controller waits on: they write files it
-plans on (batches, checkpoints). Every other workflow job, its scoring,
-is planned again, the dates it finished kept (its done-store), so it is
-cancelled (`stale_jobs`, `stop_command`)."""
+KEEP_RULES = ("simulate_batch", "simulate_chunk", *sorted(compute.GPU_RULES))
+"""The rules whose old jobs a new controller waits on: the sims and the
+trainers (`compute.GPU_RULES`), which write files it plans on (batches,
+checkpoints, the trainer's state). A stop leaves them running. Every
+other workflow job, its scoring, is planned again, the dates it finished
+kept (its done-store), so it is cancelled (`stale_jobs`, `stop_command`).
+A test checks these are the workflow's sim and trainer rules."""
 
 PART_RULE = "simulate_part_[0-9]+"
 """The rules of partly done chunks (`simulate_part_<stem>`), one a chunk:
@@ -467,14 +471,15 @@ def start_afresh(
 
 
 def trainer_jobs(runs: Sequence[str]) -> list[str]:
-    """Return the ids of the queued or running trainers of `runs`."""
+    """Return the ids of the queued or running trainers of `runs`.
+
+    A trainer's comment is `rule_<rule>_wildcards_<run>_<n or part>`: the
+    executor joins its wildcards' values, the run's first.
+    """
     names = "|".join(re.escape(r) for r in runs)
-    of_run = re.compile(rf"run=({names})(?![A-Za-z0-9_.-])")
-    return [
-        job
-        for job, c in _workflow_jobs()
-        if c.startswith("rule_train_") and of_run.search(c)
-    ]
+    rules = "|".join(sorted(compute.GPU_RULES))
+    of_run = re.compile(rf"^rule_({rules})_wildcards_({names})(_|$)")
+    return [job for job, c in _workflow_jobs() if of_run.match(c)]
 
 
 def stale_jobs() -> list[str]:
@@ -1086,16 +1091,25 @@ def status_shell() -> str:
     return on_slurm(status_command(), "python3 workflow/scripts/hpc.py runs")
 
 
-def stop_shell(variant: str = "") -> str:
+def stop_shell(variant: str = "", everything: bool = False) -> str:
     """Return the shell stopping the run's controller, on any backend.
 
-    On Slurm `stop_command`; elsewhere the coordinator's stop file, which
-    ends it after its running tick.
+    On Slurm `stop_command` (with `everything`, every job of ours);
+    elsewhere the coordinator's stop file, which ends it after its
+    running tick.
     """
     return on_slurm(
-        stop_command(variant),
+        stop_command(variant, everything),
         "mkdir -p output && touch output/coordinator.stop",
     )
+
+
+def stop(o: argparse.Namespace) -> int:
+    """Stop the run where it lives (`stop_shell`): --all or --variant."""
+    if o.all and o.variant:
+        print("stop takes --all or --variant, not both", file=sys.stderr)
+        return 2
+    return at_run(stop_shell(o.variant, o.all))
 
 
 def _read_json(path: Path) -> Any:
@@ -1187,15 +1201,23 @@ def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
     )
 
 
-def stop_command(variant: str = "") -> str:
+def stop_command(variant: str = "", everything: bool = False) -> str:
     """Return the shell stopping a controller and nothing else.
 
     Every controller, the coordinator at its next tick too, and the old
     scoring jobs (`stale_jobs`), planned again by the next run; or only
     the controller whose comment names `variant`. Sims and trainers
-    (`KEEP_RULES`, `PART_RULE`) finish, and the next controller waits on
-    them.
+    (`KEEP_RULES`, `PART_RULE`) run on, and the next controller waits on
+    them. With `everything`, the coordinator and every job whose name
+    starts with `JOB_PREFIX`: a cancelled trainer resumes from its last
+    saved state.
     """
+    if everything:
+        return (
+            "mkdir -p output && touch output/coordinator.stop && "
+            f'squeue -u "$USER" -h -o "%i %j" | '
+            f"awk '$2 ~ /^{JOB_PREFIX}/ {{print $1}}' | xargs -r scancel"
+        )
     pick = f'grep "variant={variant};"' if variant else "cat"
     stop = (
         f'squeue -u "$USER" -h -o "%i %j %k" | '
@@ -1269,6 +1291,7 @@ def _options(rest: list[str]) -> argparse.Namespace:
     ):
         p.add_argument(f"--{name}", default="")
     p.add_argument("--lines", type=int, default=LINES)
+    p.add_argument("--all", action="store_true")
     # `release`: a staged copy for the -dev release, and the release's
     # own options; `clean`: remove, not only list.
     p.add_argument("--ck", default="")
@@ -1404,7 +1427,7 @@ def main(argv: list[str] | None = None) -> int:
         "train": train,
         "status": lambda _o: at_run(status_shell()),
         "logs": lambda o: at_run(logs_command("{root}", o.run, o.lines)),
-        "stop": lambda o: at_run(stop_shell(o.variant)),
+        "stop": stop,
         "results": lambda o: results_where(o.run),
         "release": release,
         "clean": lambda o: clean_where(o.yes),
