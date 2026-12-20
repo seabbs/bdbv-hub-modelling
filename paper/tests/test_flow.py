@@ -994,3 +994,111 @@ def test_ebola_reads_the_ledger_and_no_fine_tuned_start() -> None:
         sources = flow.sources(_w(mode, "ebola"))
         assert f"--submission-ledger {ledger}" in sources
         assert "--finetuned-from" not in sources
+
+
+def _reading(tmp_path: Path, **changes: object) -> PaperFlow:
+    """A flow on a machine that does not train: it reads the workflow's."""
+    config = copy.deepcopy(CONFIG)
+    config["runs_dir"] = str(tmp_path / "runs")
+    config["final_run"] = str(tmp_path / "runs" / "finetuned")
+    config["germany"]["units"] = str(tmp_path / "scores" / GERMANY_UNIT)
+    config.update(changes)
+    evidence = {
+        name: {"file": str(tmp_path / "runs" / file)}
+        for name, file in (
+            ("checkpoint_scores", "comparison.csv"),
+            ("compare_daily", "compare-daily.csv"),
+        )
+    }
+    return PaperFlow(config, evidence, "2026-08-01", reads_only=True)
+
+
+def _made(unit: Path, name: str, *, shards: bool = True) -> None:
+    """Stamp German unit `name` in `unit` done, as its rules leave it."""
+    (unit / "shards").mkdir(parents=True, exist_ok=True)
+    (unit / f"{name}.done").write_text("")
+    if shards:
+        for k in range(CONFIG["score"]["germany_shards"]):
+            (unit / "shards" / f"{name}-{k}.done").write_text("")
+
+
+def test_a_machine_that_does_not_train_reads_the_german_units_once_made(
+    tmp_path: Path,
+) -> None:
+    # The fine-tuning workflow's machine scores them: here a unit not made
+    # is pending, never scored, and with no reference unit (whose
+    # randomwalknowcast is the German baseline) the German study is too.
+    flow = _reading(tmp_path, finetuned_selected=100)
+    units = tmp_path / "scores" / GERMANY_UNIT
+    checkpoint = tmp_path / "runs" / "finetuned" / "scores" / GERMANY_UNIT
+    assert flow.germany_units() == []
+    assert flow.germany_tables("development") == []
+    assert flow.sources(_w("development", "germany")) == ""
+    # A done stamp whose shards are not all there is no made unit: its
+    # rules would run again.
+    _made(units, REFERENCE, shards=False)
+    assert flow.germany_units() == []
+    _made(units, REFERENCE)
+    assert flow.germany_units() == [f"{units}/{REFERENCE}"]
+    assert flow.germany_tables("development") != []
+    _made(checkpoint, "n100")
+    assert flow.germany_units() == [f"{units}/{REFERENCE}", f"{checkpoint}/n100"]
+    # A machine that trains makes what is missing.
+    trains = PaperFlow(flow.config, {}, "2026-08-01")
+    assert trains.germany_units() == flow.germany_units()
+    (units / f"{REFERENCE}.done").unlink()
+    assert trains.germany_units() == [f"{units}/{REFERENCE}", f"{checkpoint}/n100"]
+    assert trains.germany_tables("development") != []
+
+
+def test_on_a_machine_that_does_not_train_a_run_s_tables_wait_on_its_units(
+    tmp_path: Path,
+) -> None:
+    # A run's German tables (rules run_table, daily_table, horizon_table)
+    # read its references and each saved checkpoint's unit: pending until
+    # each is made, so the build scores none of them.
+    flow = _reading(tmp_path)
+    run = CONFIG["live_run"]
+    units = tmp_path / "scores" / GERMANY_UNIT
+    own = tmp_path / "runs" / run / "scores" / GERMANY_UNIT
+    names = ["checkpoint_scores", "compare_daily"]
+    assert "horizons" not in flow.progress_files(run)
+    assert flow.ready_evidence(names) == []
+    _made(units, REFERENCE)
+    assert "horizons" in flow.progress_files(run)
+    assert flow.ready_evidence(names) == names
+    _save(tmp_path / "runs" / run, _first_prefix(run))
+    assert "horizons" not in flow.progress_files(run)
+    assert flow.ready_evidence(names) == []
+    _made(own, f"n{_first_prefix(run)}")
+    assert "horizons" in flow.progress_files(run)
+    assert flow.ready_evidence(names) == names
+    # A run at another size reads its references at that size.
+    sized = _reading(tmp_path, live_run="tiny-finetuned", comparisons={})
+    assert "horizons" not in sized.progress_files("tiny-finetuned")
+    assert sized.ready_evidence(names) == []
+    _made(units, f"{REFERENCE}-tiny")
+    assert "horizons" in sized.progress_files("tiny-finetuned")
+    assert sized.ready_evidence(names) == names
+
+
+def test_on_a_machine_that_does_not_train_validation_scores_wait_until_made(
+    tmp_path: Path,
+) -> None:
+    # The validation table reads zero-shot's and each saved checkpoint's
+    # forecasts of the validation simulations, which take days: read
+    # once the workflow's machine made them, else pending.
+    flow = _reading(tmp_path)
+    run = CONFIG["live_run"]
+    n = _first_prefix(run)
+    _save(tmp_path / "runs" / run, n)
+    assert "validation" not in flow.progress_files(run)
+    reports = tmp_path / "runs" / run / "reports"
+    reports.mkdir(parents=True)
+    (reports / "validation-scores.csv").write_text("")
+    assert "validation" not in flow.progress_files(run)
+    segment = tmp_path / "runs" / run / "train" / f"n{n}"
+    (segment / "validation-synthetic.csv.gz").write_text("")
+    assert flow.progress_files(run)["validation"] == (
+        f"{reports}/validation-scores.csv"
+    )
