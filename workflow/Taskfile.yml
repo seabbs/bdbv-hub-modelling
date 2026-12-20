@@ -373,9 +373,9 @@ tasks:
 
   stop:
     dir: ..
-    desc: "Stop the run's controller where it lives: on Slurm the controller (VARIANT= for one variant's) and its scoring jobs, the sims and trainer finishing; elsewhere the coordinator, after its running tick"
+    desc: "Stop the run's controller where it lives: on Slurm the controller (VARIANT= stops one variant's alone) and its scoring jobs, the sims and trainers running on; ALL=1 cancels every job of ours, sims and trainers too, a trainer resuming from its last saved state; elsewhere the coordinator, after its running tick"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py stop --variant "{{.VARIANT}}"'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py stop{{if eq (.ALL | default "0") "1"}} --all{{end}} --variant "{{.VARIANT}}"'
 
 
   results:

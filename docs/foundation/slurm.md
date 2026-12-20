@@ -19,7 +19,8 @@ task workflow:train                     # start every run of train_runs, one aft
 task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
 task workflow:dashboard                 # copy the dashboard's snapshot every 5 minutes and serve it here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
-task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer finish
+task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer run on
+task workflow:stop ALL=1                # cancel every job of ours, sims and the trainer too
 task workflow:results                   # bring the run home: its checkpoints, scores, reports and the rounds' simulations into the laptop's ROOT
 ```
 
@@ -131,7 +132,9 @@ The cluster is shared, so ask for more only when its GPUs are idle (`sinfo` or `
 Each user may hold about 40 jobs, and a GPU job may run 3 days at most.
 A queued trainer holds a GPU from other users once it starts and keeps it for up to those 3 days.
 Neither `setup` nor `train` moves the checkout while a workflow controller is queued or running.
-`task workflow:stop` cancels the run's scoring jobs, which the next run plans again with their finished dates kept. It does not stop the sims or the trainer: cancel the trainer as in [Troubleshooting](#troubleshooting).
+`task workflow:stop` cancels the run's scoring jobs, which the next run plans again with their finished dates kept. It does not stop the sims or the trainer.
+`task workflow:stop ALL=1` cancels every job whose name starts with `bdbv`, the sims and the trainer too.
+The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
 
 ## Settings
