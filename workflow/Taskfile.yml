@@ -386,7 +386,7 @@ tasks:
 
   results:
     dir: ..
-    desc: "Bring the HPC run home: copy what it keeps (checkpoints, scores, reports) into this machine's ROOT, as the HPC lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; LOCAL=1 says where a run here keeps them"
+    desc: "Bring the HPC run home: copy what it keeps (checkpoints, scores, reports and the rounds' simulations but the test round's) into this machine's ROOT with their times, as the HPC lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; LOCAL=1 says where a run here keeps them"
     cmds:
       - python3 workflow/scripts/hpc.py results{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}"
 

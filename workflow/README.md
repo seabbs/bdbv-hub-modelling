@@ -828,7 +828,12 @@ With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-
 The set-up, each run's commands, the settings and troubleshooting are on the docs site: [Run on a Slurm cluster](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/) (`docs/foundation/slurm.md`).
 
 After an HPC run, `task workflow:results` brings it home; the paper and releases then build from it.
-It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out (simulations, trainer state, blocks and caches stay behind), with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
+It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out, with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
+That includes the rounds' simulations (`rounds/r<N>/sims/`: counts, settings and latent paths, about 75 MB a round), which the round summaries, the simulation figures and the validation forecasts' inputs read; the test round's never come home.
+The runs' links to their batches, trainer state, blocks and caches stay behind (`hpc.LEFT`).
+Files keep the HPC's times, so `task paper` rebuilds the development target on the laptop without simulating, training or scoring again.
+Committed data a rule reads (the Sierra Leone line list, `paper/data/reference-values.csv`) is keyed by its content (`data_key`), so a checkout's newer copy reruns nothing made from it on the HPC, and other content reruns it.
+A checkpoint's units and validation forecasts, made whole on the HPC's GPUs in one shard, stay done on the laptop, which shards them 8 ways.
 It never overwrites a newer file on the laptop and deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.

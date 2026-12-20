@@ -3,6 +3,7 @@
 # from config/local.env (flowlib.localconfig).
 
 import functools
+import hashlib
 import json
 import shlex
 import time
@@ -145,6 +146,22 @@ GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
 SIERRA_LEONE_LINELIST = tomllib.loads(
     Path("packages/nowcastfoundation/config/finetune.toml").read_text()
 )["realdata_sierra_leone"]["path"]
+
+
+def data_key(path):
+    """The key file of committed data `path`'s content (`scoring.key_file`).
+
+    A rule reads committed data as `ancient(path)` beside this key. A
+    checkout dates its files when it writes them, so a newer file is no
+    change to outputs made from it before or on another machine (the
+    HPC's, brought home by `results`); other content is another key,
+    dated now, and the rule reruns once.
+    """
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    name = f"data-{Path(path).stem}"
+    return scoring.key_file(f"{LOCAL['ROOT']}/keys", name, digest)
+
+
 # The BDBV foundation-model check's folder (rules/report.smk).
 FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 # The training blocks every run cuts, kept once for all runs that cut the

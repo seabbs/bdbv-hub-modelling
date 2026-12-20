@@ -87,7 +87,9 @@ rule realdata_blocks_bdbv:
 
 rule realdata_blocks_sierra_leone:
     input:
-        SIERRA_LEONE_LINELIST,
+        # The committed line list by its content (`data_key`).
+        linelist=ancient(SIERRA_LEONE_LINELIST),
+        key=lambda wc: data_key(SIERRA_LEONE_LINELIST),
     output:
         f"{RUN}/real/sierra-leone.pkl",
     log:
@@ -107,7 +109,8 @@ rule realdata_blocks_sierra_leone:
         size=ft("size"),
     shell:
         "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
-        "uv run python -m bdbvhub.sierra_leone_blocks blocks {input} {output} "
+        "uv run python -m bdbvhub.sierra_leone_blocks blocks {input.linelist} "
+        "{output} "
         "--block-limit {params.block_limit} > {log} 2>&1"
 
 
