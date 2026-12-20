@@ -175,6 +175,10 @@ ZERO_SHOT_RULES = (
 )
 """Zero-shot's validation forecasts: a reference, at its priority."""
 
+STEP_ZERO_RULES = ("evaluate_base_shard", "validation_forecasts_base")
+"""Base Chronos-3's validation loss and forecasts: the evaluations'
+priority, the references' in a size's zero-shot GPU job."""
+
 
 def test_the_validation_forecasts_run_in_shards_then_a_gather():
     for name in VALIDATION_SHARD_RULES:
@@ -187,9 +191,13 @@ def test_the_validation_forecasts_run_in_shards_then_a_gather():
         text = _rule_text(name)
         assert "scripts/gather_synthetic.py" in text, name
         assert "{output} {input.shards}" in text, name
+        # Step 0's units are in a size's zero-shot GPU job on Slurm,
+        # where they take the references' priority (`base_priority`).
         priority = (
             "REFERENCE_PRIORITY"
             if name in ZERO_SHOT_RULES
+            else "base_priority"
+            if name in STEP_ZERO_RULES
             else "evaluation_priority"
         )
         assert f"priority: {priority}" in text, name
@@ -203,9 +211,13 @@ def test_evaluation_never_pauses_training():
         text = _rule_text(name)
         assert "gpu=CHECKPOINT_FORECAST.gpu" in text, name
         assert "env=checkpoint_env" in text, name
+        # Step 0's units are in a size's zero-shot GPU job on Slurm,
+        # where they take the references' priority (`base_priority`).
         priority = (
             "REFERENCE_PRIORITY"
             if name in ZERO_SHOT_RULES
+            else "base_priority"
+            if name in STEP_ZERO_RULES
             else "evaluation_priority"
         )
         assert f"priority: {priority}" in text, name

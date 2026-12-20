@@ -32,7 +32,7 @@ rule evaluate_base_shard:
         f"{TRAIN}/benchmarks/evaluate_base_shard/{{shard}}.tsv"
     wildcard_constraints:
         shard=r"\d+",
-    priority: evaluation_priority
+    priority: base_priority
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
@@ -319,7 +319,7 @@ rule validation_forecasts_base:
         f"{TRAIN}/logs/validation-forecasts-base.log",
     benchmark:
         f"{TRAIN}/benchmarks/validation_forecasts_base.tsv"
-    priority: evaluation_priority
+    priority: base_priority
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
@@ -506,6 +506,59 @@ REFERENCE_SHARD_BENCHMARK = (
     f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_reference_shard/"
     "{prefix}-{key}-{shard}.tsv"
 )
+# In the forecasts' environment, whose versions key the nowcasts.
+PRIME_SYNTHETIC = (
+    "PYTHONPATH=paper uv run --group chronos python paper/scripts/prime_synthetic.py"
+)
+
+
+rule validation_synthetic_nowcasts_shard:
+    # Shard `shard` of a further zero-shot model's baselinenowcast
+    # nowcasts of the scored validation simulations, fitted on the CPU
+    # into the score cache's nowcasts (prime_synthetic.py), with the
+    # forecasts' arguments: its GPU shard then only reads them.
+    input:
+        sims=lambda wc: run_validation_sims(reference_run(wc.prefix, wc.key)),
+    output:
+        f"{REFERENCE}/{NOWCAST_SHARDS}/{{shard}}.done",
+    log:
+        f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}-nowcasts-{{shard}}.log",
+    benchmark:
+        f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_nowcasts_shard/"
+        "{prefix}-{key}-{shard}.tsv"
+    wildcard_constraints:
+        prefix="|".join(REFERENCE_MODELS),
+        key=r"[0-9a-f]{12}",
+        shard=r"\d+",
+    priority: REFERENCE_PRIORITY
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_nowcasts_shard/"
+            "{prefix}-{key}-{shard}.tsv",
+            VALIDATION_MEMORY,
+            like=[("prefix", "shard"), ("prefix", "key", "shard")],
+            cluster=cluster_rule("validation_synthetic_nowcasts_shard"),
+        ),
+    params:
+        env=nowcast_env,
+        sims=lambda wc: f"{RUNS[reference_run(wc.prefix, wc.key)].dir}/sims",
+        seeds=lambda wc: " ".join(
+            map(str, validation_scored_seeds(reference_run(wc.prefix, wc.key)))
+        ),
+        outbreaks=VALIDATION["outbreaks"],
+        samples=VALIDATION["samples"],
+        model=lambda wc: REFERENCE_MODELS[wc.prefix],
+        shards=SYNTHETIC_NOWCAST_SHARDS,
+    shell:
+        "env {params.env} "
+        f"{PRIME_SYNTHETIC} {{params.sims}} "
+        "--seeds {params.seeds} --models {params.model} "
+        "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--shard {wildcards.shard} --shards {params.shards} > {log} 2>&1 "
+        "&& touch {output}"
 
 
 rule validation_synthetic_reference_shard:
@@ -518,6 +571,10 @@ rule validation_synthetic_reference_shard:
             f"n{first_prefix(reference_run(wc.prefix, wc.key))}/settings.json"
         ),
         sims=lambda wc: run_validation_sims(reference_run(wc.prefix, wc.key)),
+        # Its baselinenowcast nowcasts, fitted on the CPU first.
+        nowcasts=lambda wc: SCORING.synthetic_nowcasts(
+            wc, REFERENCE.format(prefix=wc.prefix, key=wc.key)
+        ),
     output:
         **synthetic_outputs(f"{REFERENCE}/shards/{{shard}}.csv.gz"),
     log:

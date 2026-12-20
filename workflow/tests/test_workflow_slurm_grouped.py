@@ -862,20 +862,26 @@ def test_no_gpu_job_does_cpu_only_work(plans):
                     p
                     for r in rules
                     for p in (j["output"] for j in parts[r])
-                    if _same_unit(job, p)
+                    if _same_unit(job, p, whole=mode == "gpu")
                 ]
                 assert theirs, (mode, gpu_rule, job["wildcards"])
                 assert set(theirs) <= inputs, (mode, gpu_rule)
 
 
-def _same_unit(job: dict, stamp: str) -> bool:
-    """Whether a CPU part's stamp is of the GPU unit `job`'s work."""
+def _same_unit(job: dict, stamp: str, whole: bool) -> bool:
+    """Whether a CPU part's stamp is of the GPU unit `job`'s work.
+
+    A whole unit reads every shard's; a unit's shard its own.
+    """
     wc = _wc(job)
+    shard = re.search(r"(\d+)\.done$", stamp)[1]
+    if not whole and shard != wc["shard"]:
+        return False
     if job["rule"] == "validation_synthetic_reference_shard":
         return f"/{wc['prefix']}-{wc['key']}/" in stamp
-    if "nowcast-shards" in stamp:
+    if "/nowcast-shards/" in stamp:
         return True
-    return f"/{wc.get('label')}-" in stamp
+    return f"/{wc.get('label')}-{shard}.done" in stamp
 
 
 def test_the_german_reference_forecasts_its_cpu_models_on_cpus(plans):
@@ -897,8 +903,8 @@ def test_the_german_reference_forecasts_its_cpu_models_on_cpus(plans):
 
 
 def test_the_synthetic_reference_fits_its_nowcasts_on_cpus(plans):
-    # The prime pass of each shard (`run_synthetic.py --prime`): the
-    # forecast's arguments, on the CPU, into the score cache's nowcasts.
+    # The prime pass of each shard (prime_synthetic.py): the forecast's
+    # arguments, on the CPU, into the score cache's nowcasts.
     jobs = plans["gpu"]
     prime = [
         j for j in jobs if j["rule"] == "validation_synthetic_nowcasts_shard"
@@ -908,17 +914,17 @@ def test_the_synthetic_reference_fits_its_nowcasts_on_cpus(plans):
     ]
     assert len(prime) == int(_config()["score"]["validation"]["shards"])
     for job in prime:
-        assert " --prime" in job["shell"]
-        assert "--device cpu" in job["shell"]
-        assert "BASELINENOWCAST_CACHE=<ROOT>/scores/baselinenowcast " in (
-            job["shell"]
+        assert "paper/scripts/prime_synthetic.py " in job["shell"]
+        assert (
+            "BASELINENOWCAST_CACHE=<ROOT>/scores/baselinenowcast "
+            in (job["shell"])
         )
         for flag in ("--seeds", "--models", "--outbreaks", "--samples"):
             mine = job["shell"].split(flag, 1)[1].split(" --", 1)[0]
             theirs = gpu["shell"].split(flag, 1)[1].split(" --", 1)[0]
             assert mine == theirs, flag
-    assert "BASELINENOWCAST_CACHE=<ROOT>/scores/baselinenowcast " in (
-        gpu["shell"]
+    assert (
+        "BASELINENOWCAST_CACHE=<ROOT>/scores/baselinenowcast " in (gpu["shell"])
     )
 
 

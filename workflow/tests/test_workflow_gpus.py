@@ -145,9 +145,13 @@ def test_every_gpu_job_claims_its_gpu_with_one_or_two_gpus(tmp_path):
         assert any("nowcastgermany.checkpoint" in line for line in lines)
         for line in lines:
             # The German units forecast on the scoring GPU, their nowcasts
-            # are fitted on the CPU, and a pass's gather joins its shards
-            # off the GPU.
-            off = "--gather" in line or "checkpoint nowcasts " in line
+            # and the reference's CPU models on the CPU, and a pass's
+            # gather joins its shards off the GPU.
+            off = (
+                "--gather" in line
+                or "checkpoint nowcasts " in line
+                or "SCORE_MODELS=cpu " in line
+            )
             assert (machine.CLAIM in line) != off, line
 
 

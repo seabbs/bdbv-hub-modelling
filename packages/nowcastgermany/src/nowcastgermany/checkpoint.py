@@ -19,7 +19,10 @@ scores each released checkpoint on the BDBV releases.
 
 `nowcasts` fits the baselinenowcast models' nowcasts of the development
 half into the nowcast cache (`nowcastgermany.evaluation.germany_nowcasts`)
-before any unit forecasts, so no unit fits them on its GPU.
+before any unit forecasts, so no unit fits them on its GPU. With
+`SCORE_MODELS=cpu` (`MODELS_ENV`) a unit forecasts only its models that
+need no GPU (`cpu_models`, the reference's randomwalknowcast), on CPUs;
+its GPU pass then finds them done and forecasts Chronos-3 alone.
 
 A German unit splits its chunks of dates over `SCORE_WORKERS` worker
 processes (`score_workers`), its rule's threads; each chunk is forecast
@@ -209,6 +212,35 @@ def label_models(
         for m in models
         if m in FINETUNED
     )
+
+
+CHRONOS: Final = "foundation"
+"""The prefix of every Chronos-3 model, the models that take a GPU."""
+
+
+def cpu_models(models: Sequence[str]) -> tuple[str, ...]:
+    """Return those of `models` that need no GPU: all but Chronos-3."""
+    return tuple(m for m in models if not m.startswith(CHRONOS))
+
+
+MODELS_ENV: Final = "SCORE_MODELS"
+"""The environment variable naming the models a unit forecasts: `cpu`
+for those that need no GPU (`cpu_models`), unset or empty for all."""
+
+
+def only_models(models: Sequence[str], only: str) -> tuple[str, ...]:
+    """Return the models a unit forecasts of `models` (`MODELS_ENV`).
+
+    Raises
+    ------
+    ValueError
+        If `only` is neither empty nor `cpu`.
+    """
+    if not only:
+        return tuple(models)
+    if only != "cpu":
+        raise ValueError(f"{MODELS_ENV}={only}: cpu, or unset for all")
+    return cpu_models(models)
 
 
 def segment_layout(segment: Path | None) -> str:
@@ -791,7 +823,9 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     folder (`<run>/train/n<N>`) when given, cached as `label`. Its
     chunks of dates are split over `score_workers()` processes. With a
     shard (`score_shard`), only its share of the dates; with `CHECK`,
-    none, failing if any is not done.
+    none, failing if any is not done. With `MODELS_ENV`, only those
+    models (`only_models`): the CPU pass records no precision, which is
+    its GPU pass's.
     """
     from nowcastgermany import evaluation as de
     from nowcastgermany.data import hub_triangle
@@ -809,7 +843,10 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     )
     root = cache / GERMANY_UNIT / label
     root.mkdir(parents=True, exist_ok=True)
-    record_precision(root)
+    models = list(label_models(label, layout=segment_layout(segment)))
+    run = only_models(models, os.environ.get(MODELS_ENV, ""))
+    if len(run) == len(models):
+        record_precision(root)
     dates = de.nowcast_dates(config, held_out=False)
     if isinstance(shard, tuple):
         dates = sorted(dates)[shard[0] :: shard[1]]
@@ -819,7 +856,6 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
         cache / GERMANY_UNIT / TRUTH_FILE,
     )
     last = max(config.horizons)
-    models = list(label_models(label, layout=segment_layout(segment)))
     # A date's rows are kept only if forecast from this task store: the
     # tasks' building code is in its name (`german_tasks_dir`). The
     # reference's do not depend on a checkpoint, so each model's are also
@@ -832,7 +868,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
         full = not _reaches(root / f"{d}.csv.gz", last, config.targets)
         need = tuple(
             m
-            for m in models
+            for m in run
             if full or have.get((d, m), have.get((d, EVERY))) != want[m]
         )
         if need:

@@ -251,3 +251,30 @@ test = "packages/nowcastfoundation/tests/test_finetune_view_cost.py::test_the_vi
 [equivalence.parts]
 "nowcastfoundation.finetune.chronos:outbreak_blocks" = ["237e7faa7bec51de", "e7b1e28b50c25f76"]
 "nowcastfoundation.finetune:training_block" = ["0e955231c571887c", "77755850327e83e9"]
+
+# A German unit can forecast its models that need no GPU alone
+# (SCORE_MODELS=cpu), on CPUs before its GPU pass: unset, it forecasts
+# and records every model as it did, and the two passes give the rows
+# and keys of one.
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_checkpoint.py::test_a_reference_s_cpu_pass_forecasts_its_cpu_models_alone"
+
+[equivalence.parts]
+"nowcastgermany.checkpoint:CHRONOS" = ["", "2a2a72098353ea30"]
+"nowcastgermany.checkpoint:MODELS_ENV" = ["", "db10a82674e15bf1"]
+"nowcastgermany.checkpoint:cpu_models" = ["", "acdb631a28609fbe"]
+"nowcastgermany.checkpoint:germany_unit" = ["7782053503e110e3", "fadaf143363d98a1"]
+"nowcastgermany.checkpoint:only_models" = ["", "d9fcb3c5f9d6c928"]
+
+# A baselinenowcast nowcast that cannot be made is kept as a marker in
+# the nowcast cache, so a later job raises the same ModelUnavailableError
+# with no fit: every nowcast that can be made is as it was, and every
+# task skipped is skipped as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_nowcast_cache_unavailable.py::test_an_unavailable_nowcast_is_not_fitted_again"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:UNAVAILABLE" = ["", "dd7ed348b24581de"]
+"nowcastfoundation.forecaster:_keep_unavailable" = ["", "3516df5f2d0dbfd9"]
+"nowcastfoundation.forecaster:_unavailable" = ["", "f382ec69c99c8ea4"]
+"nowcastfoundation.forecaster:cached_nowcast" = ["477af858bc014209", "6c69f87a76b804d1"]
