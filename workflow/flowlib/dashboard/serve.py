@@ -133,8 +133,12 @@ def ensure_monitor(
     """Start the monitor unless one is serving; return its pid.
 
     One per machine and long-lived: it outlives the runs that start it,
-    with its database in `<ROOT>/monitor/`.
+    with its database in `<ROOT>/monitor/`. On a cluster (`on_cluster`)
+    none: no run reports to it (flowlib.monitor), so it starts none and
+    returns 0.
     """
+    if on_cluster(local):
+        return 0
     path = monitor_pidfile(local)
     old = _recorded(path)
     if old and serving(old, script):

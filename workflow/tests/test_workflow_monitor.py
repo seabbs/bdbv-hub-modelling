@@ -64,3 +64,10 @@ def test_the_logger_plugin_is_in_the_workflow_group():
 
 def test_the_custom_monitor_page_is_gone():
     assert not (ROOT / "workflow" / "scripts" / "monitor.py").exists()
+
+
+def test_a_slurm_run_reports_to_no_monitor():
+    # The controller runs on a compute node, where the login node's
+    # monitor is not at MONITOR_URL, and Slurm's group jobs have ids
+    # the plugin cannot send.
+    assert monitor.args({"MONITOR_URL": URL, "COMPUTE": "slurm"}) == []

@@ -25,6 +25,9 @@ from . import runs as spec
 from .page import Context
 from .sources import Sources
 
+SNAKEMAKE_LOGS = Path(__file__).parents[3] / ".snakemake" / "log"
+"""The checkout's Snakemake logs, its runs' (the Workflow panel)."""
+
 RUN_MODEL = "foundation"
 """The model a run's checkpoints are, for their display name and colour."""
 
@@ -171,6 +174,7 @@ def build(
             str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()
         },
         shards=partial.shard_counts(config, local),
+        snakemake_logs=SNAKEMAKE_LOGS,
     )
 
 
