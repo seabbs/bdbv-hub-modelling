@@ -816,3 +816,139 @@ def test_a_dry_run_caps_the_trainers_at_parallel_runs(tmp_path):
     _blocks, caps = _runs_dry(tmp_path / "default", "")
     assert "train_gpus=1" in caps
     assert "gpu=2" in caps
+
+
+# CPU work off the scoring GPU.
+
+
+def test_no_gpu_job_does_cpu_only_work(plans):
+    # Each GPU unit's CPU-only part is a CPU job of its own, before it
+    # (`compute.CPU_PARTS`): the German reference's randomwalknowcast
+    # (score_germany_cpu_shard), every German unit's baselinenowcast
+    # nowcasts (germany_nowcasts_shard) and the synthetic baselinenowcast
+    # reference's nowcasts (validation_synthetic_nowcasts_shard). The GPU
+    # unit reads its CPU part's stamps, so its job starts once they are
+    # done and only loads what they made. With a GPU job a group or a
+    # shard alike.
+    assert set(compute.CPU_PARTS) <= compute.SCORE_SHARD_RULES
+    cpu_rules = {r for rs in compute.CPU_PARTS.values() for r in rs}
+    assert cpu_rules == {
+        "germany_nowcasts_shard",
+        "score_germany_cpu_shard",
+        "validation_synthetic_nowcasts_shard",
+    }
+    assert not cpu_rules & compute.SCORE_SHARD_RULES
+    for mode in ("gpu", "gpu-shards"):
+        jobs = plans[mode]
+        parts = {r: [j for j in jobs if j["rule"] == r] for r in cpu_rules}
+        for rule, mine in parts.items():
+            assert mine, (mode, rule)
+            for job in mine:
+                # On CPUs, in no GPU group.
+                assert job["group"] is None, (mode, rule)
+                assert _res(job).get("gpu", "0") == "0", (mode, rule)
+                assert "JAX_PLATFORMS=cpu " in job["shell"], (mode, rule)
+                assert "DEVICE=cpu " in job["shell"], (mode, rule)
+        for gpu_rule, rules in compute.CPU_PARTS.items():
+            units = [
+                j
+                for j in jobs
+                if j["rule"] == gpu_rule and _res(j).get("gpu") == "1"
+            ]
+            assert units, (mode, gpu_rule)
+            for job in units:
+                inputs = set(job["input"].split(", "))
+                theirs = [
+                    p
+                    for r in rules
+                    for p in (j["output"] for j in parts[r])
+                    if _same_unit(job, p)
+                ]
+                assert theirs, (mode, gpu_rule, job["wildcards"])
+                assert set(theirs) <= inputs, (mode, gpu_rule)
+
+
+def _same_unit(job: dict, stamp: str) -> bool:
+    """Whether a CPU part's stamp is of the GPU unit `job`'s work."""
+    wc = _wc(job)
+    if job["rule"] == "validation_synthetic_reference_shard":
+        return f"/{wc['prefix']}-{wc['key']}/" in stamp
+    if "nowcast-shards" in stamp:
+        return True
+    return f"/{wc.get('label')}-" in stamp
+
+
+def test_the_german_reference_forecasts_its_cpu_models_on_cpus(plans):
+    # Its randomwalknowcast in shards on CPUs (SCORE_MODELS=cpu), over
+    # worker processes, with the unit's code key, so it is redone when
+    # that moves; a checkpoint runs Chronos-3 alone and has none.
+    jobs = plans["gpu"]
+    cpu = [j for j in jobs if j["rule"] == "score_germany_cpu_shard"]
+    assert len(cpu) == scoring_counts()["nowcasts"]
+    for job in cpu:
+        assert _wc(job)["label"] == "reference"
+        assert "SCORE_MODELS=cpu " in job["shell"]
+        assert "SCORE_WORKERS=" in job["shell"]
+        assert "<ROOT>/scores/keys/" in job["input"]
+    gpu = [j for j in jobs if j["rule"] == "score_germany_shard"]
+    assert gpu
+    for job in gpu:
+        assert "SCORE_MODELS" not in job["shell"]
+
+
+def test_the_synthetic_reference_fits_its_nowcasts_on_cpus(plans):
+    # The prime pass of each shard (`run_synthetic.py --prime`): the
+    # forecast's arguments, on the CPU, into the score cache's nowcasts.
+    jobs = plans["gpu"]
+    prime = [
+        j for j in jobs if j["rule"] == "validation_synthetic_nowcasts_shard"
+    ]
+    (gpu,) = [
+        j for j in jobs if j["rule"] == "validation_synthetic_reference_shard"
+    ]
+    assert len(prime) == int(_config()["score"]["validation"]["shards"])
+    for job in prime:
+        assert " --prime" in job["shell"]
+        assert "--device cpu" in job["shell"]
+        assert "BASELINENOWCAST_CACHE=<ROOT>/scores/baselinenowcast " in (
+            job["shell"]
+        )
+        for flag in ("--seeds", "--models", "--outbreaks", "--samples"):
+            mine = job["shell"].split(flag, 1)[1].split(" --", 1)[0]
+            theirs = gpu["shell"].split(flag, 1)[1].split(" --", 1)[0]
+            assert mine == theirs, flag
+    assert "BASELINENOWCAST_CACHE=<ROOT>/scores/baselinenowcast " in (
+        gpu["shell"]
+    )
+
+
+def _config() -> dict:
+    return yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
+
+
+def test_a_checkpoint_s_gpu_job_outranks_every_zero_shot_job(plans):
+    # Snakemake ranks a group job by its highest member's priority, so
+    # when the scoring GPU frees, every checkpoint's job (its run's
+    # checkpoint, a released checkpoint's German unit, its BDBV check)
+    # is picked before any size's zero-shot job: no member of a zero-shot
+    # group is above the references' priority.
+    groups: dict[str, list[float]] = {}
+    for job in plans["gpu"]:
+        if (job["group"] or "").startswith("gpu-"):
+            groups.setdefault(job["group"], []).append(float(job["priority"]))
+    zero = {g: max(p) for g, p in groups.items() if "zero-shot" in g}
+    rest = {g: max(p) for g, p in groups.items() if "zero-shot" not in g}
+    assert zero
+    assert rest
+    assert max(zero.values()) == compute.REFERENCE_PRIORITY
+    assert min(rest.values()) >= compute.CHECKPOINT_PRIORITY
+    assert compute.REFERENCE_PRIORITY < compute.CHECKPOINT_PRIORITY
+    # One GPU job a shard: step 0 keeps its place among the evaluations.
+    base = [
+        j
+        for j in plans["gpu-shards"]
+        if j["rule"] in ("evaluate_base_shard", "validation_forecasts_base")
+    ]
+    assert base
+    for job in base:
+        assert float(job["priority"]) > compute.CHECKPOINT_PRIORITY

@@ -137,3 +137,52 @@ def test_the_gather_script_joins_the_shards(tmp_path, monkeypatch):
     )
     runpy.run_path(str(GATHER), run_name="__main__")
     assert _text(gathered) == _text(whole)
+
+
+BASELINENOWCAST = ("--models", "foundation_zeroshot_baselinenowcast")
+"""A model forecasting on baselinenowcast's nowcast, at the default
+aggregation alone."""
+
+
+def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
+    tmp_path, monkeypatch
+):
+    # `--prime` fits the baselinenowcast models' nowcasts into the cache,
+    # on CPUs, in shards, and forecasts nothing: Chronos-3 never runs and
+    # no table is written. The forecast run, in a size's zero-shot GPU
+    # job, then finds every nowcast it reads in the cache, by its key.
+    from nowcastfoundation import forecaster as fc
+    from nowcastutils.base import ModelUnavailableError
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(fc.BASELINENOWCAST_CACHE_ENV, str(cache))
+    sims = _sims(tmp_path / "sims")
+    real = fc.FoundationModel._forecast_both
+
+    def no_chronos(*_args, **_kwargs):
+        raise AssertionError("the prime pass forecast")
+
+    monkeypatch.setattr(fc.FoundationModel, "_forecast_both", no_chronos)
+    outs = []
+    for k in range(2):
+        out = tmp_path / "prime" / f"{k}.csv.gz"
+        fc.clear_nowcasts()
+        flags = ("--shard", str(k), "--shards", "2", "--prime")
+        _run(monkeypatch, sims, out, *BASELINENOWCAST, *flags)
+        outs.append(out)
+    assert not any(o.exists() for o in outs)
+    primed = {p.stem for p in cache.glob("*.npz")}
+    assert primed
+    monkeypatch.setattr(fc.FoundationModel, "_forecast_both", real)
+    read: list[str] = []
+
+    def lookup(tri, places, task, stream, prime=False):
+        assert not prime
+        read.append(fc.nowcast_key(tri, places, task, stream))
+        raise ModelUnavailableError("stopped before Chronos-3")
+
+    monkeypatch.setattr(fc, "cached_nowcast", lookup)
+    fc.clear_nowcasts()
+    _run(monkeypatch, sims, tmp_path / "whole.csv.gz", *BASELINENOWCAST)
+    assert read
+    assert set(read) == primed
