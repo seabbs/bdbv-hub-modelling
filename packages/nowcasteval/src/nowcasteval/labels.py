@@ -123,6 +123,9 @@ _SLOT_RED: Final = "#e34948"
 # Model colours outside the categorical slots.
 _ZERO_SHOT_GREEN: Final = "#2aa769"
 _COMPLETE_PURPLE: Final = "#9146a4"
+# Off the categorical palette: every slot is a green, a purple or a model
+# drawn beside zero-shot on the random walk nowcast.
+_BASELINENOWCAST_ORCHID: Final = "#b982b9"
 _BROWN: Final = "#9c5916"
 _GREY: Final = "#5f5e5a"
 
@@ -140,7 +143,7 @@ MODEL_STYLES: Final[dict[str, tuple[str, str]]] = {
     "foundation_zeroshot": (_ZERO_SHOT_GREEN, "dotted"),
     "foundation_submitted": (_SLOT_BLUE, "dotted"),
     "foundation": (_SLOT_BLUE, "solid"),
-    "foundation_zeroshot_baselinenowcast": (_COMPLETE_PURPLE, "dotted"),
+    "foundation_zeroshot_baselinenowcast": (_BASELINENOWCAST_ORCHID, "dotted"),
     "foundation_baselinenowcast": (_SLOT_BLUE, "dashed"),
     "foundation_mini": (_SLOT_YELLOW, "dashed"),
     "foundation_tiny": (_SLOT_YELLOW, "dotted"),
@@ -158,6 +161,9 @@ data purple, chosen with the dataviz palette validator: against
 Fine-tuned (reporting triangle) and Random walk nowcast every pair is at
 least 8 apart (OKLab Delta E x 100) under simulated deuteranopia and
 protanopia and 15 under normal vision, on light and dark backgrounds.
+Zero-shot on the random walk nowcast is orchid, off the categorical
+palette, and meets the same thresholds against every colour drawn
+beside it.
 Every pair of distinct colours differs by a CIEDE2000 of 5 or more under
 normal vision and the three colour-blindness simulations, and the main
 models' colours have a contrast of 3 or more on light and dark backgrounds
