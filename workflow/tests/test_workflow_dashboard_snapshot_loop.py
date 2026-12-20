@@ -24,10 +24,11 @@ def _loop(argv, out, **kw):
 
 
 def _ok_child(out: Path) -> list[str]:
-    return _child(
+    code = (
         "import pathlib,sys;p=pathlib.Path(sys.argv[1]);"
         "p.mkdir(exist_ok=True);(p/'index.html').write_text('x')"
-    ) + [str(out)]
+    )
+    return [*_child(code), str(out)]
 
 
 def test_a_build_that_fails_is_logged_and_the_loop_carries_on(tmp_path):

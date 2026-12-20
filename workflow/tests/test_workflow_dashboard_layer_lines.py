@@ -60,7 +60,8 @@ def test_a_run_whose_layers_are_hidden_shows_its_mean():
     got = _call("bias.js", "biasLines", runs, "delays", {"tiny": True})
     tiny = [g for g in got if g["run"] == "tiny"]
     assert len(tiny) == 1
-    assert tiny[0]["layer"] is None and tiny[0]["muted"]
+    assert tiny[0]["layer"] is None
+    assert tiny[0]["muted"]
     assert tiny[0]["pts"] == [[0, 1.0], [10, 2.0]]
     assert len([g for g in got if g["run"] == "mini"]) == 6
 
@@ -90,5 +91,7 @@ def test_a_lora_run_whose_layers_are_hidden_is_one_muted_line():
     runs = [_lora_run("tiny", 4), _lora_run("mini", 6)]
     got = _call("lora.js", "loraLines", runs, "time attention", {"mini": 1})
     mini = [g for g in got if g["run"] == "mini"]
-    assert len(mini) == 1 and mini[0]["muted"] and mini[0]["layer"] is None
+    assert len(mini) == 1
+    assert mini[0]["muted"]
+    assert mini[0]["layer"] is None
     assert mini[0]["pts"][1] == [200, 2.0]

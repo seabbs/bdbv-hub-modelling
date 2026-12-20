@@ -205,7 +205,8 @@ def command(
     On a cluster (`on_cluster`) it serves nothing: at the lowest priority
     (`nice -n 19`) it writes both dashboards as files every
     `CLUSTER_EVERY` seconds (`snapshot_dir`), which a laptop copies and
-    serves (`task workflow:dashboard`).
+    serves (`task workflow:dashboard`). Each build is logged in the
+    `serve.log` beside the pid file (`pidfile`).
     """
     argv = [
         sys.executable,
