@@ -353,3 +353,109 @@ def test_the_model_s_step_bytes_match_its_capacities():
     assert memory.train_bytes(int(fits * 1.1), tokens, "bf16", "tiny") > room
     held = memory.held_capacity(total, precision="bf16", size="tiny")
     assert memory.train_bytes(held, tokens, "bf16", "tiny", False) <= room
+
+
+def test_the_real_data_trainer_takes_the_switch():
+    from nowcastfoundation.finetune import realdata
+
+    argv = ["out", "--blocks", "b.pkl", "--until", "125"]
+    assert realdata.build_parser().parse_args(argv).worst_block_check is True
+    args = realdata.build_parser().parse_args([*argv, "--no-worst-block-check"])
+    assert args.worst_block_check is False
+
+
+@pytest.mark.usefixtures("short_context")
+def test_the_real_data_check_takes_the_costliest_step_of_every_pass(
+    monkeypatch,
+):
+    from nowcastfoundation.finetune import realdata
+
+    ran: list[list[int]] = []
+
+    class Built(Data):
+        def _build_batch(self, indices: list[int]) -> dict:
+            ran.append(indices)
+            return {}
+
+    monkeypatch.setattr(fs, "train_step", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr(fs, "free_memory", lambda _cache=True: None)
+    lines: list[str] = []
+    monkeypatch.setattr(fs, "log", lines.append)
+    model, params, _ = trainer()
+    # The second pass packs both blocks into one step: the costliest.
+    plans = [[(16, [0]), (16, [1])], [(16, [0, 1])]]
+    realdata.worst_block_check(
+        model,
+        Built(),
+        plans,
+        set(),
+        "cuda",
+        "fp32",
+        cuda_rule(),
+        params,
+        size="tiny",
+        meter=Meter(above=0),
+    )
+    assert ran == [[0, 1]]
+    rows = 2 * toy_block(0)["context"].shape[0]
+    assert lines[0].startswith(f"worst-block check: {rows} series")
+    # Predicted at the real-data run's size, not the stream trainer's.
+    tokens = fs.view_tokens(fs.tensors(toy_block(0)), 16)
+    predicted = 2 * GB + memory.train_bytes(rows, tokens, "fp32", "tiny")
+    assert f"model predicted {predicted / GB:.2f} GB" in lines[0]
+
+
+@pytest.mark.usefixtures("short_context")
+def test_a_real_data_run_trains_the_same_with_and_without_the_check(
+    monkeypatch,
+):
+    from chronos.chronos2.dataset import DatasetMode
+
+    from nowcastfoundation.finetune import realdata
+
+    blocks = [toy_block(i) for i in range(3)]
+    plans = [[(16, [0, 1]), (16, [2])], [(16, [2]), (16, [1, 0])]]
+    accepted = adapter.accepted_inputs()
+
+    def run(checked: bool):
+        monkeypatch.setattr(fs, "_WORST_CHECKED", {"done": False})
+        np.random.seed(5)  # noqa: NPY002
+        torch.manual_seed(5)
+        model, params, optimiser = trainer()
+        data = fs.ByLength(blocks, 18, DatasetMode.TRAIN)
+        real = fs.train_step
+
+        def on_cpu(m, batch, acc, _device, *args, **kwargs):
+            torch.rand(1)
+            return real(m, batch, acc, "cpu", *args, **kwargs)
+
+        monkeypatch.setattr(fs, "train_step", on_cpu)
+        realdata.worst_block_check(
+            model,
+            data,
+            plans,
+            accepted,
+            "cuda",
+            "fp32",
+            cuda_rule(),
+            params,
+            enabled=checked,
+            size="tiny",
+            meter=Meter(),
+        )
+        monkeypatch.setattr(fs, "train_step", real)
+        assert all(p.grad is None for p in params)
+        assert optimiser.state_dict()["state"] == {}
+        for plan in plans:
+            for _, indices in plan:
+                optimiser.zero_grad()
+                batch = data._build_batch(indices)
+                fs.train_step(model, batch, accepted, "cpu", 1.0)
+                optimiser.step()
+        return [p.detach().clone() for p in params], torch.rand(4)
+
+    plain, plain_draw = run(False)
+    checked, checked_draw = run(True)
+    for a, b in zip(plain, checked, strict=True):
+        assert torch.equal(a, b)
+    assert torch.equal(plain_draw, checked_draw)
