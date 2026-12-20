@@ -640,3 +640,27 @@ def test_a_checkpoint_loads_with_the_scaling_it_trained_with(tmp_path):
     for mode in ("place", "row"):
         model = fe.merged(toy_base("cpu"), tmp_path / mode / "adapter")
         assert place_scale.installed(model) == (mode == "place")
+
+
+@pytest.mark.usefixtures("short_context")
+@pytest.mark.parametrize("workers", [1, 3])
+def test_the_trainer_s_backfill_scores_a_place_checkpoint_as_it_did(
+    tmp_path, workers
+):
+    # The trainer's backfill scores through `score` and its workers
+    # (`_start_worker`): the scaling applied while the adapter merges
+    # gives what scaling the base model first did, bit for bit.
+    from nowcastfoundation import place_scale
+
+    val = blocks(7)
+    path = tmp_path / fs.VALIDATION_SET
+    fs.save_blocks(val, path)
+    where = tmp_path / "step-0000100"
+    placed_snapshot(where)
+    adapter = where / "adapter"
+    split = fe.Split(workers, path, len(val), toy_base)
+    got, _ = fe.score(toy_base("cpu"), adapter, val, ["start"], 2, "cpu", split)
+    first = toy_base("cpu")
+    place_scale.apply(first, "place")
+    want = fe.evaluate(adapter, first, val, ["start"], 2, split)
+    assert got == want
