@@ -8,6 +8,8 @@ what `score.smk`, `evaluate.smk` and the report rules ask of the units;
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import os
 import shlex
 import sys
@@ -52,17 +54,30 @@ REFERENCE_FILES = ("packages/nowcastgermany/config/germany.toml",)
 """What else the reference's forecasts depend on: the German config."""
 
 
-NOWCAST_ENTRIES = (
-    "nowcastbaselines.randomwalk",
+NOWCAST_MODULES = (
     "nowcastbaselines.baselinenowcast",
+    "nowcastbaselines.randomwalk",
+    "nowcastutils.hierarchy",
+    "nowcastutils.dates",
 )
-"""The modules the baselinenowcast models' nowcast runs: the walk and,
-for zones, the daily port."""
+"""The modules whose imports the nowcast cache key follows
+(`nowcastfoundation.forecaster._nowcast_code`)."""
 
-NOWCAST_FILES = (
-    "packages/nowcastfoundation/src/nowcastfoundation/forecaster.py",
+NOWCAST_SOURCE = (
+    "packages/nowcastfoundation/src/nowcastfoundation/forecaster.py"
 )
-"""What else the nowcast depends on: the forecaster's nowcast code."""
+"""The forecaster, whose nowcast functions the nowcast cache key hashes."""
+
+NOWCAST_FUNCTIONS = (
+    "baselinenowcast_draws",
+    "_zone_draws",
+    "_walked",
+    "_by_place",
+    "seven_day_nowcast",
+    "_pack",
+    "_unpack",
+)
+"""The forecaster's functions whose source the nowcast cache key hashes."""
 
 
 def _code(entries: Sequence[str], extra: Sequence[str]) -> list[str]:
@@ -105,6 +120,32 @@ def _digest(files: Sequence[str]) -> str:
 @cache
 def _hashed(repo: Path, stamps: tuple[tuple[str, int, int], ...]) -> str:
     return codekey.digest([repo / f for f, _, _ in stamps], repo)
+
+
+def nowcast_code_key(source: Path | str | None = None) -> str:
+    """Return the key of the code the nowcast cache key hashes.
+
+    The digest of `NOWCAST_MODULES`' files (`_digest`) and the source of
+    `NOWCAST_FUNCTIONS` in the forecaster (`source`, by default
+    `NOWCAST_SOURCE`), decorators included, read without importing it.
+    So the German nowcast stamps rerun when the nowcasts' cache keys
+    move, and not on an edit elsewhere in the forecaster, which would
+    only find every nowcast cached.
+    """
+    path = Path(source or codekey.PACKAGES.parent / NOWCAST_SOURCE)
+    text = path.read_text()
+    lines = text.splitlines(keepends=True)
+    defs = {
+        n.name: n
+        for n in ast.parse(text).body
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
+    }
+    h = hashlib.sha256(_digest(_code(NOWCAST_MODULES, ())).encode())
+    for name in NOWCAST_FUNCTIONS:
+        node = defs[name]
+        start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+        h.update("".join(lines[start - 1 : node.end_lineno]).encode())
+    return h.hexdigest()[:12]
 
 
 def reference_code(label: str) -> list[str]:
@@ -893,12 +934,11 @@ class Scoring:
     def nowcast_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return the German nowcasts' code-key file (`key_file`).
 
-        The walk's and the daily port's modules and the forecaster's file
-        (`NOWCAST_ENTRIES`, `NOWCAST_FILES`), so the nowcast stamps fit
-        again when the nowcast's code moves, as its cache keys then do
+        The code the nowcasts' cache keys hash (`nowcast_code_key`), so
+        the nowcast stamps fit again when those keys move
         (`nowcastfoundation.forecaster.nowcast_key`).
         """
-        key = _digest(_code(NOWCAST_ENTRIES, NOWCAST_FILES))
+        key = nowcast_code_key()
         return [key_file(f"{self.cache}/keys", "germany-nowcasts", key)]
 
     def evaluator_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
