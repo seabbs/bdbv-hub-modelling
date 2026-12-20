@@ -599,3 +599,44 @@ def test_a_checkpoint_s_size_comes_from_its_settings(tmp_path):
     assert fe.size_of(where) == "mini"
     assert fe.size_of(where / "finetuned-ckpt") == "mini"
     assert fe.size_of(tmp_path / "none") == "base"
+
+
+def placed_snapshot(where: Path):
+    """A trained tiny Chronos-3 scaled by place, saved as a snapshot."""
+    from nowcastfoundation import place_scale
+
+    model = trained()
+    place_scale.apply(model, "place")
+    fs.save_snapshot(model, where, {"step": 100})
+    return model
+
+
+@pytest.mark.usefixtures("short_context")
+@pytest.mark.parametrize("kinds", [["start"], ["checkpoint"]])
+def test_a_place_checkpoint_s_shards_give_what_score_gives(tmp_path, kinds):
+    # A checkpoint trained scaled by place is scored scaled by place by
+    # every path: one pass (`score`) and its shards (`shard_entries`),
+    # each giving the trainer's own loss.
+    val = blocks(7)
+    where = tmp_path / "step-0000100"
+    model = placed_snapshot(where)
+    adapter = where / "adapter"
+    whole, _ = fe.score(toy_base("cpu"), adapter, val, kinds, 2, "cpu")
+    shards = [
+        fe.shard_entries(adapter, toy_base("cpu"), val, kinds, 2, "cpu", k, 3)
+        for k in range(3)
+    ]
+    assert fe.gather_shards(val, kinds, shards) == _approx(whole)
+    assert whole["held_out_loss"] == pytest.approx(
+        fs.validation_loss(model, val, 2), rel=1e-5
+    )
+
+
+def test_a_checkpoint_loads_with_the_scaling_it_trained_with(tmp_path):
+    from nowcastfoundation import place_scale
+
+    placed_snapshot(tmp_path / "place")
+    fs.save_snapshot(trained(), tmp_path / "row", {"step": 100})
+    for mode in ("place", "row"):
+        model = fe.merged(toy_base("cpu"), tmp_path / mode / "adapter")
+        assert place_scale.installed(model) == (mode == "place")
