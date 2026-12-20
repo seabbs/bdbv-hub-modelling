@@ -72,7 +72,7 @@ def test_old_jobs_wait_and_only_a_live_controller_refuses(
 
 
 OLD = (
-    "101 bdbv_u rule_train_segment_wildcards_run=tiny\n"
+    "101 bdbv_u rule_train_segment_wildcards_tiny_200\n"
     "102 bdbv_u rule_score_germany_shard_wildcards_label=x\n"
     "103 bdbv_u rule_simulate_chunk_wildcards_round=369\n"
     "104 bdbv_u rule_simulate_batch_wildcards_round=369\n"

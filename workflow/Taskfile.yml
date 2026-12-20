@@ -379,7 +379,7 @@ tasks:
 
   stop:
     dir: ..
-    desc: "Stop the HPC run's controller (VARIANT= for one variant's); running work jobs, the trainer too, finish; LOCAL=1 stops the coordinator here"
+    desc: "Stop the HPC run's controller and cancel its scoring jobs (VARIANT= stops one variant's controller alone); sims and trainers run on; LOCAL=1 stops the coordinator here"
     cmds:
       - python3 workflow/scripts/hpc.py stop{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --variant "{{.VARIANT}}"
 

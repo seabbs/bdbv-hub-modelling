@@ -23,8 +23,9 @@ task's LOCAL=1, does the same for a run on this machine instead):
     hpc.py dashboard copy the dashboards every 5 minutes and serve them here
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
-    hpc.py stop [--variant V]  stop the controller (of one variant); work
-                     jobs already running finish
+    hpc.py stop [--variant V]  stop the controllers and cancel the old
+                     scoring jobs, or stop one variant's controller alone;
+                     sims and trainers run on
     hpc.py results [--run R]  copy what the HPC run keeps (the rounds'
                      simulations but the test round's, not the runs'
                      links to them, trainer state, blocks or caches; of
@@ -314,11 +315,13 @@ def controller_name(root: str) -> str:
     return f"{JOB_PREFIX}-controller-{key[:8]}"
 
 
-KEEP_RULES = ("simulate_batch", "simulate_chunk", "train_segment", "train_real")
-"""The rules whose old jobs a new controller waits on: they write files it
-plans on (batches, checkpoints). Every other workflow job, its scoring,
-is planned again, the dates it finished kept (its done-store), so it is
-cancelled (`stale_jobs`, `stop_command`)."""
+KEEP_RULES = ("simulate_batch", "simulate_chunk", *sorted(compute.GPU_RULES))
+"""The rules whose old jobs a new controller waits on: the sims and the
+trainers (`compute.GPU_RULES`), which write files it plans on (batches,
+checkpoints, the trainer's state). A stop leaves them running. Every
+other workflow job, its scoring, is planned again, the dates it finished
+kept (its done-store), so it is cancelled (`stale_jobs`, `stop_command`).
+A test checks these are the workflow's sim and trainer rules."""
 
 PART_RULE = "simulate_part_[0-9]+"
 """The rules of partly done chunks (`simulate_part_<stem>`), one a chunk:
@@ -441,14 +444,15 @@ def start_afresh(
 
 
 def trainer_jobs(runs: Sequence[str]) -> list[str]:
-    """Return the ids of the queued or running trainers of `runs`."""
+    """Return the ids of the queued or running trainers of `runs`.
+
+    A trainer's comment is `rule_<rule>_wildcards_<run>_<n or part>`: the
+    executor joins its wildcards' values, the run's first.
+    """
     names = "|".join(re.escape(r) for r in runs)
-    of_run = re.compile(rf"run=({names})(?![A-Za-z0-9_.-])")
-    return [
-        job
-        for job, c in _workflow_jobs()
-        if c.startswith("rule_train_") and of_run.search(c)
-    ]
+    rules = "|".join(sorted(compute.GPU_RULES))
+    of_run = re.compile(rf"^rule_({rules})_wildcards_({names})(_|$)")
+    return [job for job, c in _workflow_jobs() if of_run.match(c)]
 
 
 def stale_jobs() -> list[str]:
@@ -1014,7 +1018,7 @@ def stop_command(variant: str = "") -> str:
     Every controller, the coordinator at its next tick too, and the old
     scoring jobs (`stale_jobs`), planned again by the next run; or only
     the controller whose comment names `variant`. Sims and trainers
-    (`KEEP_RULES`, `PART_RULE`) finish, and the next controller waits on
+    (`KEEP_RULES`, `PART_RULE`) run on, and the next controller waits on
     them.
     """
     pick = f'grep "variant={variant};"' if variant else "cat"
