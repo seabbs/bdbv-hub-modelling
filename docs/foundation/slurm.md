@@ -177,7 +177,7 @@ It runs them one at a time on its GPU, each as the same command as a job of its 
 Each shard's output is written as it ends, so the dashboard shows it before the job ends.
 The controller also writes the dashboards' snapshot (`<ROOT>/reports/dashboard-snapshot/`) every 5 minutes at the lowest priority, each build in a process of its own.
 Each build's time and outcome is logged in `<ROOT>/dashboard/serve.log`.
-A build that fails, or runs past 30 minutes and is ended, keeps the last snapshot, which its `build.json` marks stale, and `task workflow:dashboard` says so.
+A build that fails, or runs past 2 hours and is ended, keeps the last snapshot, which its `build.json` marks stale, and `task workflow:dashboard` says so.
 With a GPU kept for scoring (`HPC_SHARE=large`, the default), the run's GPU jobs in flight are its two GPUs: the trainer on one, the scoring and reference jobs in turn on the other.
 With none kept (`HPC_SHARE=normal`, or `SLURM_SCORE_GPUS=0`), they are at most half its jobs, queued for any free GPU, so the CPU jobs keep the rest.
 Precision `auto` picks bf16 on an A40.

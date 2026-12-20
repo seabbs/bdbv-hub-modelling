@@ -645,7 +645,7 @@ With several training at once, the top bar has a tab for each and one for all.
 The loss panels draw every training run alike, each with its checkpoint marks and zoom: "all runs" overlays them, and a run's tab shows that run.
 `--run NAME` shows only the named runs, and `--ref` adds references.
 `task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
-On a cluster the run writes the dashboards as files every 5 minutes (`<ROOT>/reports/dashboard-snapshot/`), each build in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 30 minutes (`--timeout`).
+On a cluster the run writes the dashboards as files every 5 minutes (`<ROOT>/reports/dashboard-snapshot/`), each build in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 2 hours (`--timeout`).
 A failed build keeps the last snapshot and marks it stale in its `build.json`.
 
 <details><summary>What the pages show and where their settings live</summary>

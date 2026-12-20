@@ -76,7 +76,7 @@ CLIENT_GONE = (ConnectionError, TimeoutError)
 """How a client that left shows up: a closed tab, a reset, a timeout."""
 
 
-SNAPSHOT_TIMEOUT = 1800.0
+SNAPSHOT_TIMEOUT = 7200.0
 """Seconds a snapshot build may take before it is ended (`--timeout`)."""
 
 BUILD_STATUS = "build.json"
