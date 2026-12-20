@@ -1253,6 +1253,9 @@ def outbreak_blocks(
             totals = any("-" in p for p in provinces)
             # A view with the country draws its cases as the whole did.
             country_rng = copy.deepcopy(parent_rng)
+            # The system's releases, lags, triangle and truth, read once
+            # for the block and all its views.
+            shared: dict[Any, Any] = {}
             block = training_block(
                 counts,
                 source,
@@ -1264,6 +1267,7 @@ def outbreak_blocks(
                 parent_draws=parents,
                 lag_scale=lag_scale,
                 truth_delay=truth_delay,
+                shared=shared,
             )
             if block is None:
                 if empty is not None:
@@ -1326,6 +1330,7 @@ def outbreak_blocks(
                             lag_scale=lag_scale,
                             truth_delay=truth_delay,
                             system=places,
+                            shared=shared,
                         )
                         if part is None or part["start"] < 2:
                             if empty is not None:
