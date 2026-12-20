@@ -475,14 +475,14 @@ def add_finetune(app, cfg: Mapping[str, str]) -> None:
     proxy(
         "finetune",
         "/",
-        "The fine-tuning dashboard is not running: it is served with a "
-        "fine-tuning run.",
+        "The fine-tuning dashboard is not being served: "
+        "task workflow:dashboard serves it.",
     )
     proxy(
         "sims",
         "/sims/",
-        "The simulations dashboard is not running: it is served with a "
-        "run that simulates or fine-tunes.",
+        "The simulations dashboard is not being served: "
+        "task workflow:dashboard serves it.",
     )
 
 

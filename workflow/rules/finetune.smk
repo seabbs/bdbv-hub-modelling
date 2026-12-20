@@ -444,19 +444,3 @@ rule finetune:
         # The Ebola hub rounds: the references' units and skill
         # and each checkpoint's (rules/ebola.smk).
         lambda wc: ebola_dev_outputs(wc),
-
-
-rule dashboard:
-    # A static render of the dashboard for the configured runs, for a
-    # finished run or the record; `task workflow:dashboard LOCAL=1` serves it live
-    # instead.
-    output:
-        f"{LOCAL['ROOT']}/reports/dashboard.html",
-    log:
-        f"{LOCAL['ROOT']}/logs/dashboard.log",
-    localrule: True
-    conda:
-        TOOLS_ENV
-    shell:
-        "uv run --group paper python workflow/scripts/dashboard.py "
-        "--once {output} > {log} 2>&1"

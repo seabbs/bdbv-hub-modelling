@@ -64,9 +64,8 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-zenodo WHAT=sims` | Deposit a Zenodo record: `sims`, `checkpoints` or `outputs`. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
-| `task workflow:dashboard` | Serve the HPC run's dashboards here, copied every 5 minutes; `LOCAL=1` serves this machine's. |
-| `task workflow:dashboard-static` | Write the dashboard as one static page. |
-| `task workflow:dashboard-snapshot` | Write both dashboards once as files. |
+| `task workflow:dashboard` | Serve the run's dashboards here, kept current every 5 minutes, wherever the run lives. |
+| `task workflow:dashboard-write` | Write both dashboards once as files, where the run lives. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
@@ -627,11 +626,12 @@ No round is held out: the paper's prospective rounds, from `ebola.prospective_fr
 The dashboard shows a fine-tuning run's losses, scores and nowcasts, and the simulations.
 It is not a Snakemake job, so it never holds the workflow's lock.
 
-- **With a run.** `dashboard.serve: true` (the default) starts it when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`. It stops when the coordinator stops.
-- **Alone.** `task workflow:dashboard LOCAL=1`, from any checkout. Without `LOCAL=1` it serves the HPC run's.
+- **With a run.** `dashboard.serve: true` (the default) writes both dashboards as files when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`, on every backend alike. It writes `<DASHBOARD_ROOT>/reports/dashboard-snapshot/` every 5 minutes at the lowest priority, swapping each in whole, and stops when the coordinator stops.
+- **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
+- **Once.** `task workflow:dashboard-write` writes the snapshot once where the run lives (`RUN=` for one run).
 
 ```sh
-LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard LOCAL=1 RUN=finetuned
+task workflow:dashboard RUN=finetuned
 ```
 
 It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active first.
@@ -641,7 +641,7 @@ The next checkpoint's ETA counts that share of the chunk.
 With several training at once, the top bar has a tab for each and one for all.
 The loss panels draw every training run alike, each with its checkpoint marks and zoom: "all runs" overlays them, and a run's tab shows that run.
 `--run NAME` shows only the named runs, and `--ref` adds references.
-`task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
+A single simulation's detail on the simulations page needs the live server (`workflow/scripts/dashboard.py` with no `--snapshot`).
 
 <details><summary>What the pages show and where their settings live</summary>
 
