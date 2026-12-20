@@ -1929,7 +1929,8 @@ def render(ctx: Context) -> tuple[str, dict[str, str]]:
         f"<script>{_asset('player.js')}\n{_asset('sel.js')}</script></head>"
         f"<body>{body}<script>{_asset('mode.js')}\n{_asset('nav.js')}\n"
         f"{_asset('tabs.js')}\n"
-        f"{_asset('expand.js')}\n{'' if ctx.once else _asset('live.js')}"
+        f"{_asset('expand.js')}\n{_asset('keep.js')}\n"
+        f"{'' if ctx.once else _asset('live.js')}"
         "</script></body></html>"
     )
     return page, updates

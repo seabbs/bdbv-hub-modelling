@@ -202,4 +202,5 @@ def test_folds_keep_their_state_across_updates(tmp_path):
     from test_workflow_dashboard_page import _machine
 
     out = page.build(_machine(tmp_path))
-    assert "data-keep" in out and "localStorage" in out
+    assert "data-keep" in out
+    assert "localStorage" in out

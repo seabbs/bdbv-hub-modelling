@@ -140,21 +140,37 @@ def read(log: Path) -> Progress:
 
 
 def section(folder: Path) -> str:
-    """Return the Workflow panel: steps done, and each rule's jobs."""
+    """Return the Workflow panel: one line of counts, the rest folded.
+
+    The line has the steps done and the jobs by state across rules, and
+    when the log was last written; below it, the rules with jobs failed
+    or running, as they need attention. Each rule's jobs are in a fold,
+    closed at first, that keeps its state (page/keep.js).
+    """
     log = newest(folder)
     if log is None:
         return "<p class=mut>no Snakemake run logged yet</p>"
     got = read(log)
     share = f" ({100 * got.done / got.total:.0f}%)" if got.total else ""
     when = datetime.fromtimestamp(log.stat().st_mtime)
+    counts = {s: sum(n[s] for n in got.rules.values()) for s in STATES[1:]}
+    states = "".join(f" · {n} {s}" for s, n in counts.items() if n)
     head = (
         f"<p><b>{got.done} of {got.total}</b> steps done{share}"
         f"<progress value={got.done} max={max(got.total, 1)}></progress>"
-        f" <span class=mut>{html.escape(log.name)}, last written "
-        f"{when:%Y-%m-%d %H:%M:%S}</span></p>"
+        f"{states} <span class=mut>· last written {when:%Y-%m-%d %H:%M:%S}"
+        f" ({html.escape(log.name)})</span></p>"
     )
     if not got.rules:
         return head
+    for state, style in (("failed", "bt bad"), ("running", "bt")):
+        names = [
+            f"{html.escape(rule)} ({n[state]})"
+            for rule, n in got.rules.items()
+            if n[state]
+        ]
+        if names:
+            head += f'<p class="{style}"><b>{state}</b> {", ".join(names)}</p>'
     rows = "".join(
         f"<tr><td>{html.escape(rule)}"
         + "".join(f"<td>{n[s]}" for s in STATES)
@@ -162,4 +178,9 @@ def section(folder: Path) -> str:
         for rule, n in got.rules.items()
     )
     cols = "".join(f"<th>{s}" for s in STATES)
-    return f"{head}<table><tr><th>rule{cols}<th>jobs{rows}</table>"
+    return (
+        f"{head}<details class=about data-keep=workflow-rules>"
+        f"<summary class=mut>Jobs by rule ({len(got.rules)})</summary>"
+        f"<div class=wrap><table class=tim><tr><th>rule{cols}<th>jobs{rows}"
+        "</table></div></details>"
+    )
