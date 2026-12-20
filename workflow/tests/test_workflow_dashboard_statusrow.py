@@ -157,14 +157,15 @@ def test_each_checkpoint_s_time_is_in_a_table(tmp_path):
     rows = _cells(out)
     assert list(rows) == ["n200", "n400", "n800"]
     # n200: simulations 1-200, 4,800 steps all timed: 7,860 s of chunk
-    # time, 200 simulations in it, saved at 03:00 and released at 03:05.
+    # time, 200 simulations in it, two hours from its first chunk's
+    # start to its last's end, saved at 03:00 and released at 03:05.
     assert rows["n200"] == [
         "1-200",
         "4,800",
         "100%",
         "2 h 11 min",
         "92",
-        "n/a",
+        "2 h 00 min",
         "24 Nov 03:00",
         "24 Nov 03:05",
         "n/a",

@@ -29,6 +29,7 @@ def test_each_chunk_s_time_is_tied_to_its_planned_chunk(tmp_path):
         {
             "t": got[0]["t"],
             "first": 101,
+            "last": 200,
             "sims": 100,
             "steps": 2400,
             "before": 0,
@@ -36,6 +37,9 @@ def test_each_chunk_s_time_is_tied_to_its_planned_chunk(tmp_path):
             "cut": 600.0,
             "train": 3000.0,
             "eval": 0.0,
+            # The log has no start: the end less the chunk's 3,600 s.
+            "started": got[0]["t"] - 3600.0,
+            "ended": got[0]["t"],
         }
     ]
 

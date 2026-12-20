@@ -633,6 +633,8 @@ LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard LOCAL=1 RUN=finetuned
 ```
 
 It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active first.
+Every run whose trainer runs shows its current status, checkpoint table, attention bias and LoRA update.
+With several training at once, the top bar has a tab for each and one for all.
 `--run NAME` shows only the named runs, and `--ref` adds references.
 `task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
 
