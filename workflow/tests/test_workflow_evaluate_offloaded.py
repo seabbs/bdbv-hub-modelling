@@ -202,14 +202,18 @@ def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
     assert out[3] == [_approx(r) for r in out[1]]
 
 
+@pytest.mark.parametrize("scale", ["row", "place"])
 def test_the_runner_s_shards_gather_to_one_pass_s_results(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, scale
 ):
     # End to end on a tiny Chronos-3: step 0 and a checkpoint scored in
-    # one pass, and in three shard jobs gathered, write the same results.
+    # one pass, and in three shard jobs gathered, write the same results,
+    # each scaled as the run trained.
     monkeypatch.syspath_prepend(str(ROOT / "packages/nowcastfoundation/tests"))
     from chronos_toy import toy_base
     from test_finetune_offload import _approx, blocks, trained
+
+    from nowcastfoundation import place_scale
 
     mod = runner()
     fs = mod.fs
@@ -223,6 +227,7 @@ def test_the_runner_s_shards_gather_to_one_pass_s_results(
         val = blocks(7)
         fs.save_blocks(val, train / fs.VALIDATION_SET)
         model = trained()
+        place_scale.apply(model, scale)
         request = {"n_validation": len(val), "batch_size": 2}
         fs.save_snapshot(
             model,
@@ -232,7 +237,7 @@ def test_the_runner_s_shards_gather_to_one_pass_s_results(
         where = train / "n500"
         model.save_pretrained(where / "finetuned-ckpt")
         (where / "settings.json").write_text(
-            json.dumps({**request, "steps": 200})
+            json.dumps({**request, "steps": 200, **place_scale.settings(scale)})
         )
         args = [str(where), "--device", "cpu"]
         if sharded:
@@ -257,6 +262,37 @@ def test_the_runner_s_shards_gather_to_one_pass_s_results(
             )
         ]
     assert out[True] == [_approx(r) for r in out[False]]
+
+
+@pytest.mark.parametrize("base_only", [False, True])
+def test_validation_forecasts_are_scaled_as_the_run_trained(
+    tmp_path, monkeypatch, base_only
+):
+    # The base model's forecasts beside a run scaled by place are scaled
+    # by place too, as are its checkpoints'.
+    monkeypatch.syspath_prepend(str(ROOT / "packages/nowcastfoundation/tests"))
+    from chronos_toy import toy_base
+    from test_finetune_offload import trained
+
+    from nowcastfoundation import place_scale
+
+    mod = runner()
+    monkeypatch.setattr(mod.fa, "load_base", toy_base)
+    monkeypatch.setattr(mod.fe, "load_blocks", lambda *_a, **_k: [{}])
+    seen = []
+
+    def forecasts(model, _blocks, _batch):
+        seen.append(place_scale.installed(model))
+        return []
+
+    monkeypatch.setattr(mod.fe, "validation_forecasts", forecasts)
+    where = tmp_path / "train" / "n500"
+    trained().save_pretrained(where / "finetuned-ckpt")
+    (where / "settings.json").write_text(
+        json.dumps({"n_validation": 1, **place_scale.settings("place")})
+    )
+    mod.validation(where, "cpu", base_only=base_only)
+    assert seen == [True]
 
 
 def test_a_cached_step_0_s_shards_are_empty(tmp_path, fake):

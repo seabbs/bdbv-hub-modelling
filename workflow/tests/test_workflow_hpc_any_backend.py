@@ -67,6 +67,14 @@ def test_stop_on_slurm_is_the_controller_s_and_elsewhere_the_coordinator():
     assert "scancel" not in other
 
 
+def test_stop_all_on_slurm_cancels_every_job_and_elsewhere_the_coordinator():
+    got = hpc.stop_shell("", everything=True)
+    slurm, _, other = got.partition("; else ")
+    assert hpc.stop_command("", everything=True) in slurm
+    assert "touch output/coordinator.stop" in other
+    assert "scancel" not in other
+
+
 def test_status_on_slurm_adds_the_jobs_to_the_runs():
     got = hpc.status_shell()
     assert hpc.status_command() in got

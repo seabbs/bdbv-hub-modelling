@@ -77,6 +77,25 @@ def test_one_run_s_results_are_its_folder_alone(tmp_path):
     assert "--include=/runs/" in filters
 
 
+def test_keys_and_run_links_come_home_with_the_hpc_s_times(tmp_path):
+    # A code key's file and a run's links to its rounds' batches stand for
+    # their names: a copy made here first is dated here, after the HPC's
+    # outputs made from them, which would then run again. They come over
+    # whatever their time here, as the HPC dated them.
+    got = hpc.rsync_stamps("h", "/r", tmp_path)
+    assert "--update" not in got
+    assert "-az" in got
+    filters = [a for a in got if a.startswith(("--include", "--exclude"))]
+    assert "--include=/keys/***" in filters
+    assert "--include=/scores/keys/***" in filters
+    assert "--include=/runs/*/sims/***" in filters
+    assert filters[-1] == "--exclude=*"
+    assert got[-2:] == ["h:/r/", f"{tmp_path}/"]
+    one = hpc.rsync_stamps("h", "/r", tmp_path, run="tiny")
+    assert "--include=/runs/tiny/sims/***" in one
+    assert "--include=/runs/*/sims/***" not in one
+
+
 def test_a_run_s_hashes_are_its_checkpoints_not_its_state(tmp_path):
     _checkpoint(tmp_path, "tiny", 100, "a")
     _checkpoint(tmp_path, "base", 100, "b")
@@ -133,9 +152,10 @@ def test_results_bring_the_run_and_its_staged_copies_home(
     assert hpc.main(["results", "--run", "tiny"]) == 0
     (ssh,) = _of(calls, "ssh")
     assert "/r" in ssh[2]
-    copy, staged = _of(calls, "rsync")
+    copy, stamps, staged = _of(calls, "rsync")
     assert copy[-2:] == ["h:/r/", f"{home}/"]
     assert "--include=/runs/tiny/**" in copy
+    assert stamps == hpc.rsync_stamps("h", "/r", home, "tiny")
     assert "--include=/slots-a/**" in staged
     assert staged[-2:] == [
         f"h:p/{hpc.ENDPOINTS}/",
@@ -149,7 +169,7 @@ def test_release_brings_the_run_home_then_releases_it_here(
     calls, _home = _laptop(monkeypatch, tmp_path)
     argv = ["release", "--run", "tiny", "--dry-run", "--force"]
     assert hpc.main(argv) == 0
-    (copy,) = _of(calls, "rsync")
+    copy, _stamps = _of(calls, "rsync")
     assert "--include=/runs/tiny/**" in copy
     (release,) = _release(calls)
     assert calls.index(copy) < calls.index(release)
@@ -185,7 +205,7 @@ def test_a_copy_elsewhere_is_one_on_this_machine(monkeypatch, tmp_path):
     calls, _ = _laptop(monkeypatch, tmp_path)
     argv = ["release", "--run", "tiny", "--ck", "/here/n500"]
     assert hpc.main(argv) == 0
-    assert len(_of(calls, "rsync")) == 1
+    assert len(_of(calls, "rsync")) == 2
     (release,) = _release(calls)
     assert release[release.index("--checkpoint") + 1] == "/here/n500"
 

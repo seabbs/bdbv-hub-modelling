@@ -27,6 +27,7 @@ labelled as such on every figure and in the paper. A paper run fails
 instead, naming the study and what is missing (`paperpipe.studies`).
 """
 
+import functools
 import json
 import os
 import shlex
@@ -1166,7 +1167,7 @@ STORED_SETS = stored.staged_sets(
     R,
     synthetic=SYNTHETIC["simulations"]["development"],
     simulations=FLOW.rounds_dir,
-    germany=GERMANY["real"] and FLOW.host_outputs,
+    germany=FLOW.germany_real and FLOW.host_outputs,
 )
 
 
