@@ -88,10 +88,10 @@ sys.path.insert(0, str(CHECKOUT / "workflow"))
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
 from flowlib.dashboard.serve import CLUSTER_EVERY  # noqa: E402
 
-CONTROLLER = ("--cpus-per-task=1", "--mem=16G", "--time=7-00:00:00")
-"""The controller job's request: it plans and submits jobs, and builds
-the dashboard snapshot beside them (`flowlib.dashboard.serve.command`),
-whose builds take several GB."""
+CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
+"""The controller job's request: it plans and submits jobs (4 GB), and
+builds the dashboard snapshot beside them
+(`flowlib.dashboard.serve.command`), each build under 1 GB."""
 
 JOB_PREFIX = "bdbv"
 """The prefix of every Slurm job of the workflow (the profile's
