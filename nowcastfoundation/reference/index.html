@@ -35467,7 +35467,7 @@ province or age. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
 
 
 <a href="#nowcastfoundation.finetune.training_block" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">training_block</span><span class="p">(</span><span class="n">counts</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">places</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">cutoffs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">max_lag</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">ahead_weeks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">AHEAD_WEEKS</span><span class="p">,</span> <span class="n">totals</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">parent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'exact'</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">Generator</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">parent_draws</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">lag_scale</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">truth_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">system</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">training_block</span><span class="p">(</span><span class="n">counts</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">places</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">cutoffs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">max_lag</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">ahead_weeks</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">AHEAD_WEEKS</span><span class="p">,</span> <span class="n">totals</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">parent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'exact'</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">Generator</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">parent_draws</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">lag_scale</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">truth_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">system</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">shared</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -35717,6 +35717,27 @@ the block's triangle. By default <code>places</code>.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>shared</code>
+            </td>
+            <td>
+                  <code><span title="dict">dict</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What the block and its views have in common, kept across calls:
+the counts, the releases, the lag count, the system's triangle and
+its truth, by how the country relates to its places. The calls
+sharing it are one block's, with the same counts, source,
+cut-offs, totals, lag scale and truth delay, so each view reads the
+system once, not once a view.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -35942,7 +35963,53 @@ or if every step ahead is due after the simulation's last report.</p>
 <span class="normal">842</span>
 <span class="normal">843</span>
 <span class="normal">844</span>
-<span class="normal">845</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">training_block</span><span class="p">(</span>
+<span class="normal">845</span>
+<span class="normal">846</span>
+<span class="normal">847</span>
+<span class="normal">848</span>
+<span class="normal">849</span>
+<span class="normal">850</span>
+<span class="normal">851</span>
+<span class="normal">852</span>
+<span class="normal">853</span>
+<span class="normal">854</span>
+<span class="normal">855</span>
+<span class="normal">856</span>
+<span class="normal">857</span>
+<span class="normal">858</span>
+<span class="normal">859</span>
+<span class="normal">860</span>
+<span class="normal">861</span>
+<span class="normal">862</span>
+<span class="normal">863</span>
+<span class="normal">864</span>
+<span class="normal">865</span>
+<span class="normal">866</span>
+<span class="normal">867</span>
+<span class="normal">868</span>
+<span class="normal">869</span>
+<span class="normal">870</span>
+<span class="normal">871</span>
+<span class="normal">872</span>
+<span class="normal">873</span>
+<span class="normal">874</span>
+<span class="normal">875</span>
+<span class="normal">876</span>
+<span class="normal">877</span>
+<span class="normal">878</span>
+<span class="normal">879</span>
+<span class="normal">880</span>
+<span class="normal">881</span>
+<span class="normal">882</span>
+<span class="normal">883</span>
+<span class="normal">884</span>
+<span class="normal">885</span>
+<span class="normal">886</span>
+<span class="normal">887</span>
+<span class="normal">888</span>
+<span class="normal">889</span>
+<span class="normal">890</span>
+<span class="normal">891</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">training_block</span><span class="p">(</span>
     <span class="n">counts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">places</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
@@ -35956,6 +36023,7 @@ or if every step ahead is due after the simulation's last report.</p>
     <span class="n">lag_scale</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span>
     <span class="n">truth_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">system</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">shared</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return one training block, cut at the last of `cutoffs`.</span>
 
@@ -36006,6 +36074,13 @@ or if every step ahead is due after the simulation's last report.</p>
 <span class="sd">        them. The releases, steps and lag count are the block's, and the</span>
 <span class="sd">        view takes its places' rows, as a forecast slices its views from</span>
 <span class="sd">        the block's triangle. By default `places`.</span>
+<span class="sd">    shared : dict, optional</span>
+<span class="sd">        What the block and its views have in common, kept across calls:</span>
+<span class="sd">        the counts, the releases, the lag count, the system's triangle and</span>
+<span class="sd">        its truth, by how the country relates to its places. The calls</span>
+<span class="sd">        sharing it are one block's, with the same counts, source,</span>
+<span class="sd">        cut-offs, totals, lag scale and truth delay, so each view reads the</span>
+<span class="sd">        system once, not once a view.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -36028,6 +36103,20 @@ or if every step ahead is due after the simulation's last report.</p>
     <span class="c1"># validation-loss scoring leaves it out.</span>
     <span class="n">last_report</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">(</span><span class="n">counts</span><span class="p">[</span><span class="s2">"report_date"</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">())</span><span class="o">.</span><span class="n">date</span><span class="p">()</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">once</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">make</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return `make()`, kept in `shared` under `key` if given."""</span>
+        <span class="k">if</span> <span class="n">shared</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">make</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">shared</span><span class="p">:</span>
+            <span class="n">shared</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">make</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">shared</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+
+    <span class="n">laid</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">places</span> <span class="k">if</span> <span class="n">system</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">system</span><span class="p">)</span>
+    <span class="n">missing</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">places</span><span class="p">)</span> <span class="o">-</span> <span class="nb">set</span><span class="p">(</span><span class="n">laid</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">missing</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"places </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">missing</span><span class="p">)</span><span class="si">}</span><span class="s2"> are not in the system"</span><span class="p">)</span>
+    <span class="n">at</span> <span class="o">=</span> <span class="p">[</span><span class="n">laid</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">places</span><span class="p">]</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">truth</span><span class="p">(</span><span class="n">on</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">k</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Return `times`, `k` steps each, as reported $T$ days after."""</span>
         <span class="k">assert</span> <span class="n">truth_delay</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
@@ -36040,33 +36129,46 @@ or if every step ahead is due after the simulation's last report.</p>
         <span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">due</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">places</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">times</span><span class="p">)),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
-        <span class="n">rows</span> <span class="o">=</span> <span class="n">releases</span><span class="p">(</span><span class="n">counts</span><span class="p">,</span> <span class="n">on</span><span class="p">,</span> <span class="n">due</span><span class="p">,</span> <span class="n">totals</span><span class="p">,</span> <span class="n">country</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">rolling_counts</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">on</span><span class="p">,</span> <span class="n">places</span><span class="p">,</span> <span class="n">times</span><span class="p">,</span> <span class="n">truth_delay</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span>
+        <span class="c1"># Each place's truth is read from its own rows, so the system's,</span>
+        <span class="c1"># read once, gives each view's places.</span>
+        <span class="n">whole</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">=</span> <span class="n">once</span><span class="p">(</span>
+            <span class="p">(</span><span class="s2">"truth"</span><span class="p">,</span> <span class="n">parent</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">laid</span><span class="p">),</span> <span class="n">on</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">times</span><span class="p">),</span> <span class="n">k</span><span class="p">),</span>
+            <span class="k">lambda</span><span class="p">:</span> <span class="n">rolling_counts</span><span class="p">(</span>
+                <span class="n">releases</span><span class="p">(</span><span class="n">counts</span><span class="p">,</span> <span class="n">on</span><span class="p">,</span> <span class="n">due</span><span class="p">,</span> <span class="n">totals</span><span class="p">,</span> <span class="n">country</span><span class="p">),</span>
+                <span class="n">on</span><span class="p">,</span>
+                <span class="n">laid</span><span class="p">,</span>
+                <span class="n">times</span><span class="p">,</span>
+                <span class="n">truth_delay</span><span class="p">,</span>
+                <span class="n">k</span><span class="p">,</span>
+            <span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">whole</span><span class="p">[</span><span class="n">at</span><span class="p">]</span>
 
-    <span class="n">counts</span><span class="p">,</span> <span class="n">country</span> <span class="o">=</span> <span class="n">country_counts</span><span class="p">(</span>
-        <span class="n">counts</span><span class="p">,</span> <span class="n">parent</span><span class="p">,</span> <span class="n">rng</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">parent_draws</span>
+    <span class="n">counts</span><span class="p">,</span> <span class="n">country</span> <span class="o">=</span> <span class="n">once</span><span class="p">(</span>
+        <span class="p">(</span><span class="s2">"counts"</span><span class="p">,</span> <span class="n">parent</span><span class="p">),</span>
+        <span class="k">lambda</span><span class="p">:</span> <span class="n">country_counts</span><span class="p">(</span>
+            <span class="n">counts</span><span class="p">,</span> <span class="n">parent</span><span class="p">,</span> <span class="n">rng</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">parent_draws</span>
+        <span class="p">),</span>
     <span class="p">)</span>
     <span class="c1"># Binned sources lay out the daily releases, so only those are summed.</span>
     <span class="n">on_days</span> <span class="o">=</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">BINNED</span>
-    <span class="n">rows</span> <span class="o">=</span> <span class="n">releases</span><span class="p">(</span>
-        <span class="n">counts</span><span class="p">,</span> <span class="s2">"daily"</span> <span class="k">if</span> <span class="n">on_days</span> <span class="k">else</span> <span class="n">source</span><span class="p">,</span> <span class="n">cutoffs</span><span class="p">,</span> <span class="n">totals</span><span class="p">,</span> <span class="n">country</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">once</span><span class="p">(</span>
+        <span class="p">(</span><span class="s2">"rows"</span><span class="p">,</span> <span class="n">parent</span><span class="p">),</span>
+        <span class="k">lambda</span><span class="p">:</span> <span class="n">releases</span><span class="p">(</span>
+            <span class="n">counts</span><span class="p">,</span> <span class="s2">"daily"</span> <span class="k">if</span> <span class="n">on_days</span> <span class="k">else</span> <span class="n">source</span><span class="p">,</span> <span class="n">cutoffs</span><span class="p">,</span> <span class="n">totals</span><span class="p">,</span> <span class="n">country</span>
+        <span class="p">),</span>
     <span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">rows</span><span class="p">[</span><span class="s2">"location"</span><span class="p">]</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">places</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
         <span class="k">return</span> <span class="kc">None</span>
-    <span class="n">laid</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">places</span> <span class="k">if</span> <span class="n">system</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">system</span><span class="p">)</span>
-    <span class="n">missing</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">places</span><span class="p">)</span> <span class="o">-</span> <span class="nb">set</span><span class="p">(</span><span class="n">laid</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">missing</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"places </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">missing</span><span class="p">)</span><span class="si">}</span><span class="s2"> are not in the system"</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">view</span><span class="p">(</span><span class="n">tri</span><span class="p">:</span> <span class="n">HubTriangle</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HubTriangle</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Return the rows of `places` of a triangle of `laid`."""</span>
-        <span class="n">at</span> <span class="o">=</span> <span class="p">[</span><span class="n">laid</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">places</span><span class="p">]</span>
         <span class="k">return</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span>
             <span class="n">tri</span><span class="p">,</span> <span class="n">final</span><span class="o">=</span><span class="n">tri</span><span class="o">.</span><span class="n">final</span><span class="p">[</span><span class="n">at</span><span class="p">],</span> <span class="n">partial</span><span class="o">=</span><span class="n">tri</span><span class="o">.</span><span class="n">partial</span><span class="p">[</span><span class="n">at</span><span class="p">]</span>
         <span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">max_lag</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="c1"># The rule a forecast uses, on the releases up to the cut.</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">lag_rule</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the rule a forecast uses, on the releases up to the cut."""</span>
         <span class="n">lag_source</span> <span class="o">=</span> <span class="s2">"daily"</span> <span class="k">if</span> <span class="n">on_days</span> <span class="k">else</span> <span class="n">source</span>
         <span class="n">full</span> <span class="o">=</span> <span class="n">hub_triangle</span><span class="p">(</span>
             <span class="n">rows</span><span class="p">,</span>
@@ -36083,12 +36185,18 @@ or if every step ahead is due after the simulation's last report.</p>
         <span class="c1"># In the block's steps, capped by its history in those steps, as</span>
         <span class="c1"># `lag_count` caps it in days: two bins of context.</span>
         <span class="n">bins_last</span> <span class="o">=</span> <span class="p">(</span><span class="n">full</span><span class="o">.</span><span class="n">last</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">//</span> <span class="n">k</span> <span class="o">-</span> <span class="mi">1</span>
-        <span class="n">max_lag</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="n">lag_steps</span> <span class="o">//</span> <span class="n">k</span><span class="p">),</span> <span class="n">bins_last</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
+        <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="n">lag_steps</span> <span class="o">//</span> <span class="n">k</span><span class="p">),</span> <span class="n">bins_last</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
+
+    <span class="k">if</span> <span class="n">max_lag</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">max_lag</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">once</span><span class="p">((</span><span class="s2">"lag"</span><span class="p">,</span> <span class="n">parent</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">laid</span><span class="p">)),</span> <span class="n">lag_rule</span><span class="p">))</span>
     <span class="k">if</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">BINNED</span><span class="p">:</span>
         <span class="n">k</span> <span class="o">=</span> <span class="n">BINNED</span><span class="p">[</span><span class="n">source</span><span class="p">]</span>
         <span class="n">daily</span> <span class="o">=</span> <span class="n">view</span><span class="p">(</span>
-            <span class="n">hub_triangle</span><span class="p">(</span>
-                <span class="n">rows</span><span class="p">,</span> <span class="s2">"daily"</span><span class="p">,</span> <span class="n">laid</span><span class="p">,</span> <span class="n">end</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span> <span class="n">max_lag</span><span class="o">=</span><span class="n">k</span> <span class="o">*</span> <span class="n">max_lag</span>
+            <span class="n">once</span><span class="p">(</span>
+                <span class="p">(</span><span class="s2">"triangle"</span><span class="p">,</span> <span class="n">parent</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">laid</span><span class="p">),</span> <span class="n">max_lag</span><span class="p">),</span>
+                <span class="k">lambda</span><span class="p">:</span> <span class="n">hub_triangle</span><span class="p">(</span>
+                    <span class="n">rows</span><span class="p">,</span> <span class="s2">"daily"</span><span class="p">,</span> <span class="n">laid</span><span class="p">,</span> <span class="n">end</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span> <span class="n">max_lag</span><span class="o">=</span><span class="n">k</span> <span class="o">*</span> <span class="n">max_lag</span>
+                <span class="p">),</span>
             <span class="p">)</span>
         <span class="p">)</span>
         <span class="k">if</span> <span class="n">daily</span><span class="o">.</span><span class="n">last</span> <span class="o">&lt;</span> <span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
@@ -36097,7 +36205,12 @@ or if every step ahead is due after the simulation's last report.</p>
         <span class="n">ahead</span> <span class="o">=</span> <span class="n">truth</span><span class="p">(</span><span class="s2">"daily"</span><span class="p">,</span> <span class="n">tri</span><span class="o">.</span><span class="n">times</span><span class="p">[</span><span class="n">tri</span><span class="o">.</span><span class="n">n_context</span> <span class="p">:],</span> <span class="n">k</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">tri</span> <span class="o">=</span> <span class="n">view</span><span class="p">(</span>
-            <span class="n">hub_triangle</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="n">laid</span><span class="p">,</span> <span class="n">end</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span> <span class="n">max_lag</span><span class="o">=</span><span class="n">max_lag</span><span class="p">)</span>
+            <span class="n">once</span><span class="p">(</span>
+                <span class="p">(</span><span class="s2">"triangle"</span><span class="p">,</span> <span class="n">parent</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">laid</span><span class="p">),</span> <span class="n">max_lag</span><span class="p">),</span>
+                <span class="k">lambda</span><span class="p">:</span> <span class="n">hub_triangle</span><span class="p">(</span>
+                    <span class="n">rows</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="n">laid</span><span class="p">,</span> <span class="n">end</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span> <span class="n">max_lag</span><span class="o">=</span><span class="n">max_lag</span>
+                <span class="p">),</span>
+            <span class="p">)</span>
         <span class="p">)</span>
         <span class="n">ahead</span> <span class="o">=</span> <span class="n">truth</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">tri</span><span class="o">.</span><span class="n">times</span><span class="p">[</span><span class="n">tri</span><span class="o">.</span><span class="n">n_context</span> <span class="p">:])</span>
     <span class="n">start</span> <span class="o">=</span> <span class="n">tri</span><span class="o">.</span><span class="n">n_context</span>
@@ -36157,14 +36270,14 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">848</span>
-<span class="normal">849</span>
-<span class="normal">850</span>
-<span class="normal">851</span>
-<span class="normal">852</span>
-<span class="normal">853</span>
-<span class="normal">854</span>
-<span class="normal">855</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">simulations</span><span class="p">(</span><span class="n">outbreaks</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">894</span>
+<span class="normal">895</span>
+<span class="normal">896</span>
+<span class="normal">897</span>
+<span class="normal">898</span>
+<span class="normal">899</span>
+<span class="normal">900</span>
+<span class="normal">901</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">simulations</span><span class="p">(</span><span class="n">outbreaks</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the simulation `&lt;seed&gt;-&lt;index&gt;` of each outbreak.</span>
 
 <span class="sd">    The simulator names outbreaks `&lt;seed&gt;-&lt;index&gt;-&lt;draw&gt;`; the settings</span>
@@ -36266,26 +36379,26 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">858</span>
-<span class="normal">859</span>
-<span class="normal">860</span>
-<span class="normal">861</span>
-<span class="normal">862</span>
-<span class="normal">863</span>
-<span class="normal">864</span>
-<span class="normal">865</span>
-<span class="normal">866</span>
-<span class="normal">867</span>
-<span class="normal">868</span>
-<span class="normal">869</span>
-<span class="normal">870</span>
-<span class="normal">871</span>
-<span class="normal">872</span>
-<span class="normal">873</span>
-<span class="normal">874</span>
-<span class="normal">875</span>
-<span class="normal">876</span>
-<span class="normal">877</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">delay_quantile</span><span class="p">(</span><span class="n">by_delay</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">904</span>
+<span class="normal">905</span>
+<span class="normal">906</span>
+<span class="normal">907</span>
+<span class="normal">908</span>
+<span class="normal">909</span>
+<span class="normal">910</span>
+<span class="normal">911</span>
+<span class="normal">912</span>
+<span class="normal">913</span>
+<span class="normal">914</span>
+<span class="normal">915</span>
+<span class="normal">916</span>
+<span class="normal">917</span>
+<span class="normal">918</span>
+<span class="normal">919</span>
+<span class="normal">920</span>
+<span class="normal">921</span>
+<span class="normal">922</span>
+<span class="normal">923</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">delay_quantile</span><span class="p">(</span><span class="n">by_delay</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the first delay by which a share `q` of the count is reported.</span>
 
 <span class="sd">    Parameters</span>
@@ -36415,27 +36528,27 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">880</span>
-<span class="normal">881</span>
-<span class="normal">882</span>
-<span class="normal">883</span>
-<span class="normal">884</span>
-<span class="normal">885</span>
-<span class="normal">886</span>
-<span class="normal">887</span>
-<span class="normal">888</span>
-<span class="normal">889</span>
-<span class="normal">890</span>
-<span class="normal">891</span>
-<span class="normal">892</span>
-<span class="normal">893</span>
-<span class="normal">894</span>
-<span class="normal">895</span>
-<span class="normal">896</span>
-<span class="normal">897</span>
-<span class="normal">898</span>
-<span class="normal">899</span>
-<span class="normal">900</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_cutoffs</span><span class="p">(</span><span class="n">first</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">last</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">weekday</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">926</span>
+<span class="normal">927</span>
+<span class="normal">928</span>
+<span class="normal">929</span>
+<span class="normal">930</span>
+<span class="normal">931</span>
+<span class="normal">932</span>
+<span class="normal">933</span>
+<span class="normal">934</span>
+<span class="normal">935</span>
+<span class="normal">936</span>
+<span class="normal">937</span>
+<span class="normal">938</span>
+<span class="normal">939</span>
+<span class="normal">940</span>
+<span class="normal">941</span>
+<span class="normal">942</span>
+<span class="normal">943</span>
+<span class="normal">944</span>
+<span class="normal">945</span>
+<span class="normal">946</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_cutoffs</span><span class="p">(</span><span class="n">first</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">last</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">weekday</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return weekly cut-offs on a weekday (Monday 0) from `first` to `last`.</span>
 
 <span class="sd">    Parameters</span>
@@ -36481,12 +36594,12 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">903</span>
-<span class="normal">904</span>
-<span class="normal">905</span>
-<span class="normal">906</span>
-<span class="normal">907</span>
-<span class="normal">908</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_weekday</span><span class="p">(</span><span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">949</span>
+<span class="normal">950</span>
+<span class="normal">951</span>
+<span class="normal">952</span>
+<span class="normal">953</span>
+<span class="normal">954</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_weekday</span><span class="p">(</span><span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Draw a release weekday (Monday 0), Wednesday to Saturday as the hub's.</span>
 
 <span class="sd">    The paper's synthetic releases draw theirs here.</span>
@@ -40395,7 +40508,12 @@ and, with <code>empty</code>, is described there. Flat places nest in
 <span class="normal">1392</span>
 <span class="normal">1393</span>
 <span class="normal">1394</span>
-<span class="normal">1395</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">outbreak_blocks</span><span class="p">(</span>
+<span class="normal">1395</span>
+<span class="normal">1396</span>
+<span class="normal">1397</span>
+<span class="normal">1398</span>
+<span class="normal">1399</span>
+<span class="normal">1400</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">outbreak_blocks</span><span class="p">(</span>
     <span class="n">counts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">provinces</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">,</span>
@@ -40533,6 +40651,9 @@ and, with <code>empty</code>, is described there. Flat places nest in
             <span class="n">totals</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="s2">"-"</span> <span class="ow">in</span> <span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">provinces</span><span class="p">)</span>
             <span class="c1"># A view with the country draws its cases as the whole did.</span>
             <span class="n">country_rng</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">parent_rng</span><span class="p">)</span>
+            <span class="c1"># The system's releases, lags, triangle and truth, read once</span>
+            <span class="c1"># for the block and all its views.</span>
+            <span class="n">shared</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
             <span class="n">block</span> <span class="o">=</span> <span class="n">training_block</span><span class="p">(</span>
                 <span class="n">counts</span><span class="p">,</span>
                 <span class="n">source</span><span class="p">,</span>
@@ -40544,6 +40665,7 @@ and, with <code>empty</code>, is described there. Flat places nest in
                 <span class="n">parent_draws</span><span class="o">=</span><span class="n">parents</span><span class="p">,</span>
                 <span class="n">lag_scale</span><span class="o">=</span><span class="n">lag_scale</span><span class="p">,</span>
                 <span class="n">truth_delay</span><span class="o">=</span><span class="n">truth_delay</span><span class="p">,</span>
+                <span class="n">shared</span><span class="o">=</span><span class="n">shared</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="n">block</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">empty</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -40606,6 +40728,7 @@ and, with <code>empty</code>, is described there. Flat places nest in
                             <span class="n">lag_scale</span><span class="o">=</span><span class="n">lag_scale</span><span class="p">,</span>
                             <span class="n">truth_delay</span><span class="o">=</span><span class="n">truth_delay</span><span class="p">,</span>
                             <span class="n">system</span><span class="o">=</span><span class="n">places</span><span class="p">,</span>
+                            <span class="n">shared</span><span class="o">=</span><span class="n">shared</span><span class="p">,</span>
                         <span class="p">)</span>
                         <span class="k">if</span> <span class="n">part</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">part</span><span class="p">[</span><span class="s2">"start"</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
                             <span class="k">if</span> <span class="n">empty</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -40697,9 +40820,9 @@ and, with <code>empty</code>, is described there. Flat places nest in
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1398</span>
-<span class="normal">1399</span>
-<span class="normal">1400</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">size_class</span><span class="p">(</span><span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1403</span>
+<span class="normal">1404</span>
+<span class="normal">1405</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">size_class</span><span class="p">(</span><span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a block's size class, by powers of two of its series."""</span>
     <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">n</span><span class="p">)))</span>
 </code></pre></div></td></tr></table></div>
@@ -40732,12 +40855,7 @@ blocks share a step. The batches are then shuffled.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1403</span>
-<span class="normal">1404</span>
-<span class="normal">1405</span>
-<span class="normal">1406</span>
-<span class="normal">1407</span>
-<span class="normal">1408</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1408</span>
 <span class="normal">1409</span>
 <span class="normal">1410</span>
 <span class="normal">1411</span>
@@ -40760,7 +40878,12 @@ blocks share a step. The batches are then shuffled.</p>
 <span class="normal">1428</span>
 <span class="normal">1429</span>
 <span class="normal">1430</span>
-<span class="normal">1431</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_batches</span><span class="p">(</span>
+<span class="normal">1431</span>
+<span class="normal">1432</span>
+<span class="normal">1433</span>
+<span class="normal">1434</span>
+<span class="normal">1435</span>
+<span class="normal">1436</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_batches</span><span class="p">(</span>
     <span class="n">sizes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">,</span>
@@ -40816,12 +40939,7 @@ the batches of every length are then shuffled together. Each batch is
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1434</span>
-<span class="normal">1435</span>
-<span class="normal">1436</span>
-<span class="normal">1437</span>
-<span class="normal">1438</span>
-<span class="normal">1439</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1439</span>
 <span class="normal">1440</span>
 <span class="normal">1441</span>
 <span class="normal">1442</span>
@@ -40833,7 +40951,12 @@ the batches of every length are then shuffled together. Each batch is
 <span class="normal">1448</span>
 <span class="normal">1449</span>
 <span class="normal">1450</span>
-<span class="normal">1451</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_by_length</span><span class="p">(</span>
+<span class="normal">1451</span>
+<span class="normal">1452</span>
+<span class="normal">1453</span>
+<span class="normal">1454</span>
+<span class="normal">1455</span>
+<span class="normal">1456</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_by_length</span><span class="p">(</span>
     <span class="n">lengths</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">sizes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
