@@ -183,7 +183,7 @@ def _bdbv_panel(ax: Axes, rows: pd.DataFrame | None) -> None:
         marker="o",
         ms=3,
         color="C0",
-        label=f"{model_label(BDBV_TUNED)}, fine-tuned",
+        label=model_label(BDBV_TUNED),
     )
     others = rows.loc[rows["model"] != BDBV_TUNED]
     for i, (model, g) in enumerate(others.groupby("model", sort=True)):
