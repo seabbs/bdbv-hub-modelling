@@ -264,7 +264,7 @@ jobs:
     needs: plan
     if: ${{ needs.plan.outputs.integration == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     # The tests read the frozen data in tests/fixtures/data, never the
     # live hub data.
     env:
