@@ -45,7 +45,7 @@ MOVED = {
     "score": "workflow:score",
     "land": "workflow:land",
     "dashboard": "workflow:dashboard",
-    "dashboard:static": "workflow:dashboard-static",
+    "dashboard:static": "workflow:dashboard-write",
     "all": "workflow:all",
     "tick": "workflow:tick",
     "run": "workflow:run",
@@ -466,7 +466,7 @@ def test_cache_folders_in_a_shared_temp_folder_are_each_users_own():
         assert 'env "USER"' in line or "${USER" in line, line
 
 
-LAPTOP = ("train", "status", "logs", "stop", "results", "dashboard")
+LAPTOP = ("train", "status", "logs", "stop", "results")
 """The tasks that start and watch a run, on the HPC unless LOCAL=1."""
 
 
@@ -485,6 +485,37 @@ def test_each_run_task_goes_to_the_hpc_unless_local(name):
     assert f"hpc.py {name}" in dry()
     assert "--local" not in dry()
     assert "--local" in dry("LOCAL=1")
+
+
+def _dry(*args):
+    out = subprocess.run(
+        ["task", "--dry", *args], cwd=ROOT, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stdout + out.stderr
+
+
+def test_the_dashboard_works_out_where_the_run_lives():
+    got = _dry("workflow:dashboard", "RUN=tiny")
+    assert 'hpc.py dashboard --run "tiny"' in got
+    assert "--local" not in got
+    assert "--local" not in _dry("workflow:dashboard", "LOCAL=1")
+
+
+@pytest.mark.parametrize(
+    "name", ["dashboard-write", "dashboard-snapshot", "dashboard-static"]
+)
+def test_one_task_writes_the_dashboard_once(name):
+    got = _dry(f"workflow:{name}", "RUN=tiny")
+    assert 'hpc.py dashboard-write --run "tiny"' in got
+
+
+def test_the_dashboard_tasks_name_no_backend():
+    tasks = _tasks()
+    for name in ("workflow:dashboard", "workflow:dashboard-write"):
+        desc = tasks[name]["desc"]
+        assert "HPC" not in desc
+        assert "LOCAL" not in desc
 
 
 def test_the_run_tasks_have_one_name_each():
