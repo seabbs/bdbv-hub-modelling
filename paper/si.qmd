@@ -467,7 +467,7 @@ The realised shares of the combinations of layout and options in the training bl
 Each simulation draws its settings, the grid's factors among them, independently from their sampling distributions, seeded per simulation.
 Training takes the simulations in order, in chunks.
 Each simulation gives up to 48 training blocks, which are shuffled within a chunk and packed into steps.
-Blocks share a step only while together they hold at most 256 series, so a block of 256 series or more is a step on its own.
+Blocks share a step only while together they hold at most the batch's series, so a block at least as large as the batch is a step on its own.
 
 #### Fitting in GPU memory
 
