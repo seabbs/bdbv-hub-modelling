@@ -110,7 +110,10 @@ def test_the_variants_are_their_own_series(tmp_path):
         m["id"]: m
         for m in nowcasts.meta(built, rs, refs, {"abc123def456": 100})
     }
-    assert got["zero_baselinenowcast"]["label"] == "Zero-shot (baselinenowcast)"
+    assert (
+        got["zero_baselinenowcast"]["label"]
+        == "Zero-shot base (baselinenowcast)"
+    )
     two = got["foundation_baselinenowcast:abc123def456"]
     assert two["run"] == "ref"
     assert two["label"] == "Fine-tuned (baselinenowcast) n100"

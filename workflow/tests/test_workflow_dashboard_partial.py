@@ -312,7 +312,9 @@ def test_partial_validation_never_takes_another_zero_shot_model(tmp_path):
 
 
 def test_the_validation_table_names_a_further_zero_shot_model():
-    from flowlib.dashboard import page
+    import dataclasses
+
+    from flowlib.dashboard import page, runs
 
     def row(model, checkpoint):
         return {"model": model, "checkpoint": checkpoint}
@@ -327,3 +329,18 @@ def test_the_validation_table_names_a_further_zero_shot_model():
     )
     assert walk.startswith("zero-shot (")
     assert walk != "zero-shot"
+    # With its run, zero-shot names the run's size, whatever the sizes.
+    tiny = dataclasses.replace(runs.make_run("t", None), size="tiny")
+    assert (
+        page._validation_checkpoint(
+            row("foundation_zeroshot", "zero-shot"), tiny
+        )
+        == "zero-shot (tiny)"
+    )
+    unsized = runs.make_run("b", None)
+    assert (
+        page._validation_checkpoint(
+            row("foundation_zeroshot", "zero-shot"), unsized
+        )
+        == "zero-shot (base)"
+    )

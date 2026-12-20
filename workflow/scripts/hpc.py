@@ -25,9 +25,11 @@ task's LOCAL=1, does the same for a run on this machine instead):
                      run's newest trainer log
     hpc.py stop [--variant V]  stop the controller (of one variant); work
                      jobs already running finish
-    hpc.py results [--run R]  copy what the HPC run keeps (not simulations
-                     or caches; of run R alone if given) into this
-                     machine's ROOT, as the HPC lays it out, with the
+    hpc.py results [--run R]  copy what the HPC run keeps (the rounds'
+                     simulations but the test round's, not the runs'
+                     links to them, trainer state, blocks or caches; of
+                     run R alone if given) into this machine's ROOT, as
+                     the HPC lays it out with its file times, with the
                      staged copies of its checkpoints, so the paper,
                      dashboard and releases read it as a run here. It
                      never overwrites a newer file here, deletes nothing,
@@ -101,9 +103,22 @@ REMADE = (
     "jax-cache",
     "dashboard/sims",
 )
-"""What `results` leaves on the cluster and `clean` removes, under ROOT:
-simulations, trainer state, cut blocks, compile caches and simulation
-summaries, all remade from the code and seeds."""
+"""What `clean` removes under ROOT: simulations, trainer state, cut
+blocks, compile caches and simulation summaries, all remade from the
+code and seeds."""
+
+LEFT = (
+    "runs/*/sims",
+    "runs/*/train/state",
+    "blocks",
+    "jax-cache",
+    "dashboard/sims",
+)
+"""What `results` leaves on the cluster, under ROOT: the runs' links to
+their rounds' batches, trainer state, cut blocks, compile caches and
+simulation summaries. The rounds' simulations come home, as the paper's
+simulation figures, the round summaries and the validation forecasts'
+inputs read them; the test round's never do (`config_test_round`)."""
 
 ENDPOINTS = "output/endpoints"
 """Where a checkout stages endpoints (the workflow config's `local_root`),
@@ -660,12 +675,14 @@ def rsync_snapshot(host: str, root: str, local: Path) -> list[str]:
 def rsync_results(
     host: str, root: str, local: Path, run: str = ""
 ) -> list[str]:
-    """Return the rsync copying what a run keeps (not `REMADE`) here.
+    """Return the rsync copying what a run keeps (not `LEFT`) here.
 
     The HPC's ROOT into this machine's, run `run`'s folder alone if
-    given. Never over a newer file here (`--update`), and deleting
-    nothing.
+    given, never the test round's folder. Never over a newer file here
+    (`--update`), and deleting nothing; files keep the HPC's times
+    (`-a`), so nothing made from them is older here.
     """
+    test = config_test_round()
     only = (
         [
             "--include=/runs/",
@@ -680,7 +697,8 @@ def rsync_results(
         "rsync",
         "-az",
         "--update",
-        *(f"--exclude=/{k}/" for k in REMADE),
+        *([f"--exclude=/rounds/r{test}/"] if test is not None else []),
+        *(f"--exclude=/{k}/" for k in LEFT),
         *only,
         f"{host}:{root}/",
         f"{local}/",
@@ -1088,6 +1106,24 @@ def config_runs(path: Path | None = None) -> list[str]:
         if inside and key:
             names.append(key[1])
     return names
+
+
+def config_test_round(path: Path | None = None) -> int | None:
+    """Return the workflow config's `grid_rounds.test_round`, if set.
+
+    Read as text, as `config_runs` reads the runs.
+    """
+    inside = False
+    for line in (path or CONFIG).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            inside = line.rstrip() == "grid_rounds:"
+            continue
+        found = re.match(r"^  test_round:\s*(\d+)\s*(#.*)?$", line)
+        if inside and found:
+            return int(found[1])
+    return None
 
 
 def unknown_runs(given: str) -> list[str]:

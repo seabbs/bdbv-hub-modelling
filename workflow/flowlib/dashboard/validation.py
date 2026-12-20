@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from flowlib import evaluations
+from flowlib import runs as flowruns
 
 from . import logs, stamped
 from .runs import Run
@@ -25,7 +26,7 @@ FILE = evaluations.VALIDATION_FILE
 BASE_FILE = evaluations.VALIDATION_BASE
 
 BASE_LABEL = "Zero-shot"
-"""Base Chronos-3's label in the card."""
+"""Base Chronos-3's label in the card, before its size (`index`)."""
 
 _SEEN: dict[str, tuple[Any, dict[str, Any]]] = {}
 """Each forecasts file's content, by its path (`stamped`)."""
@@ -69,7 +70,13 @@ def index(run: Run) -> dict[str, Any]:
     found = [(k, n, _load(p)) for k, n, p in files(run)]
     found = [(k, n, d) for k, n, d in found if d]
     models = [
-        {"key": k, "label": BASE_LABEL if k == "base" else k, "n": n}
+        {
+            "key": k,
+            "label": f"{BASE_LABEL} {run.size or flowruns.SIZE}"
+            if k == "base"
+            else k,
+            "n": n,
+        }
         for k, n, _ in found
     ]
     blocks = []

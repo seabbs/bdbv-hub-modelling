@@ -1090,7 +1090,8 @@ rule grid_tables:
 
 rule evidence:
     input:
-        **{n: FLOW.evidence_file(n) for n in EVIDENCE if n in EVIDENCE_NAMES},
+        # Each entry once it can be read (`ready_evidence`).
+        **{n: FLOW.evidence_file(n) for n in FLOW.ready_evidence(EVIDENCE_NAMES)},
         # The validation loss curve, the published-range rows and the
         # realism step's outputs, from workflow rules.
         **FLOW.workflow_evidence(),
@@ -1107,7 +1108,7 @@ rule evidence:
         TOOLS_ENV
     params:
         python=PYTHON,
-        args=FLOW.evidence_args(EVIDENCE_NAMES),
+        args=FLOW.evidence_args(FLOW.ready_evidence(EVIDENCE_NAMES)),
         workflow=FLOW.options(FLOW.workflow_evidence()),
         ebola=lambda w: (
             f"{FLOW.options(FLOW.ebola_evidence(w.mode))} "

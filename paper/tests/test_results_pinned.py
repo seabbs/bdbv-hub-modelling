@@ -395,19 +395,19 @@ def _nowcast_overlay() -> Figure:
 
 
 CASES: dict[str, tuple[Callable[[], Figure], str]] = {
-    "nowcast-overlay": (_nowcast_overlay, "9dfbd8952ae591d4"),
-    "ours-synthetic": (_ours_case("synthetic"), "d1969fe66be856e8"),
+    "nowcast-overlay": (_nowcast_overlay, "5b08ce2679b039eb"),
+    "ours-synthetic": (_ours_case("synthetic"), "a7f281077731963d"),
     "ours-germany-log": (
         _ours_case("germany", count_scale="log"),
-        "2685d306c18d2b02",
+        "cc60f8b7d2b02bd8",
     ),
-    "ours-germany-development": (_ours_development, "07f785d9b3726381"),
+    "ours-germany-development": (_ours_development, "22e058368b75e3a8"),
     "ours-ebola-submitted": (_ours_ebola, "a7c12c98957979e4"),
-    "hub-germany-scores": (_hub_scores_only("germany"), "fa8817d8906dc559"),
-    "hub-ebola-pairwise": (_hub_scores_only("ebola"), "89b8eac28f031cf1"),
-    "hub-germany-drawn": (_hub_germany, "d8f60ba9dcd3bb2a"),
-    "hub-ebola-drawn": (_hub_ebola(False), "f1db0a1a04f910ea"),
-    "hub-ebola-untruthed": (_hub_ebola(True), "96cbaf784d9c2a5b"),
+    "hub-germany-scores": (_hub_scores_only("germany"), "4fc7ea7b269830cc"),
+    "hub-ebola-pairwise": (_hub_scores_only("ebola"), "b2cf64f5f19b5bd4"),
+    "hub-germany-drawn": (_hub_germany, "c312b5a6249a8c4a"),
+    "hub-ebola-drawn": (_hub_ebola(False), "87b52bdce84fdb63"),
+    "hub-ebola-untruthed": (_hub_ebola(True), "b813b833f4b44a01"),
 }
 
 
