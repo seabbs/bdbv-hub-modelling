@@ -503,3 +503,53 @@ def test_a_whole_unit_waits_on_the_nowcasts_whatever_shard_ran_before(
     assert len(s.nowcast_shard(wc)) == 8
     (unit / "reference-tiny.done").touch()
     assert s.nowcast_shard(wc) == []
+
+
+FORECASTER = (
+    Path(__file__).parents[2]
+    / "packages/nowcastfoundation/src/nowcastfoundation/forecaster.py"
+)
+
+
+def test_the_nowcast_stamps_rerun_only_when_the_nowcast_cache_key_moves(
+    tmp_path,
+):
+    # The German nowcast shards' key follows only the code the nowcast
+    # cache key hashes (`forecaster._nowcast_code`): an edit elsewhere in
+    # the forecaster keeps it, so no shard reruns to find every nowcast
+    # cached; an edit to a nowcast function moves it, as the cache does.
+    source = tmp_path / "forecaster.py"
+    text = FORECASTER.read_text()
+    source.write_text(text)
+    key = scoring.nowcast_code_key(source)
+    assert key == scoring.nowcast_code_key()
+    source.write_text(text + "\n\ndef elsewhere():\n    return 1\n")
+    assert scoring.nowcast_code_key(source) == key
+    inside = text.replace("def _pack(", "def _pack(  # edited\n", 1)
+    assert inside != text
+    source.write_text(inside)
+    assert scoring.nowcast_code_key(source) != key
+
+
+def test_the_nowcast_key_follows_the_cache_key_s_code():
+    # The modules and functions are those the forecaster's nowcast cache
+    # key hashes (`_nowcast_code`), read from its source, so one added
+    # there must be added here too.
+    import ast
+
+    tree = ast.parse(FORECASTER.read_text())
+    (code,) = (
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "_nowcast_code"
+    )
+    (call,) = (
+        n
+        for n in ast.walk(code)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "module_files"
+    )
+    (loop,) = (n for n in ast.walk(code) if isinstance(n, ast.For))
+    assert tuple(ast.literal_eval(call.args[0])) == scoring.NOWCAST_MODULES
+    assert tuple(e.id for e in loop.iter.elts) == scoring.NOWCAST_FUNCTIONS
