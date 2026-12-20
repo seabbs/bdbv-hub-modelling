@@ -647,7 +647,7 @@ A single simulation's detail on the simulations page needs the live server (`wor
 
 The fine-tuning page has sections for status, workflow, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
 The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`): its steps done of the total, and each rule's jobs done, running, queued and failed against the jobs it planned.
-It reads the same log on one machine, an ssh pool and Slurm, and on Slurm it is in the snapshot the laptop copies.
+It reads the same log on one machine, an ssh pool and Slurm, and it is in the snapshot every run writes.
 Every chart has an info marker (`page/explain.json`).
 The loss section also shows each checkpoint's and base Chronos-3's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 

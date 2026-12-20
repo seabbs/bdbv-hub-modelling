@@ -124,6 +124,11 @@ def _start(path: Path, argv: list[str], env: Mapping[str, str] | None) -> int:
     return proc.pid
 
 
+def on_slurm(local: Mapping[str, str]) -> bool:
+    """Return whether this machine runs the workflow on Slurm."""
+    return (local.get("COMPUTE") or "single") == "slurm"
+
+
 def monitor_pidfile(local: Mapping[str, str]) -> Path:
     """Return the pid file of the monitor serving this machine."""
     return Path(local["ROOT"]).expanduser() / "monitor" / "serve.pid"
@@ -135,22 +140,20 @@ def ensure_monitor(
     """Start the monitor unless one is serving; return its pid.
 
     One per machine and long-lived: it outlives the runs that start it,
-    with its database in `<ROOT>/monitor/`. On a cluster (`on_cluster`)
-    none: no run reports to it (flowlib.monitor), so it starts none and
+    with its database in `<ROOT>/monitor/`. On Slurm (`on_slurm`) none:
+    no run reports to it (flowlib.monitor), so it starts none and
     returns 0.
     """
-    if on_cluster(local):
+    if on_slurm(local):
         return 0
     path = monitor_pidfile(local)
     old = _recorded(path)
     if old and serving(old, script):
         return old
     db = Path(local["ROOT"]).expanduser() / "monitor" / "panoptes.db"
-    slurm = (local.get("COMPUTE") or "single") == "slurm"
-    nice = ["nice", "-n", "19"] if slurm else []
     return _start(
         path,
-        [*nice, sys.executable, str(script)],
+        [sys.executable, str(script)],
         {"PANOPTES_DB_URL": f"sqlite:///{db}"},
     )
 
