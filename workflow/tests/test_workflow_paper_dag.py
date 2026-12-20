@@ -55,6 +55,11 @@ def test_the_paper_s_realism_reads_the_grid_s_rounds(tmp_path, target):
     assert out.returncode == 0, out.stderr + out.stdout
     for rule in ("sim_realism", "round_summaries", "germany_dev_stats"):
         assert f"rule {rule}:" in out.stdout
+    # Its settings files are inputs: a missing one is planned, never
+    # a failed glob at run time.
+    block = out.stdout.split("rule sim_realism:", 1)[1]
+    inputs = re.search(r"^\s+input: (.*)$", block, re.M)[1]
+    assert re.search(r"/rounds/r70/sims/settings-\d+\.csv", inputs)
 
 
 def test_the_paper_s_disease_table_is_a_workflow_output(tmp_path):

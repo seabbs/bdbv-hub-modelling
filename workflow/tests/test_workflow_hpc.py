@@ -189,10 +189,40 @@ def test_runs_are_listed_with_their_variant_commit_and_newest_checkpoint(
 
 def test_results_leave_what_can_be_remade(tmp_path):
     got = hpc.rsync_results("hpc", "/r", tmp_path)
-    assert "--exclude=/rounds/*/sims/" in got
-    assert "--exclude=/blocks/" in got
+    for left in ("runs/*/sims", "runs/*/train/state", "blocks", "jax-cache"):
+        assert f"--exclude=/{left}/" in got
     assert "--update" in got
     assert got[-2:] == ["hpc:/r/", f"{tmp_path}/"]
+
+
+def test_results_bring_the_rounds_simulations_home(tmp_path):
+    # The paper's simulation figures and the validation forecasts read
+    # them: counts, settings and latent paths alike.
+    got = hpc.rsync_results("hpc", "/r", tmp_path)
+    rounds = [a for a in got if a.startswith("--exclude=/rounds/")]
+    assert rounds == ["--exclude=/rounds/r74/"]
+    # Archive mode keeps the HPC's file times, so nothing older reruns.
+    assert "-az" in got
+
+
+def test_results_never_bring_the_test_round(tmp_path):
+    assert hpc.config_test_round() == 74
+    got = hpc.rsync_results("hpc", "/r", tmp_path)
+    filters = [a for a in got if a.startswith(("--include", "--exclude"))]
+    assert filters[0] == "--exclude=/rounds/r74/"
+    one = hpc.rsync_results("hpc", "/r", tmp_path, run="tiny")
+    assert "--exclude=/rounds/r74/" in one
+
+
+def test_the_test_round_is_read_from_the_config(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "runs:\n  a: {}\ngrid_rounds:\n  # test\n  rounds: [1]\n"
+        "  test_round: 12\nother:\n  test_round: 3\n"
+    )
+    assert hpc.config_test_round(config) == 12
+    config.write_text("grid_rounds:\n  rounds: [1]\n")
+    assert hpc.config_test_round(config) is None
 
 
 def test_clean_lists_only_what_can_be_remade(tmp_path):
