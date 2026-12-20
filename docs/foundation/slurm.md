@@ -20,7 +20,7 @@ task workflow:status                    # jobs, each run's step and speed, newes
 task workflow:dashboard                 # copy the dashboards every 5 minutes and serve them here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
 task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer finish
-task workflow:results                   # bring the run home: its checkpoints, scores and reports into the laptop's ROOT
+task workflow:results                   # bring the run home: its checkpoints, scores, reports and the rounds' simulations into the laptop's ROOT
 ```
 
 Each goes to the cluster named by `CLUSTER` in the laptop's `config/local.env`.

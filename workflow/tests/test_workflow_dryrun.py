@@ -1093,6 +1093,63 @@ def test_finished_units_are_kept(tmp_path):
     assert jobs["score_germany"] == 1 + _reference_units() - 1
 
 
+def test_a_unit_done_in_fewer_shards_elsewhere_is_kept(tmp_path):
+    # A unit the HPC scored whole, in one shard, comes home with its
+    # one shard's stamp; here, with more shards, it is still done.
+    _fetched(tmp_path)
+    units = tmp_path / "scores" / "germany-days"
+    (units / "shards").mkdir(parents=True)
+    (units / "shards" / "reference-0.done").write_text("")
+    (units / "reference.done").write_text("")
+    # The triangle, its shard, then the unit, as they were made.
+    triangle = tmp_path / "germany" / "COVID-19_hospitalizations.csv"
+    os.utime(triangle, (9e8, 9e8))
+    os.utime(units / "shards" / "reference-0.done", (1e9, 1e9))
+    config = {"score": {"labels": ["aaa"]}}
+    jobs = dry(tmp_path, "score", config=config)
+    shards = yaml.safe_load(CONFIG.read_text())["score"]["germany_shards"]
+    assert jobs["score_germany"] == 1 + _reference_units() - 1
+    assert jobs["score_germany_shard"] == jobs["score_germany"] * shards
+
+
+def _aged(path, text=""):
+    """Write `path`, dated long before any checkout's files."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    os.utime(path, (1e9, 1e9))
+
+
+def _data_key_moved(tmp_path):
+    """Date the data keys as made for other contents of their data."""
+    keys = sorted((tmp_path / "keys").glob("data-*.key"))
+    assert keys
+    for key in keys:
+        name = key.name.rsplit("-", 1)[0]
+        key.rename(key.with_name(f"{name}-000000000000.key"))
+
+
+def test_a_newer_checkout_of_the_line_list_trains_nothing_again(tmp_path):
+    # The real run's Sierra Leone blocks, made on the HPC, are older than
+    # the line list as this checkout dates it: kept, as its content is
+    # the same. Other content reruns them.
+    blocks = tmp_path / "runs" / "realdata" / "real" / "sierra-leone.pkl"
+    _aged(blocks)
+    assert dry(tmp_path, str(blocks)) == {}
+    _data_key_moved(tmp_path)
+    assert dry(tmp_path, str(blocks)) == {"realdata_blocks_sierra_leone": 1}
+
+
+def test_a_newer_checkout_of_the_reference_values_is_kept(tmp_path):
+    rounds = yaml.safe_load(CONFIG.read_text())["grid_rounds"]["rounds"]
+    for r in rounds:
+        _aged(tmp_path / "rounds" / f"r{r}" / "summaries" / "outbreaks.csv")
+    table = tmp_path / "rounds" / "report" / "sim-diseases.csv"
+    _aged(table)
+    assert dry(tmp_path, str(table)) == {}
+    _data_key_moved(tmp_path)
+    assert dry(tmp_path, str(table)) == {"sim_diseases": 1}
+
+
 def _local(tmp_path, *lines):
     (tmp_path / "local.env").write_text(
         "\n".join([f"ROOT={tmp_path}", "HOST_NAME=test-host", *lines]) + "\n"

@@ -16,6 +16,7 @@ from paperdata.synthetic import gather, outputs
 
 RUNNER = Path(__file__).parents[1] / "scripts" / "run_synthetic.py"
 GATHER = Path(__file__).parents[1] / "scripts" / "gather_synthetic.py"
+PRIME = Path(__file__).parents[1] / "scripts" / "prime_synthetic.py"
 
 OUTBREAKS = {9: (1, 2, 3), 10: (1, 2)}
 """Five outbreaks over two seeds' batches, `<seed>-<index>-<draw>`."""
@@ -52,12 +53,17 @@ def _sims(folder: Path) -> Path:
     return folder
 
 
-def _run(monkeypatch, sims: Path, out: Path, *extra: str) -> None:
-    """Run the runner on the sims with a cheap model."""
+def _run(
+    monkeypatch, sims: Path, out: Path | None, *extra: str, script=RUNNER
+) -> None:
+    """Run the runner on the sims with a cheap model.
+
+    The prime pass (`script` `PRIME`) takes its arguments, no `out`.
+    """
     argv = [
-        str(RUNNER),
+        str(script),
         str(sims),
-        str(out),
+        *([str(out)] if out is not None else []),
         "--seeds",
         *map(str, OUTBREAKS),
         "--models",
@@ -75,7 +81,7 @@ def _run(monkeypatch, sims: Path, out: Path, *extra: str) -> None:
         *extra,
     ]
     monkeypatch.setattr(sys, "argv", argv)
-    runpy.run_path(str(RUNNER), run_name="__main__")
+    runpy.run_path(str(script), run_name="__main__")
 
 
 def _text(path: Path) -> str:
@@ -137,3 +143,53 @@ def test_the_gather_script_joins_the_shards(tmp_path, monkeypatch):
     )
     runpy.run_path(str(GATHER), run_name="__main__")
     assert _text(gathered) == _text(whole)
+
+
+BASELINENOWCAST = ("--models", "foundation_zeroshot_baselinenowcast")
+"""A model forecasting on baselinenowcast's nowcast, at the default
+aggregation alone."""
+
+
+def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
+    tmp_path, monkeypatch
+):
+    # The prime pass (prime_synthetic.py, the runner's arguments) fits
+    # the baselinenowcast models' nowcasts into the cache, on CPUs, in
+    # shards, and forecasts nothing: Chronos-3 never runs and no table is
+    # written. The forecast run, in a size's zero-shot GPU job, then finds
+    # every nowcast it reads in the cache, by its key, a task the model
+    # cannot take among them (kept as unavailable).
+    from nowcastfoundation import forecaster as fc
+    from nowcastutils.base import ModelUnavailableError
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(fc.BASELINENOWCAST_CACHE_ENV, str(cache))
+    sims = _sims(tmp_path / "sims")
+    real = fc.FoundationModel._forecast_both
+
+    def no_chronos(*_args, **_kwargs):
+        raise AssertionError("the prime pass forecast")
+
+    monkeypatch.setattr(fc.FoundationModel, "_forecast_both", no_chronos)
+    for k in range(2):
+        fc.clear_nowcasts()
+        flags = ("--shard", str(k), "--shards", "2")
+        _run(monkeypatch, sims, None, *BASELINENOWCAST, *flags, script=PRIME)
+    assert {p.name for p in tmp_path.iterdir()} == {"cache", "sims"}
+    primed = {p.stem for p in cache.glob("*.npz")}
+    unavailable = {p.stem for p in cache.glob("*.unavailable")}
+    assert primed
+    assert unavailable
+    monkeypatch.setattr(fc.FoundationModel, "_forecast_both", real)
+    read: list[str] = []
+
+    def lookup(tri, places, task, stream, prime=False):
+        assert not prime
+        read.append(fc.nowcast_key(tri, places, task, stream))
+        raise ModelUnavailableError("stopped before Chronos-3")
+
+    monkeypatch.setattr(fc, "cached_nowcast", lookup)
+    fc.clear_nowcasts()
+    _run(monkeypatch, sims, tmp_path / "whole.csv.gz", *BASELINENOWCAST)
+    assert read
+    assert set(read) == primed | unavailable

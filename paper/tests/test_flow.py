@@ -495,6 +495,24 @@ def test_the_simulation_figures_read_only_the_training_rounds() -> None:
     assert any(f.endswith(f"counts-{seed}.csv.gz") for f in examples["counts"])
 
 
+def test_the_realism_step_reads_each_training_batch_s_settings() -> None:
+    # Each training round's settings files are the step's inputs, so a
+    # missing one is the workflow's to make, not a failed glob.
+    sim = CONFIG["simulate"]
+    rounds = CONFIG["grid_rounds"]["rounds"]
+    got = _flow().realism_inputs()["settings"]
+    want = [
+        f"{CONFIG['rounds_dir']}/r{r}/sims/settings-{s}.csv"
+        for r in rounds
+        for s in range(
+            sim["seed_base"] + 100 * r,
+            sim["seed_base"] + 100 * r + sim["batches"],
+        )
+    ]
+    assert got == want
+    assert {_round_of(f) for f in got} == set(rounds)
+
+
 def test_the_examples_are_the_example_round_s_seeds() -> None:
     examples = CONFIG["synthetic"]["examples"]
     round_ = examples["round"]
@@ -680,10 +698,31 @@ def test_the_simulations_and_their_ready_file_are_always_inputs(
     ]
 
 
-def test_each_paper_run_has_a_progress_figure_from_its_own_tables() -> None:
+def _save(run: Path, n: int) -> None:
+    """Write run `run`'s checkpoint n<n>, as its trainer saves it."""
+    where = run / "train" / f"n{n}"
+    where.mkdir(parents=True, exist_ok=True)
+    (where / "settings.json").write_text("{}")
+
+
+def _first_prefix(run: str) -> int:
+    entry = CONFIG["runs"].get(run) or {}
+    return int((entry.get("prefixes") or CONFIG["finetune"]["prefixes"])[0])
+
+
+def _final_prefix(run: str) -> int:
+    entry = CONFIG["runs"].get(run) or {}
+    return int((entry.get("prefixes") or CONFIG["finetune"]["prefixes"])[-1])
+
+
+def test_each_paper_run_has_a_progress_figure_from_its_own_tables(
+    tmp_path: Path,
+) -> None:
     # The live run and each comparison's run, each reading only its own
     # reports.
-    flow = _flow()
+    flow = _flow(runs_dir=str(tmp_path / "runs"))
+    for run in flow.progress_runs():
+        _save(tmp_path / "runs" / run, _first_prefix(run))
     runs = flow.progress_runs()
     assert runs == list(
         dict.fromkeys(
@@ -711,6 +750,43 @@ def test_each_paper_run_has_a_progress_figure_from_its_own_tables() -> None:
         assert all(f"/runs/{run}/reports/" in f for f in files.values())
     outputs = flow.outputs(SimpleNamespace(mode="development", study=""))
     assert flow.progress_figure("development", runs[0]) in outputs
+
+
+def test_a_run_s_validation_scores_wait_on_its_first_checkpoint(
+    tmp_path: Path,
+) -> None:
+    # Zero-shot on a run's validation simulations is keyed by its first
+    # checkpoint's settings: before it is saved there is nothing to
+    # score, and asking for the table would train the run here.
+    flow = _flow(runs_dir=str(tmp_path))
+    run = CONFIG["live_run"]
+    assert "validation" not in flow.progress_files(run)
+    _save(tmp_path / run, _first_prefix(run))
+    assert flow.progress_files(run)["validation"] == (
+        f"{tmp_path}/{run}/reports/validation-scores.csv"
+    )
+
+
+def test_the_block_combinations_wait_on_their_run_s_final_checkpoint(
+    tmp_path: Path,
+) -> None:
+    # The realised shares are of a run's whole training: read from its
+    # final checkpoint once saved, pending before, never trained here.
+    runs = tmp_path / "runs"
+    table = f"{runs}/nobiases/train/block-combinations.csv"
+    evidence = {
+        "block_combinations": {"file": table},
+        "checkpoint_scores": {"file": f"{runs}/comparison.csv"},
+    }
+    config = copy.deepcopy(CONFIG)
+    config["runs_dir"] = str(runs)
+    flow = PaperFlow(config, evidence, "2026-08-01")
+    names = ["block_combinations", "checkpoint_scores"]
+    assert flow.ready_evidence(names) == ["checkpoint_scores"]
+    _save(runs / "nobiases", _final_prefix("nobiases") // 2)
+    assert flow.ready_evidence(names) == ["checkpoint_scores"]
+    _save(runs / "nobiases", _final_prefix("nobiases"))
+    assert flow.ready_evidence(names) == names
 
 
 def test_without_runs_a_progress_figure_reads_the_stored_tables(
