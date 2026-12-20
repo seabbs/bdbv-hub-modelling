@@ -278,3 +278,13 @@ test = "packages/nowcastfoundation/tests/test_nowcast_cache_unavailable.py::test
 "nowcastfoundation.forecaster:_keep_unavailable" = ["", "3516df5f2d0dbfd9"]
 "nowcastfoundation.forecaster:_unavailable" = ["", "f382ec69c99c8ea4"]
 "nowcastfoundation.forecaster:cached_nowcast" = ["477af858bc014209", "6c69f87a76b804d1"]
+
+# The fine-tuning configs are found from the repository root, so a run
+# from any folder reads the files a run from the root always read.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_configs_are_the_repository_s_from_any_folder"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:COMPARED_CONFIG" = ["42da1be5f8d4c565", "8daedfae60ecbf86"]
+"nowcastfoundation.forecaster:FINETUNED_CONFIG" = ["35529e0f9f82f054", "11277f4b4521a929"]
+"nowcastfoundation.forecaster:ROOT" = ["", "a2cdadfc5f37b1f3"]
