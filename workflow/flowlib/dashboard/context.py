@@ -88,15 +88,24 @@ def workflow_runs(
     return spec.load_runs([(n, root / "runs" / n) for n in chosen])
 
 
+def _mtime(path: Path) -> float:
+    """Return when `path` itself last changed, 0 if it has gone."""
+    try:
+        return path.lstat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def active_runs(known: Sequence[str], root: Path) -> list[str]:
     """Return the runs of `known` that have trained under `root`.
 
-    The most recently active first, by the newest file in its `train/`.
+    The most recently active first, by the newest entry in its `train/`
+    (a link by its own time, so one whose target is gone still counts).
     """
 
     def last(name: str) -> float:
         train = root / "runs" / name / "train"
-        return max((p.stat().st_mtime for p in train.iterdir()), default=0.0)
+        return max((_mtime(p) for p in train.iterdir()), default=0.0)
 
     found = [n for n in known if (root / "runs" / n / "train").is_dir()]
     return sorted(found, key=last, reverse=True)
