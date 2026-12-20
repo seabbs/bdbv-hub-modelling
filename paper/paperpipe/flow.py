@@ -465,18 +465,34 @@ class PaperFlow:
     def realism_inputs(self) -> dict[str, Any]:
         """Return the realism step's inputs.
 
-        The grid's training rounds' summaries and the German development
-        half's statistics (workflow rules round_summaries and
-        germany_dev_stats).
+        The grid's training rounds' summaries, each of their batches'
+        settings (`round_seeds`; none without `simulate`) and the German
+        development half's statistics (workflow rules round_summaries,
+        simulate_batch and germany_dev_stats).
         """
         where = self.rounds_dir
+        rounds = self.config["grid_rounds"]["rounds"]
         return {
             "germany": f"{where}/report/germany-dev.csv",
-            "rounds": [
-                f"{where}/r{r}/summaries/outbreaks.csv"
-                for r in self.config["grid_rounds"]["rounds"]
+            "rounds": [f"{where}/r{r}/summaries/outbreaks.csv" for r in rounds],
+            "settings": [
+                f"{where}/r{r}/sims/settings-{s}.csv"
+                for r in rounds
+                for s in self.round_seeds(r)
             ],
         }
+
+    def round_seeds(self, round_: int) -> range:
+        """Return round `round_`'s batch seeds.
+
+        `simulate`'s `seed_base` + 100 r on, `batches` of them; none
+        without `simulate`.
+        """
+        sim = self.config.get("simulate")
+        if not sim:
+            return range(0)
+        first = sim["seed_base"] + 100 * int(round_)
+        return range(first, first + sim["batches"])
 
     def summary_files(self) -> dict[str, list[str]]:
         """Return the main simulation figure's inputs, by kind.
@@ -900,10 +916,8 @@ class PaperFlow:
         """
         examples = self.synthetic["examples"]
         sims = [str(examples["main"]), *(str(s) for s, _ in examples["picks"])]
-        sim = self.config.get("simulate")
-        if sim:
-            first = sim["seed_base"] + 100 * self.example_round()
-            seeds = range(first, first + sim["batches"])
+        if self.config.get("simulate"):
+            seeds = self.round_seeds(self.example_round())
             for name in sims:
                 if int(name.split("-")[0]) not in seeds:
                     raise ValueError(
