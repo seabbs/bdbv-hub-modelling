@@ -17,18 +17,27 @@ same origins, so the scores break down by aggregation at a fraction of
 the cost. A model that
 is not registered stops the run, and so does a fine-tuned checkpoint that
 cannot be fetched, so give the run a token, `GH_TOKEN=$(gh auth token)`.
+
+With `--workers N` the run's outbreaks are split over N processes, each
+a shard of the run's shard, then gathered: what one process writes. On a
+GPU of its own each pass is small, so one process leaves the card idle
+while it prepares the next, and N keep it fed.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import os
+import shutil
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pandas as pd
 
-from paperdata.synthetic import write
+from paperdata.synthetic import gather, write
 from paperdata.synthetic_runner import (
     AGGREGATIONS,
     COLUMNS,
@@ -62,6 +71,88 @@ def _cpu(threads: int) -> None:
     torch.set_num_threads(threads)
 
 
+def _worker_argv(
+    args: argparse.Namespace, k: int, out: Path
+) -> list[str]:
+    """Return worker `k`'s command: shard `k` of the run's shard's outbreaks.
+
+    The run's shard `s` of `S` is every `S`th outbreak from the `s`th; its
+    worker `k` of `N` takes every `N`th of those from the `k`th, shard
+    `s + S * k` of `S * N`, on its share of the threads.
+    """
+    n = args.workers
+    return [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(args.sim_dir),
+        str(out),
+        "--seeds",
+        *map(str, args.seeds),
+        "--models",
+        *args.models,
+        *(["--outbreaks", str(args.outbreaks)] if args.outbreaks else []),
+        "--origins",
+        str(args.origins),
+        "--samples",
+        str(args.samples),
+        "--seed",
+        str(args.seed),
+        "--draw",
+        str(args.draw),
+        "--device",
+        args.device,
+        "--threads",
+        str(max(1, args.threads // n)),
+        "--aggregations",
+        *args.aggregations,
+        "--aggregation-outbreaks",
+        str(args.aggregation_outbreaks),
+        "--shard",
+        str(args.shard + args.shards * k),
+        "--shards",
+        str(args.shards * n),
+    ]
+
+
+def _over_workers(args: argparse.Namespace) -> None:
+    """Forecast the shard over `--workers` processes and gather them.
+
+    Each worker writes its outbreaks beside `args.out`, in a folder the
+    gather then removes. A failed worker stops the others and the run.
+    """
+    folder = args.out.parent / f".{args.out.name}.workers"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    parts = [folder / f"{k}.csv.gz" for k in range(args.workers)]
+    # The workers import `paperdata` as this process does.
+    env = dict(os.environ)
+    paper = str(Path(__file__).resolve().parents[1])
+    env["PYTHONPATH"] = os.pathsep.join(
+        p for p in (paper, env.get("PYTHONPATH")) if p
+    )
+    procs = [
+        subprocess.Popen(_worker_argv(args, k, part), env=env)  # noqa: S603
+        for k, part in enumerate(parts)
+    ]
+    while True:
+        codes = [p.poll() for p in procs]
+        failed = next((k for k, code in enumerate(codes) if code), None)
+        if failed is not None or None not in codes:
+            break
+        time.sleep(1)
+    if failed is not None:
+        for p in procs:
+            if p.poll() is None:
+                p.terminate()
+            p.wait()
+        shutil.rmtree(folder, ignore_errors=True)
+        raise SystemExit(
+            f"Worker {failed} of {len(procs)} failed ({codes[failed]})."
+        )
+    gather(parts, args.out)
+    shutil.rmtree(folder)
+
+
 def main() -> None:
     """Forecast each held-out outbreak with each model."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -85,10 +176,16 @@ def main() -> None:
     parser.add_argument("--aggregation-outbreaks", type=int, default=8)
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args()
     if not 0 <= args.shard < args.shards:
         parser.error(f"--shard must be in 0..{args.shards - 1}.")
+    if args.workers < 1:
+        parser.error("--workers must be 1 or more.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if args.workers > 1:
+        _over_workers(args)
+        return
     if args.device == "cpu":
         _cpu(args.threads)
 
