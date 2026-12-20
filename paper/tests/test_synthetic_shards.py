@@ -150,7 +150,8 @@ def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
     # `--prime` fits the baselinenowcast models' nowcasts into the cache,
     # on CPUs, in shards, and forecasts nothing: Chronos-3 never runs and
     # no table is written. The forecast run, in a size's zero-shot GPU
-    # job, then finds every nowcast it reads in the cache, by its key.
+    # job, then finds every nowcast it reads in the cache, by its key, a
+    # task the model cannot take among them (kept as unavailable).
     from nowcastfoundation import forecaster as fc
     from nowcastutils.base import ModelUnavailableError
 
@@ -172,7 +173,9 @@ def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
         outs.append(out)
     assert not any(o.exists() for o in outs)
     primed = {p.stem for p in cache.glob("*.npz")}
+    unavailable = {p.stem for p in cache.glob("*.unavailable")}
     assert primed
+    assert unavailable
     monkeypatch.setattr(fc.FoundationModel, "_forecast_both", real)
     read: list[str] = []
 
@@ -185,4 +188,4 @@ def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
     fc.clear_nowcasts()
     _run(monkeypatch, sims, tmp_path / "whole.csv.gz", *BASELINENOWCAST)
     assert read
-    assert set(read) == primed
+    assert set(read) == primed | unavailable
