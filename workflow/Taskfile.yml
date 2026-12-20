@@ -305,7 +305,7 @@ tasks:
 
   dashboard-snapshot:
     dir: ..
-    desc: Write both dashboards once as files (<DASHBOARD_ROOT>/reports/dashboard-snapshot/), as a cluster run does every 10 minutes
+    desc: Write both dashboards once as files (<DASHBOARD_ROOT>/reports/dashboard-snapshot/), as a cluster run does every 5 minutes
     vars:
       ROOT:
         sh: python3 workflow/flowlib/localconfig.py DASHBOARD_ROOT

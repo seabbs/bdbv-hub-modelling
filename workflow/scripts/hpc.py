@@ -84,6 +84,7 @@ CHECKOUT = Path(__file__).parents[2]
 sys.path.insert(0, str(CHECKOUT / "workflow"))
 
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
+from flowlib.dashboard.serve import CLUSTER_EVERY  # noqa: E402
 
 CONTROLLER = ("--cpus-per-task=1", "--mem=4G", "--time=7-00:00:00")
 """The controller job's request: it only plans and submits jobs."""
@@ -864,7 +865,7 @@ def release(o: argparse.Namespace) -> int:
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
-def dashboard(every: float = 300) -> int:
+def dashboard(every: float = CLUSTER_EVERY) -> int:
     """Copy the dashboards every `every` seconds and serve them here."""
     cfg = localconfig.read()
     host, path = cluster(cfg)
