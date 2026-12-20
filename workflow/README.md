@@ -68,12 +68,11 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:dashboard-write` | Write both dashboards once as files, where the run lives. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
-| `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
-| `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, on the HPC (`CLUSTER`) from a laptop: the checkout to this pushed commit, the doctor, the controller on two GPUs. `LOCAL=1` trains here. Any other name is an error. |
+| `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, where the run lives (see [Where the run lives](#where-the-run-lives)). Any other name is an error. |
 | `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
-| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the HPC run; `LOCAL=1` for a run here. |
-| `task workflow:hpc-setup` | Set up the cluster's checkout from a laptop. |
-| `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
+| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the run, where it lives. |
+| `task workflow:setup` | Ready the checkout the run lives in. |
+| `task workflow:clean` | Remove what can be remade under the run's ROOT, where it lives. |
 | `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
 | `task workflow:monitor` | Serve the job monitor. |
 | `task workflow:dag -- NAME=TARGET` | Build a target's graphs for the monitor's `/dag/` page. |
@@ -824,16 +823,36 @@ A tick may run `simulate`, `push`, `finetune`, `score`, `land` and `publish`.
 
 On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and paper every 6 hours and whenever `evidence/` changes on main.
 
+## Where the run lives
+
+The tasks that start and watch a run act where it lives, on any backend.
+`CLUSTER=<ssh host>:<checkout>` in `config/local.env` names another host, a Slurm cluster's login node or any machine running the workflow.
+Empty, the run is on this machine.
+Each task reads that checkout's own `config/local.env`, so its `ROOT` and `COMPUTE` decide what it does.
+
+| Task | With `COMPUTE=slurm` there | With `single` or `ssh` there |
+|---|---|---|
+| `task workflow:setup` | On another host, its checkout to this pushed commit first. Then `uv sync`, the data and Chronos-3, the doctor. | The same. |
+| `task workflow:train`, `task workflow:<run>` | On another host, its checkout to this pushed commit, then the controller of `TARGET` submitted as a Slurm job. On the login node, the submit. | On another host, its checkout to this pushed commit, then its coordinator (`task workflow:run TARGET=`) started detached. Here, `TARGET`'s task. |
+| `task workflow:status` | The controllers and jobs, then each run's checkpoint, step, speed and scoring. | Each run's checkpoint, step, speed and scoring. |
+| `task workflow:logs` | The newest controller log and the run's newest trainer log. | The same: the coordinator's log is its controller log. |
+| `task workflow:stop` | The controller and its scoring jobs; sims and trainers finish. | The coordinator, after its running tick. |
+| `task workflow:results`, `task workflow:release-checkpoint` | From another host, the run brought home first. | The same. |
+| `task workflow:dashboard`, `task workflow:dashboard-write` | The snapshot, copied from another host or served here. | The same. |
+| `task workflow:clean` | What can be remade under its `ROOT`. | The same. |
+
+`LOCAL=1` acts on this machine's run whatever `CLUSTER` says.
+
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
 The set-up, each run's commands, the settings and troubleshooting are on the docs site: [Run on a Slurm cluster](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/) (`docs/foundation/slurm.md`).
 
-`task workflow:dashboard` on the laptop serves the run's dashboards, copied every 5 minutes; its Workflow section shows the run's steps done and each rule's jobs done, running, queued and failed.
+`task workflow:dashboard` serves the run's dashboards, copied every 5 minutes; its Workflow section shows the run's steps done and each rule's jobs done, running, queued and failed.
 
-After an HPC run, `task workflow:results` brings it home; the paper and releases then build from it.
-It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out (simulations, trainer state, blocks and caches stay behind), with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
-It never overwrites a newer file on the laptop and deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
+After a run on another host, `task workflow:results` brings it home; the paper and releases then build from it.
+It copies what the run keeps into this machine's own ROOT, as the host lays it out (simulations, trainer state, blocks and caches stay behind), with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
+It never overwrites a newer file here and deletes nothing, and it stops, naming the run, where a run here has checkpoints of other settings than the host's.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 

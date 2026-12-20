@@ -1,66 +1,77 @@
-"""Run the workflow on a Slurm cluster from a laptop.
+"""Start, watch and bring home a workflow run, wherever it lives.
 
-On the laptop, `CLUSTER` in config/local.env names the cluster as
-`<ssh host>:<checkout on the cluster>`. Every laptop command reaches the
-cluster over ssh with it, and reads the cluster's ROOT from that
-checkout's own config/local.env, so none needs a path typed.
+`CLUSTER` in config/local.env names the host a run lives on as
+`<ssh host>:<checkout there>`: a Slurm cluster's login node or any
+machine running the workflow. Empty, the run is on this machine. Each
+command acts where the run lives, over ssh with it, and reads that
+checkout's own config/local.env (its ROOT, its COMPUTE), so none needs a
+path typed or a backend named. The host's COMPUTE picks how: on Slurm
+the controller job and its jobs, elsewhere the coordinator
+(workflow/scripts/coordinate.py).
 
-On the laptop (`task workflow:<command>`; each with `--local`, the
-task's LOCAL=1, does the same for a run on this machine instead):
+From any machine (`task workflow:<command>`; the task's LOCAL=1 empties
+CLUSTER, for the run on this machine):
 
-    hpc.py setup     clone or update the cluster's checkout to this commit,
-                     uv sync, fetch the data and Chronos-3, run the doctor
+    hpc.py setup     ready the run's checkout: on a host, clone or update
+                     it to this commit first; uv sync, fetch the data and
+                     Chronos-3, run the doctor
     hpc.py train [--run R | --runs "A B"] [--target T] [--ref R]
                      [--variant V] [--share S] [--parallel-runs N]
                      [--fresh "A,B"]
-                     update the checkout (REF: a worktree of its own),
-                     then submit (below), with the same options the local
-                     tasks take (flowlib.variants); FRESH runs train from
-                     step 0, their checkpoints moved aside (`start_afresh`)
-    hpc.py status    the controllers by variant, the jobs, and each run's
-                     variant, commit, newest checkpoint, trainer step and
-                     speed, and its checkpoints scored
+                     on a host, update its checkout (REF: a worktree of
+                     its own), then submit there (below); here, submit on
+                     Slurm, else run the target's task. With the same
+                     options the local tasks take (flowlib.variants);
+                     FRESH runs train from step 0, their checkpoints moved
+                     aside (`start_afresh`)
+    hpc.py status    on Slurm the controllers by variant and the jobs;
+                     each run's variant, commit, newest checkpoint,
+                     trainer step and speed, and its checkpoints scored
     hpc.py dashboard [--run R]  serve the dashboard's snapshot here, copied
                      every 5 minutes from where the run lives
     hpc.py dashboard-write [--run R]  write the snapshot once, where the
                      run lives
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
-    hpc.py stop [--variant V]  stop the controller (of one variant); work
-                     jobs already running finish
-    hpc.py results [--run R]  copy what the HPC run keeps (not simulations
-                     or caches; of run R alone if given) into this
-                     machine's ROOT, as the HPC lays it out, with the
-                     staged copies of its checkpoints, so the paper,
+    hpc.py stop [--variant V]  on Slurm stop the controller (of one
+                     variant), work jobs already running finishing;
+                     elsewhere stop the coordinator after its tick
+    hpc.py results [--run R]  copy what the run on a host keeps (not
+                     simulations or caches; of run R alone if given) into
+                     this machine's ROOT, as the host lays it out, with
+                     the staged copies of its checkpoints, so the paper,
                      dashboard and releases read it as a run here. It
                      never overwrites a newer file here, deletes nothing,
                      and stops on a run whose checkpoints here have other
-                     settings than the HPC's
+                     settings than the host's
     hpc.py release --run R [--ck DIR] [--force] [--dry-run]
-                     bring run R home (`results --run R`; DIR too, where
-                     it is under the HPC's ROOT), then release its
-                     reported checkpoint, or the staged copy DIR to its
-                     -dev release, with this machine's gh, as the HPC's
-                     login node has none. Without CLUSTER, or with
-                     --local, the release alone
+                     bring run R home from its host (`results --run R`;
+                     DIR too, where it is under the host's ROOT), then
+                     release its reported checkpoint, or the staged copy
+                     DIR to its -dev release, with this machine's gh, as
+                     a cluster's login node has none. With the run here,
+                     the release alone
+    hpc.py clean [--yes]  list, and remove, what can be remade under the
+                     run's ROOT, once results are back
 
-On the cluster's login node:
+On the host the run lives on (sent by `train`):
 
-    hpc.py login-submit [TARGET]  doctor, data fetch, the FRESH runs'
-                     progress moved aside, then sbatch the controller
-                     (1 core, 4 GB, 7 days), with the code checked by git
-                     here passed to it (flowlib.codestate)
-    hpc.py clean [--yes]  remove what can be remade, once results are back
+    hpc.py login-submit [TARGET]  on Slurm: doctor, data fetch, the FRESH
+                     runs' progress moved aside, then sbatch the
+                     controller (1 core, 4 GB, 7 days), with the code
+                     checked by git here passed to it (flowlib.codestate).
+                     Elsewhere: doctor, FRESH, then the coordinator of
+                     TARGET, detached
 
 In the controller job:
 
     hpc.py controller [TARGET]  run the target, again while work is
                      left, so every run of train_runs trains in turn
 
-The login node runs only these steps and the fetches, which need the
-internet the nodes lack. Snakemake runs in the controller job and submits
-the work. Where a job cannot submit jobs (`sbatch` refused inside a
-job), the controller runs on the login node under `nice -n 19` instead,
+On Slurm the login node runs only these steps and the fetches, which need
+the internet the nodes lack. Snakemake runs in the controller job and
+submits the work. Where a job cannot submit jobs (`sbatch` refused inside
+a job), the controller runs on the login node under `nice -n 19` instead,
 and `login-submit` says so.
 """
 
@@ -232,21 +243,29 @@ def update_command(path: str, url: str, commit: str) -> str:
     )
 
 
+SETUP = (
+    "uv sync --all-groups",
+    "{ [ -f config/local.env ] || cp config/local.env.example "
+    "config/local.env; }",
+    "task workflow:fetch",
+    'HF_HOME="$(python3 workflow/flowlib/machine.py hf-home)" ' + CHRONOS,
+    "python3 workflow/flowlib/doctor.py",
+)
+"""The steps readying a checkout to run the workflow."""
+
+
 def setup() -> int:
-    """Bring the cluster to this commit and ready it (laptop)."""
-    host, path = cluster(localconfig.read())
-    commit, url = pushed_commit()
-    steps = " && ".join(
-        [
-            "uv sync --all-groups",
-            "{ [ -f config/local.env ] || cp config/local.env.example "
-            "config/local.env; }",
-            "task workflow:fetch",
-            'HF_HOME="$(python3 workflow/flowlib/machine.py hf-home)" '
-            + CHRONOS,
-            "python3 workflow/flowlib/doctor.py",
-        ]
-    )
+    """Ready the checkout the run lives in.
+
+    On another host (`where`), first bring its checkout to this pushed
+    commit; here, this checkout as it is.
+    """
+    steps = " && ".join(SETUP)
+    there = where(localconfig.read())
+    if there is None:
+        return subprocess.run(["bash", "-c", steps], cwd=CHECKOUT).returncode
+    host, path = there
+    commit, url = pushed_commit("HEAD")
     command = f"{update_command(path, url, commit)} && {steps}"
     return subprocess.run(
         ["ssh", host, f"bash -lc {shlex.quote(command)}"]
@@ -576,14 +595,46 @@ def clean_markers(
     return None
 
 
+def start_coordinator(cfg: Mapping[str, str], target: str) -> int:
+    """Start the run on a host without Slurm: its coordinator, detached.
+
+    After the doctor, the runs `FRESH` names move aside (`start_afresh`),
+    then `task workflow:run TARGET=<target>` starts in a session of its
+    own, logging to `<ROOT>/logs/controller-<time>.log` (`logs` reads
+    it); `stop` ends it after its running tick.
+    """
+    fresh = fresh_runs(os.environ.pop("FRESH", ""))
+    text, code = doctor.report(doctor.checks())
+    print(text)
+    if code:
+        return code
+    root = Path(cfg["ROOT"]).expanduser()
+    if fresh:
+        print(start_afresh(root, fresh))
+    logs = root / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log = logs / f"controller-{int(time.time())}.log"
+    print(f"The run's coordinator starts here; its log: {log}")
+    with log.open("w") as out:
+        subprocess.Popen(
+            ["task", "workflow:run", f"TARGET={target}"],
+            cwd=CHECKOUT, stdout=out, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, start_new_session=True,
+        )  # fmt: skip
+    return 0
+
+
 def login_submit(target: str) -> int:
     """Check, fetch and submit the controller (login node).
 
     The runs `FRESH` names start their training afresh here, once a
     submit (`start_afresh`), unless a trainer of theirs is queued or
     running; the controller is not passed `FRESH`, so its passes and
-    retries resume.
+    retries resume. On a host without Slurm the run's coordinator
+    starts instead (`start_coordinator`).
     """
+    if not slurm(localconfig.read()):
+        return start_coordinator(localconfig.read(), target)
     os.environ.update(OFFLINE)
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
     cfg = localconfig.read()
@@ -665,7 +716,7 @@ def rsync_results(
 ) -> list[str]:
     """Return the rsync copying what a run keeps (not `REMADE`) here.
 
-    The HPC's ROOT into this machine's, run `run`'s folder alone if
+    The host's ROOT into this machine's, run `run`'s folder alone if
     given. Never over a newer file here (`--update`), and deleting
     nothing.
     """
@@ -695,7 +746,7 @@ def rsync_staged(
 ) -> list[str]:
     """Return the rsync copying the staged copies `tags` here.
 
-    From the HPC checkout's `ENDPOINTS` into this one's, never over a
+    From the host checkout's `ENDPOINTS` into this one's, never over a
     newer file.
     """
     return [
@@ -710,7 +761,7 @@ def rsync_staged(
 
 
 def rsync_folder(host: str, remote: str, local: Path) -> list[str]:
-    """Return the rsync copying folder `remote` on the HPC to `local`."""
+    """Return the rsync copying folder `remote` on the host to `local`."""
     return ["rsync", "-az", "--update", f"{host}:{remote}/", f"{local}/"]
 
 
@@ -718,7 +769,7 @@ def run_hashes(root: Path | str, run: str = "") -> dict[str, str]:
     """Return the settings hash of each checkpoint under `root`'s runs.
 
     Keyed by the checkpoint's folder under `root`, of run `run` alone if
-    given, trainer state left out. The HPC runs it from its source
+    given, trainer state left out. The host runs it from its source
     (`hashes_command`), so it reads with the standard library alone.
     """
     import json
@@ -758,7 +809,7 @@ def clashes(here: Mapping[str, str], there: Mapping[str, str]) -> list[str]:
     """Return the runs with checkpoints on both machines of other settings.
 
     A run clashes where a checkpoint on both has another hash on each,
-    or where no hash of its checkpoints here is one of the HPC's.
+    or where no hash of its checkpoints here is one of the host's.
     """
 
     def by_run(hashes: Mapping[str, str]) -> dict[str, dict[str, str]]:
@@ -791,11 +842,11 @@ def staged_tags(root: Path, run: str = "") -> list[str]:
 
 
 def results(run: str = "") -> int:
-    """Copy what the HPC run keeps into this machine's ROOT.
+    """Copy what the run on its host keeps into this machine's ROOT.
 
     Run `run`'s alone if given, then its checkpoints' staged copies
     (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
-    here has checkpoints of other settings than the HPC's (`clashes`).
+    here has checkpoints of other settings than the host's (`clashes`).
     """
     cfg = localconfig.read()
     host, path = cluster(cfg)
@@ -812,7 +863,7 @@ def results(run: str = "") -> int:
     if bad := clashes(run_hashes(here, run), there):
         print(
             f"{', '.join(bad)}: the run under {here}/runs has checkpoints "
-            "of other settings than the HPC's; move it aside, then copy "
+            "of other settings than the host's; move it aside, then copy "
             "again",
             file=sys.stderr,
         )
@@ -843,16 +894,16 @@ def release_command(run: str, ck: str = "", **flags: bool) -> list[str]:
 def release(o: argparse.Namespace) -> int:
     """Release run `o.run`'s checkpoint with this machine's gh.
 
-    With CLUSTER set and not `o.local`, the run is brought home first
-    (`results`), and the staged copy `o.ck`, where it is under the HPC's
-    ROOT, to the same place under this machine's; a copy elsewhere is
-    one here. A failed copy releases nothing.
+    Where the run lives on another host (`where`), it is brought home
+    first (`results`), and the staged copy `o.ck`, where it is under the
+    host's ROOT, to the same place under this machine's; a copy elsewhere
+    is one here. A failed copy releases nothing.
     """
     if not o.run:
         raise SystemExit("give the run: RUN=<run>")
     cfg = localconfig.read()
     ck = o.ck
-    if cfg.get("CLUSTER") and not o.local:
+    if where(cfg) is not None:
         if done := results(o.run):
             return done
         host, path = cluster(cfg)
@@ -968,6 +1019,38 @@ def status_command() -> str:
         f'squeue -u "$USER" -h -o "%j %T" | grep "^{JOB_PREFIX}" | '
         f"grep -v controller | {FAMILY_SED} | sort | uniq -c; "
         "python3 workflow/scripts/hpc.py runs"
+    )
+
+
+def slurm(cfg: Mapping[str, str]) -> bool:
+    """Return whether this machine runs the workflow on Slurm."""
+    return (cfg.get("COMPUTE") or "single") == "slurm"
+
+
+def on_slurm(command: str, otherwise: str = ":") -> str:
+    """Return the shell running `command` where the run is on Slurm.
+
+    Else `otherwise`. The checkout it runs in says, from its own
+    `COMPUTE`, so one command serves every backend, here or on a host.
+    """
+    ask = "python3 workflow/flowlib/localconfig.py COMPUTE"
+    return f'if [ "$({ask})" = slurm ]; then {command}; else {otherwise}; fi'
+
+
+def status_shell() -> str:
+    """Return the shell showing the run: its Slurm jobs, and each run."""
+    return on_slurm(status_command(), "python3 workflow/scripts/hpc.py runs")
+
+
+def stop_shell(variant: str = "") -> str:
+    """Return the shell stopping the run's controller, on any backend.
+
+    On Slurm `stop_command`; elsewhere the coordinator's stop file, which
+    ends it after its running tick.
+    """
+    return on_slurm(
+        stop_command(variant),
+        "mkdir -p output && touch output/coordinator.stop",
     )
 
 
@@ -1104,21 +1187,31 @@ def clean(yes: bool) -> int:
     if not yes:
         print(
             "Copy the results back first (task workflow:results on the "
-            "laptop), then: task workflow:hpc-clean -- --yes"
+            "machine they go to), then: task workflow:clean -- --yes"
         )
     return 0
 
 
-def _remote(command_of_root: str | None, command: str = "") -> int:
-    host, path = cluster(localconfig.read())
-    if command_of_root is not None:
-        root = remote_value(host, path, "ROOT")
-        command = command_of_root.format(root=root)
+def at_run(command_of_root: str) -> int:
+    """Run shell `command_of_root` in the checkout the run lives in.
+
+    Its `{root}` filled with that checkout's ROOT: on another host
+    (`where`) over ssh, here with bash.
+    """
+    cfg = localconfig.read()
+    there = where(cfg)
+    if there is None:
+        root = str(Path(cfg["ROOT"]).expanduser())
+        command = command_of_root.replace("{root}", root)
+        return subprocess.run(["bash", "-c", command], cwd=CHECKOUT).returncode
+    host, path = there
+    root = remote_value(host, path, "ROOT")
+    command = command_of_root.replace("{root}", root)
     return subprocess.run(on_cluster(host, path, command)).returncode
 
 
-def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
-    """Return the options and the arguments past them (the dashboard's)."""
+def _options(rest: list[str]) -> argparse.Namespace:
+    """Return the options of a command that acts where the run lives."""
     p = argparse.ArgumentParser(prog="hpc.py")
     for name in (
         "target",
@@ -1132,13 +1225,13 @@ def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
     ):
         p.add_argument(f"--{name}", default="")
     p.add_argument("--lines", type=int, default=LINES)
-    p.add_argument("--local", action="store_true")
     # `release`: a staged copy for the -dev release, and the release's
-    # own options.
+    # own options; `clean`: remove, not only list.
     p.add_argument("--ck", default="")
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
-    return p.parse_known_args(rest)
+    p.add_argument("--yes", action="store_true")
+    return p.parse_args(rest)
 
 
 def config_runs(path: Path | None = None) -> list[str]:
@@ -1166,49 +1259,70 @@ def unknown_runs(given: str) -> list[str]:
     return [r for r in given.split() if r not in known]
 
 
-def local_command(what: str, o: argparse.Namespace) -> list[str]:
-    """Return the command a laptop command runs for a run on this machine.
+def train(o: argparse.Namespace) -> int:
+    """Start the runs where the run lives.
 
-    `train` the target's task with the runs; `logs` the logs under
-    ROOT; `stop` the coordinator's stop file; `status` and `results` run
-    nothing (`main` prints them).
+    On another host (`where`), its checkout at this pushed commit, then
+    its submit (`login_submit`). Here on Slurm, the submit; here
+    elsewhere, the target's task in the foreground, the runs `FRESH`
+    names moved aside first.
     """
-    if what == "train":
-        given = (
-            ("RUNS", o.runs or o.run),
-            ("VARIANT", o.variant),
-            ("PARALLEL_RUNS", o.parallel_runs),
+    cfg = localconfig.read()
+    target = o.target or "finetune"
+    runs = o.runs or o.run
+    if where(cfg) is not None:
+        return submit(
+            target,
+            o.share,
+            o.ref,
+            o.variant,
+            runs,
+            o.parallel_runs,
+            o.fresh,
         )
-        return [
-            "task",
-            f"workflow:{o.target or 'finetune'}",
-            *(f"{k}={v}" for k, v in given if v),
-        ]
-    if what == "logs":
-        root = str(Path(localconfig.read()["ROOT"]).expanduser())
-        return ["bash", "-c", logs_command(root, o.run, o.lines)]
-    if what == "stop":
-        return [
-            "bash",
-            "-c",
-            "mkdir -p output && touch output/coordinator.stop",
-        ]
-    return []
+    given = (
+        ("RUNS", runs),
+        ("VARIANT", o.variant),
+        ("PARALLEL_RUNS", o.parallel_runs),
+    )
+    if slurm(cfg):
+        os.environ.update(
+            {k: v for k, v in (*given, ("HPC_SHARE", o.share)) if v}
+        )
+        if o.fresh:
+            os.environ["FRESH"] = o.fresh
+        return login_submit(target)
+    if o.fresh:
+        root = Path(cfg["ROOT"]).expanduser()
+        print(start_afresh(root, fresh_runs(o.fresh)))
+    command = [
+        "task",
+        f"workflow:{target}",
+        *(f"{k}={v}" for k, v in given if v),
+    ]
+    return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
-def _local(what: str, o: argparse.Namespace) -> int:
-    """Run a laptop command for a run on this machine (`local_command`)."""
-    root = Path(localconfig.read()["ROOT"]).expanduser()
-    if what == "status":
-        print(runs_summary(root))
-        return 0
-    if what == "results":
+def clean_where(yes: bool) -> int:
+    """List, and with `yes` remove, what can be remade where the run is."""
+    there = where(localconfig.read())
+    if there is None:
+        return clean(yes)
+    host, path = there
+    command = "python3 workflow/scripts/hpc.py clean" + (
+        " --yes" if yes else ""
+    )
+    return subprocess.run(on_cluster(host, path, command)).returncode
+
+
+def results_where(run: str = "") -> int:
+    """Bring the run home from the host it lives on (`results`)."""
+    cfg = localconfig.read()
+    if where(cfg) is None:
+        root = Path(cfg["ROOT"]).expanduser()
         print(f"A run here keeps its results under {root}: nothing to copy.")
         return 0
-    if what == "train" and o.fresh:
-        print(start_afresh(root, fresh_runs(o.fresh)))
-    command = local_command(what, o)
-    return subprocess.run(command, cwd=CHECKOUT).returncode
+    return results(run)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1216,19 +1330,29 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     what, rest = (args[0], args[1:]) if args else ("", [])
     target = rest[0] if rest else "finetune"
-    if what == "setup":
-        return setup()
-    laptop = (
-        "train",
-        "status",
-        "dashboard",
-        "dashboard-write",
-        "logs",
-        "stop",
-        "results",
-        "release",
-    )
-    o = _options(rest)[0] if what in laptop else None
+    if what == "login-submit":
+        return login_submit(target)
+    if what == "controller":
+        return controller(target)
+    if what == "runs":
+        print(runs_summary(localconfig.read()["ROOT"]))
+        return 0
+    commands = {
+        "setup": lambda _o: setup(),
+        "train": train,
+        "status": lambda _o: at_run(status_shell()),
+        "logs": lambda o: at_run(logs_command("{root}", o.run, o.lines)),
+        "stop": lambda o: at_run(stop_shell(o.variant)),
+        "results": lambda o: results_where(o.run),
+        "release": release,
+        "clean": lambda o: clean_where(o.yes),
+        "dashboard": lambda o: dashboard(o.run),
+        "dashboard-write": lambda o: dashboard_write(o.run),
+    }
+    if what not in commands:
+        print(__doc__, file=sys.stderr)
+        return 2
+    o = _options(rest)
     if what == "train" and (bad := unknown_runs(o.runs or o.run or "")):
         print(
             f"No run {', '.join(bad)} in workflow/config.yaml; its runs: "
@@ -1236,46 +1360,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    if what == "release":
-        return release(o)
-    if what == "dashboard":
-        return dashboard(o.run)
-    if what == "dashboard-write":
-        return dashboard_write(o.run)
-    if o is not None and o.local:
-        return _local(what, o)
-    if what == "train":
-        return submit(
-            o.target or "finetune",
-            o.share,
-            o.ref,
-            o.variant,
-            o.runs or o.run,
-            o.parallel_runs,
-            o.fresh,
-        )
-    if what == "runs":
-        print(runs_summary(localconfig.read()["ROOT"]))
-        return 0
-    if what == "login-submit":
-        return login_submit(target)
-    if what == "controller":
-        return controller(target)
-    if what == "status":
-        host, path = cluster(localconfig.read())
-        return subprocess.run(
-            on_cluster(host, path, status_command())
-        ).returncode
-    if what == "logs":
-        return _remote(logs_command("{root}", o.run, o.lines))
-    if what == "stop":
-        return _remote(None, stop_command(o.variant))
-    if what == "results":
-        return results(o.run)
-    if what == "clean":
-        return clean("--yes" in rest)
-    print(__doc__, file=sys.stderr)
-    return 2
+    return commands[what](o)
 
 
 if __name__ == "__main__":
