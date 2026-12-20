@@ -111,7 +111,9 @@ rule sim_report:
         summaries=rules.round_summaries.output,
         germany=rules.germany_dev_stats.output,
         delays=DELAY_REFERENCE,
-        refs=REFERENCE_VALUES,
+        # Committed data by their content (`data_key`).
+        refs=ancient(REFERENCE_VALUES),
+        refs_key=lambda wc: data_key(REFERENCE_VALUES),
     output:
         f"{ROUNDS_DIR}/r{{round}}/report/sim-report.html",
     log:
@@ -135,7 +137,9 @@ rule sim_report_run:
         ),
         germany=rules.germany_dev_stats.output,
         delays=DELAY_REFERENCE,
-        refs=REFERENCE_VALUES,
+        # Committed data by their content (`data_key`).
+        refs=ancient(REFERENCE_VALUES),
+        refs_key=lambda wc: data_key(REFERENCE_VALUES),
     output:
         f"{ROUNDS_DIR}/report/sim-report.html",
     log:
@@ -161,7 +165,9 @@ rule sim_diseases:
             f"{ROUNDS_DIR}/r{{round}}/summaries/outbreaks.csv",
             round=config["grid_rounds"]["rounds"],
         ),
-        refs=REFERENCE_VALUES,
+        # Committed data by their content (`data_key`).
+        refs=ancient(REFERENCE_VALUES),
+        refs_key=lambda wc: data_key(REFERENCE_VALUES),
     output:
         f"{ROUNDS_DIR}/report/sim-diseases.csv",
     log:
@@ -318,7 +324,9 @@ rule delay_reference:
     input:
         germany=rules.germany_triangle.output,
         hub=rules.hub_data.output,
-        sierra_leone=SIERRA_LEONE_LINELIST,
+        # Committed data by their content (`data_key`).
+        sierra_leone=ancient(SIERRA_LEONE_LINELIST),
+        sierra_leone_key=lambda wc: data_key(SIERRA_LEONE_LINELIST),
     output:
         DELAY_REFERENCE,
     log:

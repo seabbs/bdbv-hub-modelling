@@ -3,6 +3,7 @@
 # from config/local.env (flowlib.localconfig).
 
 import functools
+import hashlib
 import json
 import shlex
 import time
@@ -145,6 +146,22 @@ GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
 SIERRA_LEONE_LINELIST = tomllib.loads(
     Path("packages/nowcastfoundation/config/finetune.toml").read_text()
 )["realdata_sierra_leone"]["path"]
+
+
+def data_key(path):
+    """The key file of committed data `path`'s content (`scoring.key_file`).
+
+    A rule reads committed data as `ancient(path)` beside this key. A
+    checkout dates its files when it writes them, so a newer file is no
+    change to outputs made from it before or on another machine (the
+    HPC's, brought home by `results`); other content is another key,
+    dated now, and the rule reruns once.
+    """
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    name = f"data-{Path(path).stem}"
+    return scoring.key_file(f"{LOCAL['ROOT']}/keys", name, digest)
+
+
 # The BDBV foundation-model check's folder (rules/report.smk).
 FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 # The training blocks every run cuts, kept once for all runs that cut the
@@ -455,6 +472,10 @@ NOWCAST_WORKERS = SCORING.nowcast_workers
 NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
 nowcast_shard = SCORING.nowcast_shard
 nowcast_env = SCORING.nowcast_env
+# A reference's models that need no GPU, forecast on CPUs first.
+cpu_shards = SCORING.cpu_shards
+cpu_unit_env = SCORING.cpu_unit_env
+CPU_SHARDS = scoring.CPU_SHARDS
 # A unit run after its shards finds every date done: one process, small.
 JOIN_MEMORY = 2048
 EVALUATION_THREADS = SCORING.evaluation_threads
@@ -487,6 +508,7 @@ germany_env = SCORING.germany_env
 join_env = SCORING.join_env
 check_env = SCORING.check_env
 evaluation_priority = SCORING.evaluation_priority
+base_priority = SCORING.base_priority
 unit_rows = SCORING.unit_rows
 unit_shell = SCORING.unit_shell
 run_scores_dir = SCORING.run_scores_dir
@@ -533,6 +555,8 @@ def run_validation_sims(run):
 # seed's counts, however few its outbreaks, as a validation forecasts
 # job takes (rule validation_forecasts_base's peak, padded).
 VALIDATION_SHARDS = SCORING.validation_shards
+# The shards the synthetic references' nowcasts are fitted in, on CPUs.
+SYNTHETIC_NOWCAST_SHARDS = SCORING.synthetic_nowcast_shard_count
 VALIDATION_MEMORY = memory.padded(3264)
 # Their join streams the shards' rows: one small process.
 VALIDATION_GATHER_MEMORY = slurm_grows(1024)

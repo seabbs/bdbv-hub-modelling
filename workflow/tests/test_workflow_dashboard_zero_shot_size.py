@@ -3,8 +3,8 @@
 Every size forecasts the same validation outbreaks, so zero-shot's
 shards of two sizes hold the same observations: a run's partial
 validation takes its own size's zero-shot by key (`zero_shot_key`, as
-rules/common.smk names the folder). A zero-shot reference is labelled
-with its size wherever more than one size is shown, and the score
+rules/common.smk names the folder). A zero-shot reference is always
+labelled with its size, and the score
 panels and validation table have a mode relative to each run's own
 zero-shot.
 """
@@ -143,19 +143,39 @@ def test_each_size_s_zero_shot_is_a_series_of_its_own(tmp_path):
     assert by["zero"] != by["zero@tiny"]
 
 
-def test_zero_shot_is_labelled_by_size_when_several_are_shown(tmp_path):
+def test_zero_shot_is_labelled_by_size(tmp_path):
     _, meta, _, _ = _sized(tmp_path)
     labels = {m["id"]: m["label"] for m in meta}
-    assert labels["zero"] == "zero-shot ragged (base)"
-    assert labels["zero@tiny"] == "zero-shot ragged (tiny)"
+    assert labels["zero"] == "zero-shot base ragged"
+    assert labels["zero@tiny"] == "zero-shot tiny ragged"
     colour = {m["id"]: m["color"] for m in meta}
     assert colour["zero@tiny"] == colour["zero"]
 
 
-def test_one_size_shown_keeps_its_label(tmp_path):
+def test_one_size_shown_still_names_its_size(tmp_path):
     _, meta, _, _ = _sized(tmp_path, sizes=())
     labels = {m["id"]: m["label"] for m in meta}
-    assert labels["zero"] == "zero-shot ragged"
+    assert labels["zero"] == "zero-shot base ragged"
+
+
+def test_tiny_s_zero_shot_alone_names_its_size(tmp_path):
+    _quantiles(
+        tmp_path / "reference-tiny" / "2022-02-09.csv.gz",
+        "foundation_zeroshot",
+    )
+    rs, refs = _setup()
+    built = nowcasts.build(tmp_path, rs, refs, levels=LEVELS)
+    labels = {m["id"]: m["label"] for m in nowcasts.meta(built, rs, refs, {})}
+    assert labels == {"zero@tiny": "zero-shot tiny ragged"}
+
+
+def test_a_size_goes_after_zero_shot_else_at_the_end():
+    assert (
+        nowcasts.size_label("Zero-shot (complete data)", "tiny")
+        == "Zero-shot tiny (complete data)"
+    )
+    assert nowcasts.size_label("Zero-shot", "mini") == "Zero-shot mini"
+    assert nowcasts.size_label("my model", "tiny") == "my model (tiny)"
 
 
 def test_each_series_names_its_own_size_s_zero_shot(tmp_path):
@@ -185,7 +205,10 @@ def test_the_selector_lists_each_size_s_zero_shot(tmp_path):
     ctx.datasets = [{"key": "germany"}]
     data = json.loads(page.selector_data(ctx, {"germany": built}))
     keys = {r["key"]: r["label"] for r in data["refs"]}
-    assert keys["zero@tiny"] == "zero-shot ragged (tiny)"
+    assert keys["zero@tiny"] == "zero-shot tiny ragged"
+    # The default size's references name it; others keep their label.
+    assert keys["zero"] == "zero-shot base ragged"
+    assert keys["rw"] == "randomwalknowcast"
 
 
 def _node(fn, *args):
@@ -271,7 +294,9 @@ def test_the_validation_table_switches_to_own_zero_shot():
     assert "s-zs" in css
 
 
-def test_one_size_s_validation_table_names_no_size():
-    one = _table_runs()[:1]
-    out = page.validation_table(one)
-    assert "zero-shot (base)" not in out
+def test_one_size_s_validation_table_names_its_size():
+    base = page.validation_table(_table_runs()[:1])
+    assert "zero-shot (base)" in base
+    tiny = page.validation_table(_table_runs()[1:])
+    assert "zero-shot (tiny)" in tiny
+    assert "zero-shot (base)" not in tiny

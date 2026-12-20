@@ -1313,3 +1313,93 @@ def test_a_size_s_reference_takes_the_baseline_from_base_s_unit(tmp_path):
     assert sorted(got["model"]) == ["foundation_zeroshot", "randomwalknowcast"]
     base = ck.unit_cached("reference", tmp_path / "reference")
     assert sorted(base["model"]) == ["foundation_zeroshot", "randomwalknowcast"]
+
+
+def test_the_models_on_cpus_are_the_label_s_non_chronos_ones() -> None:
+    # Chronos-3 (`foundation*`) takes the unit's GPU; randomwalknowcast
+    # needs none.
+    assert ck.cpu_models(ck.label_models(ck.REFERENCE)) == (ck.BASELINE,)
+    assert ck.cpu_models(ck.label_models("reference-tiny")) == (ck.BASELINE,)
+    assert ck.cpu_models(ck.label_models("n100")) == ()
+
+
+def _split_stubs(monkeypatch: pytest.MonkeyPatch, asked: list) -> None:
+    """A reference of a CPU model and a Chronos-3 one, each its own rows."""
+    from nowcastgermany import evaluation as de
+
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    real = de.germany_forecasts
+
+    def forecasts(models, *args, **kwargs):
+        asked.append(tuple(models))
+        out = real(models, *args, **kwargs)
+        return pd.concat(
+            [out.assign(model=m, value=len(m)) for m in models],
+            ignore_index=True,
+        )
+
+    names = ("randomwalknowcast", "foundation_zeroshot")
+    monkeypatch.setattr(ck, "label_models", lambda *_a, **_k: names)
+    monkeypatch.setattr(ck, "model_key", lambda m: f"code-{m}")
+    monkeypatch.setattr(de, "germany_forecasts", forecasts)
+
+
+def _rows(root: Path) -> pd.DataFrame:
+    """Every date file's rows of a unit, in one order."""
+    frames = [pd.read_csv(p) for p in sorted(root.glob("*.csv.gz"))]
+    out = pd.concat(frames, ignore_index=True)
+    return out.sort_values(list(out.columns)).reset_index(drop=True)
+
+
+def test_a_reference_s_cpu_pass_forecasts_its_cpu_models_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # With SCORE_MODELS=cpu the unit forecasts only the models that need
+    # no GPU (`cpu_models`), on CPUs; the unit's GPU pass then finds
+    # them done and forecasts Chronos-3 alone. The rows are those of one
+    # pass with every model.
+    asked: list = []
+    _split_stubs(monkeypatch, asked)
+    precision: list = []
+    monkeypatch.setattr(ck, "record_precision", precision.append)
+    monkeypatch.setenv(ck.MODELS_ENV, "cpu")
+    ck.germany_unit(tmp_path / "split", ck.REFERENCE)
+    assert asked == [("randomwalknowcast",)]
+    # The CPU pass records no precision: the GPU pass's is the unit's.
+    assert precision == []
+    root = tmp_path / "split" / ck.GERMANY_UNIT / ck.REFERENCE
+    assert set(_rows(root)["model"]) == {"randomwalknowcast"}
+    asked.clear()
+    # Run again, it has nothing left to do.
+    ck.germany_unit(tmp_path / "split", ck.REFERENCE)
+    assert asked == []
+    monkeypatch.delenv(ck.MODELS_ENV)
+    ck.germany_unit(tmp_path / "split", ck.REFERENCE)
+    assert asked == [("foundation_zeroshot",)]
+    assert len(precision) == 1
+    asked.clear()
+    ck.germany_unit(tmp_path / "whole", ck.REFERENCE)
+    assert asked == [("randomwalknowcast", "foundation_zeroshot")]
+    whole = tmp_path / "whole" / ck.GERMANY_UNIT / ck.REFERENCE
+    pd.testing.assert_frame_equal(_rows(root), _rows(whole))
+    # Each date and model is recorded with the key of one pass.
+    assert ck.written(root) == ck.written(whole)
+
+
+def test_a_checkpoint_s_cpu_pass_forecasts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A checkpoint runs Chronos-3 alone: nothing for CPUs.
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    monkeypatch.setenv(ck.MODELS_ENV, "cpu")
+    ck.germany_unit(tmp_path, "n100")
+    assert seen == []
+
+
+def test_the_models_setting_is_checked() -> None:
+    with pytest.raises(ValueError, match=ck.MODELS_ENV):
+        ck.only_models(("a",), "gpu")
+    assert ck.only_models(("a", "foundation"), "") == ("a", "foundation")
+    assert ck.only_models(("a", "foundation"), "cpu") == ("a",)

@@ -380,7 +380,7 @@ tasks:
 
   results:
     dir: ..
-    desc: "Bring the run home from the host CLUSTER names: copy what it keeps (checkpoints, scores, reports) into this machine's ROOT, as that host lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; with the run here, says where it keeps them"
+    desc: "Bring the run home from the host CLUSTER names: copy what it keeps (checkpoints, scores, reports and the rounds' simulations but the test round's) into this machine's ROOT with their times, as that host lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; with the run here, says where it keeps them"
     cmds:
       - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py results --run "{{.RUN}}"'
 

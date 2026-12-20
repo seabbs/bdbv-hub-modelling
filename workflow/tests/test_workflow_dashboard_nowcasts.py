@@ -11,8 +11,6 @@ import pytest
 from dashboard_helpers import saved_run
 from flowlib.dashboard import nowcasts, runs
 
-from nowcasteval import labels
-
 SEVEN = ("0.025", "0.1", "0.25", "0.5", "0.75", "0.9", "0.975")
 PAGE = (0.025, 0.25, 0.5, 0.75, 0.975)
 
@@ -156,7 +154,7 @@ def test_other_known_reference_models_are_shown_under_their_label(tmp_path):
     built = nowcasts.build(tmp_path, rs, refs, levels=PAGE)
     assert f"model:{model}" in built["sets"]
     meta = {m["id"]: m for m in nowcasts.meta(built, rs, refs, {})}
-    assert meta[f"model:{model}"]["label"] == labels.model_label(model)
+    assert meta[f"model:{model}"]["label"] == "Zero-shot base (baselinenowcast)"
     assert meta[f"model:{model}"]["run"] == "ref"
 
 

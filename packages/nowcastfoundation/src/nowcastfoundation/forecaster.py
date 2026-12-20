@@ -2452,6 +2452,35 @@ def _write_nowcast(path: Path, packed: Mapping[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
+UNAVAILABLE: Final = ".unavailable"
+"""The suffix of a cache folder's marker of a nowcast that cannot be made
+(`cached_nowcast`), holding the `ModelUnavailableError`'s message."""
+
+
+def _unavailable(path: Path | None) -> None:
+    """Raise the error a kept marker records, if `path` has one."""
+    if path is None:
+        return
+    try:
+        message = path.with_suffix(UNAVAILABLE).read_text()
+    except OSError:
+        return
+    raise ModelUnavailableError(message)
+
+
+def _keep_unavailable(path: Path, err: ModelUnavailableError) -> None:
+    """Keep the marker of a nowcast that cannot be made, atomically."""
+    marker = path.with_suffix(UNAVAILABLE)
+    tmp = marker.with_name(f".{marker.name}.{os.getpid()}.tmp")
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(str(err))
+        tmp.replace(marker)
+    except OSError as failed:
+        log.warning("baselinenowcast: not kept in %s: %s", path.parent, failed)
+        tmp.unlink(missing_ok=True)
+
+
 def cached_nowcast(
     tri: HubTriangle,
     places: Sequence[str],
@@ -2468,7 +2497,9 @@ def cached_nowcast(
     checkpoints. Every call gets new arrays, the same, bit for bit, as
     nowcasting again. A nowcast the folder lacks is logged as a warning,
     as the workflow fits them before forecasting (`prime_nowcast`),
-    unless `prime` says this call is that fit.
+    unless `prime` says this call is that fit. One that cannot be made
+    is kept in the folder as a marker (`UNAVAILABLE`), so later calls
+    raise its `ModelUnavailableError` with no fit.
 
     Returns
     -------
@@ -2483,6 +2514,8 @@ def cached_nowcast(
     packed = _NOWCASTS.get(key)
     if packed is None and path is not None:
         packed = _read_nowcast(path)
+        if packed is None:
+            _unavailable(path)
     if packed is None:
         if path is not None and not prime:
             log.warning(
@@ -2490,8 +2523,15 @@ def cached_nowcast(
                 stream,
                 str(task.cutoff)[:10],
             )
-        nowcast_tri, draws = baselinenowcast_draws(tri, places, task, stream)
-        seven = seven_day_nowcast(task, places, nowcast_tri)
+        try:
+            nowcast_tri, draws = baselinenowcast_draws(
+                tri, places, task, stream
+            )
+            seven = seven_day_nowcast(task, places, nowcast_tri)
+        except ModelUnavailableError as err:
+            if path is not None:
+                _keep_unavailable(path, err)
+            raise
         packed = _pack(nowcast_tri.final, draws, seven)
         if path is not None:
             _write_nowcast(path, packed)

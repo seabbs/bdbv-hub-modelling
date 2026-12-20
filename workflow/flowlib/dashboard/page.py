@@ -29,6 +29,7 @@ from typing import Any
 
 from nowcasteval import labels
 
+from .. import runs as flowruns
 from . import (
     bias,
     kv,
@@ -1369,13 +1370,13 @@ def partial_validation(
 
 
 def _validation_checkpoint(
-    row: Mapping[str, Any], run: Run | None = None, sized: bool = False
+    row: Mapping[str, Any], run: Run | None = None
 ) -> str:
     """Return a validation row's checkpoint, naming a further zero-shot model.
 
     Zero-shot is `zero-shot`; another untuned reference, such as zero-shot
-    on the random walk nowcast, adds its model's name. With `sized`
-    (runs of several sizes shown), zero-shot names its run's size.
+    on the random walk nowcast, adds its model's name. With its `run`,
+    zero-shot names the run's size.
     """
     checkpoint = str(row["checkpoint"])
     model = str(row.get("model") or "")
@@ -1384,8 +1385,8 @@ def _validation_checkpoint(
     what = []
     if model not in ("", "foundation_zeroshot"):
         what.append(paperstyle.model_label(model))
-    if sized and run is not None:
-        what.append(run.size or "base")
+    if run is not None:
+        what.append(run.size or flowruns.SIZE)
     return f"{checkpoint} ({', '.join(what)})" if what else checkpoint
 
 
@@ -1409,8 +1410,8 @@ def validation_table(
     (`VALIDATION_PARTS`), which a switch shows; empty when no run has
     the table or a finished shard yet. Each WIS is absolute and relative
     to zero-shot Chronos-3 of the run's own size; relative to own
-    zero-shot (`SCALE_BAR`) shows the relative WIS alone. Where runs of
-    more than one size are shown, each names its zero-shot's size. A
+    zero-shot (`SCALE_BAR`) shows the relative WIS alone. Each names its
+    zero-shot's size. A
     checkpoint not yet in the table is scored from its finished shards
     (`partial_validation`), relative to zero-shot on the same outbreaks,
     with the share done.
@@ -1433,10 +1434,9 @@ def validation_table(
         ]
     if not found:
         return ""
-    several = len({r.size or "base" for r, _, _ in found}) > 1
 
     def zero_shot(r: Run) -> str:
-        return f" vs zero-shot ({r.size or 'base'})" if several else ""
+        return f" vs zero-shot ({r.size or flowruns.SIZE})"
 
     options = "".join(
         f'<option value="{k}">{html.escape(v)}</option>'
@@ -1462,18 +1462,14 @@ def validation_table(
                 f"<td>{c}"
                 for c in (
                     html.escape(r.label),
-                    html.escape(_validation_checkpoint(row, r, several)),
+                    html.escape(_validation_checkpoint(row, r)),
                     html.escape(str(row["outbreaks"])),
                     html.escape(done),
                 )
             )
             + f"<td class=vabs>{_fmt(float(row['wis']), 3)}"
             + f"<td class=vrel>{_fmt(float(row['rel_wis']), 2)}"
-            + (
-                f"<span class=mut>{html.escape(zero_shot(r))}</span>"
-                if several
-                else ""
-            )
+            + f"<span class=mut>{html.escape(zero_shot(r))}</span>"
             + "".join(
                 f"<td>{_fmt(float(row[k]), 2)}"
                 for k in ("coverage_50", "coverage_90")
@@ -1667,7 +1663,11 @@ def selector_data(
     reference it is a size of is.
     """
     refs = [
-        {"key": r.key, "label": r.label, "color": r.colour}
+        {
+            "key": r.key,
+            "label": nowcasts.zero_shot_label(r),
+            "color": r.colour,
+        }
         for r in ctx.references
     ]
     for ds in ctx.datasets:
