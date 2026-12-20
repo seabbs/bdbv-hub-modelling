@@ -1,5 +1,6 @@
 """A cluster run driven from a laptop (workflow/scripts/hpc.py)."""
 
+import inspect
 import os
 import shlex
 import subprocess
@@ -219,6 +220,13 @@ def test_clean_lists_only_what_can_be_remade(tmp_path):
 def test_the_dashboard_copy_is_the_snapshot_alone(tmp_path):
     got = hpc.rsync_snapshot("hpc", "/r", tmp_path)
     assert got[-2] == "hpc:/r/reports/dashboard-snapshot/"
+
+
+def test_the_laptop_copies_as_often_as_the_cluster_writes():
+    from flowlib.dashboard import serve
+
+    every = inspect.signature(hpc.dashboard).parameters["every"].default
+    assert every == serve.CLUSTER_EVERY == 300
 
 
 def _mark(incomplete, path):
