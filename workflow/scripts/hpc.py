@@ -220,10 +220,12 @@ def busy_command() -> str:
 
     A queued or running controller refuses, so two never move one
     checkout. Other workflow jobs left queued or running do not refuse: the new
-    controller starts once they end (`old_jobs`).
+    controller starts once they end (`old_jobs`). A host without Slurm
+    has no controller to wait on.
     """
     return (
-        f'if squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}-controller"; '
+        "if command -v squeue >/dev/null && "
+        f'squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}-controller"; '
         'then echo "a workflow controller is queued or running: '
         'task workflow:stop, and let it end, first" >&2; exit 1; fi'
     )

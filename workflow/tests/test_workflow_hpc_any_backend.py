@@ -253,7 +253,7 @@ def test_a_host_without_slurm_moves_its_checkout_quietly(tmp_path):
     # No squeue on the host: no controller can be queued, and nothing
     # is said.
     got = subprocess.run(
-        ["bash", "-c", hpc.busy_command()],
+        ["/bin/bash", "-c", hpc.busy_command()],
         env={"PATH": str(tmp_path), "USER": "u"},
         capture_output=True,
         text=True,
