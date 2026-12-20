@@ -722,3 +722,68 @@ def test_one_location_s_data_can_hold_only_some_models(tmp_path):
     assert some["truth"] == whole["truth"]
     assert some["latest"] == whole["latest"]
     assert nowcasts.location(built, "DE", models=[])["series"] == {}
+
+
+def test_a_variant_series_names_its_run_by_its_variant_alone(tmp_path):
+    # The variant model's label, then what tells its run apart from the
+    # others (its configured variant), then its size; the main run's has
+    # none, and a run with no variant of its own goes by its key.
+    from flowlib.dashboard import context
+
+    hashes = {"finetuned": "aaaaaa", "mini": "bbbbbb", "realdata": "cccccc"}
+    for h in hashes.values():
+        _quantiles(
+            tmp_path / f"slots-{h}" / "2022-02-09.csv.gz",
+            "foundation_baselinenowcast",
+        )
+    rs = context.named_runs(
+        [
+            saved_run(Path(tempfile.mkdtemp()), k, (h,), live=k == "finetuned")
+            for k, h in hashes.items()
+        ],
+        main="finetuned",
+        names={
+            "mini": {"variant": "mini"},
+            "realdata": {"paper_model": "foundation_real"},
+        },
+    )
+    _, refs = _setup()
+    built = nowcasts.build(tmp_path, rs, refs, levels=PAGE)
+    got = {
+        m["id"]: m["label"]
+        for m in nowcasts.meta(
+            built, rs, refs, {"aaaaaa": 200, "bbbbbb": 200, "cccccc": 200}
+        )
+    }
+    assert got["foundation_baselinenowcast:aaaaaa"] == (
+        "Fine-tuned (baselinenowcast) n200"
+    )
+    assert got["foundation_baselinenowcast:bbbbbb"] == (
+        "Fine-tuned (baselinenowcast), mini n200"
+    )
+    assert got["foundation_baselinenowcast:cccccc"] == (
+        "Fine-tuned (baselinenowcast), realdata n200"
+    )
+
+
+def test_variant_series_of_runs_with_one_variant_go_by_their_keys(tmp_path):
+    # Two runs that no variant tells apart are named by their keys.
+    hashes = {"a": "aaaaaa", "b": "bbbbbb"}
+    for h in hashes.values():
+        _quantiles(
+            tmp_path / f"slots-{h}" / "2022-02-09.csv.gz",
+            "foundation_baselinenowcast",
+        )
+    rs = [
+        saved_run(Path(tempfile.mkdtemp()), k, (h,), live=k == "a")
+        for k, h in hashes.items()
+    ]
+    _, refs = _setup()
+    built = nowcasts.build(tmp_path, rs, refs, levels=PAGE)
+    got = {m["id"]: m["label"] for m in nowcasts.meta(built, rs, refs, {})}
+    assert got["foundation_baselinenowcast:aaaaaa"] == (
+        "Fine-tuned (baselinenowcast), a"
+    )
+    assert got["foundation_baselinenowcast:bbbbbb"] == (
+        "Fine-tuned (baselinenowcast), b"
+    )
