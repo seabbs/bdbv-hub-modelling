@@ -102,8 +102,10 @@ sys.path.insert(0, str(CHECKOUT / "workflow"))
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
 from flowlib.dashboard import serve  # noqa: E402
 
-CONTROLLER = ("--cpus-per-task=1", "--mem=4G", "--time=7-00:00:00")
-"""The controller job's request: it only plans and submits jobs."""
+CONTROLLER = ("--cpus-per-task=1", "--mem=16G", "--time=7-00:00:00")
+"""The controller job's request: it plans and submits jobs, and builds
+the dashboard snapshot beside them (`flowlib.dashboard.serve.command`),
+whose builds take several GB."""
 
 JOB_PREFIX = "bdbv"
 """The prefix of every Slurm job of the workflow (the profile's
@@ -939,6 +941,25 @@ def release(o: argparse.Namespace) -> int:
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
+def snapshot_note(local: Path) -> str | None:
+    """Return a note on a copied snapshot whose last build failed.
+
+    From its `build.json` (workflow/scripts/dashboard.py); None when the
+    last build succeeded or the snapshot has no record.
+    """
+    try:
+        status = json.loads((local / "build.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(status, dict) or status.get("ok", True):
+        return None
+    return (
+        f"the last dashboard build where the run lives ({status.get('at')}) "
+        f"{status.get('outcome')}; the copy is from "
+        f"{status.get('last_ok') or 'an earlier build'}"
+    )
+
+
 SNAPSHOT_COPY = "output/dashboard-snapshot"
 """Where `dashboard` copies the snapshot to, in this checkout, when the
 run lives on another host."""
@@ -998,6 +1019,9 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
 
         def step() -> None:
             subprocess.run(rsync_snapshot(host, root, folder))
+            note = snapshot_note(folder)
+            if note:
+                print(note, flush=True)
 
         source = f"copied from {host}:{root}"
     else:

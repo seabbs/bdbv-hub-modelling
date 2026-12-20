@@ -5,19 +5,32 @@
 // deep dark in the kind's hue), each projection, and the output layer.
 // The second is by layer: how far each layer moved since the previous
 // checkpoint (time and group attention, one colour scale), then the last
-// checkpoint's effective rank and the sizes of A and B. One run's detail
-// at a time (the tabs above); every other selected run is one dashed line
-// in the first row. One legend sits above the grid.
+// checkpoint's effective rank and the sizes of A and B. The first row
+// draws every selected run at once, each in its own line style; a run
+// whose layers are hidden in the tabs is one muted line. The second row
+// is the first run whose layers are shown. One legend sits above the grid.
 var LPW=320,LPH=180;
 // loraLayout: the panels in grid order, "row:panel".
 function loraLayout(){return ["row1:time","row1:group","row1:proj","row1:output",
  "row2:change-time","row2:change-group","row2:rank","row2:ab"]}
-if(typeof module!=="undefined")module.exports={loraLayout:loraLayout};
+// Each selected run's line style, by its place among them.
+var LSTY=["","6 3","2 3","8 3 2 3"];
+function rms(xs){var v=xs.filter(function(x){return x!==null});return v.length?Math.sqrt(v.reduce(function(a,b){return a+b*b},0)/v.length):null}
+// loraLines: one kind's update size over training. Each run gives a line
+// a layer in its own style, or, with its layers hidden (off[key]), its
+// root mean square over layers, muted.
+function loraLines(runs,kind,off){var out=[];
+ runs.forEach(function(r,ri){var dash=LSTY[ri%LSTY.length],lead=runs.length>1?r.label+", ":"";
+  if((off||{})[r.key]){out.push({run:r.key,pts:r.n.map(function(n,j){return [n,rms(r.size[kind][j])]}),layer:null,n:0,dash:dash,muted:true,label:lead+"root mean square over layers"});return}
+  for(var i=0;i<r.layers;i++)out.push({run:r.key,pts:r.n.map(function(n,j){return [n,r.size[kind][j][i]]}),layer:i,n:r.layers,dash:dash,muted:false,label:lead+"layer "+i})});
+ return out}
+if(typeof module!=="undefined")module.exports={loraLayout:loraLayout,loraLines:loraLines};
 else (function(){
 var D=JSON.parse(document.getElementById("lodata").textContent),TIP=JSON.parse(document.getElementById("lotips").textContent);
 var $=function(i){return document.getElementById(i)};
-var KT="time attention",KG="group attention",PROJ=["q","k","v","o"],STY=["6 3","2 3","8 3 2 3"];
-var sel0=null,built=false;
+var KT="time attention",KG="group attention",PROJ=["q","k","v","o"];
+// off: the runs whose layers are hidden (the tabs above the grid).
+var off={},built=false;
 // The attention bias's layer ramp (bias.js), so depth reads alike.
 var shade=window.layerShade||function(c){return c};
 function fmt(v){return v===null||v===undefined?"n/a":String(+(+v).toPrecision(3))}
@@ -48,7 +61,6 @@ function hover(card,hits){var svg=card.querySelector("svg"),sub=card.querySelect
   dot.setAttribute("cx",best.x.toFixed(1));dot.setAttribute("cy",best.y.toFixed(1));dot.style.fill=best.c;dot.style.display="";sub.textContent=best.t};
  svg.onmouseleave=function(){dot.style.display="none";sub.textContent=sub.dataset.d}}
 function at(n){return " at "+Math.round(n)+" simulations"}
-function rms(xs){var v=xs.filter(function(x){return x!==null});return v.length?Math.sqrt(v.reduce(function(a,b){return a+b*b},0)/v.length):null}
 // heat: one kind's change since the previous checkpoint, layer (row) x
 // checkpoint (column), in the kind's hue, on the shared scale `amp`.
 function heat(run,kind,amp){var ch=run.change[kind],cols=[];ch.forEach(function(r,i){if(r)cols.push(i)});
@@ -70,8 +82,10 @@ function draw(){
  var none=(D.missing||[]).filter(function(r){return on.indexOf(r.key)>=0}).map(function(r){return r.label});
  var miss=none.length?'<span class=mut>no adapter saved yet: '+none.join(", ")+'</span>':"";
  if(!runs.length){head.innerHTML='<p class=mut>none of the selected runs has a saved adapter</p>'+miss;grid.innerHTML="";built=false;return}
- if(!sel0||!runs.some(function(r){return r.key==sel0}))sel0=runs[runs.length-1].key;
- var run=runs.find(function(r){return r.key==sel0}),others=runs.filter(function(r){return r!==run}),nl=run.layers;
+ // The second row's run: the first whose layers are shown.
+ var run=runs.find(function(r){return !off[r.key]})||runs[0],shown=runs.filter(function(r){return !off[r.key]}),nl=0;
+ shown.forEach(function(r){nl=Math.max(nl,r.layers)});
+ var dash=function(r){return LSTY[runs.indexOf(r)%LSTY.length]};
  // Shared scales: the first row's update size, the change heat maps.
  var ys=[],x1=1,amp=0;
  runs.forEach(function(r){x1=Math.max(x1,r.n[r.n.length-1]);
@@ -80,30 +94,30 @@ function draw(){
   r.output.forEach(function(v){if(v!==null)ys.push(v)})});
  [KT,KG].forEach(function(k){run.change[k].forEach(function(row){(row||[]).forEach(function(v){if(v!==null)amp=Math.max(amp,v)})})});
  var hi=(ys.length?Math.max.apply(null,ys):1)*1.08||1,lead=runs.length>1?run.label+", ":"";
- var tabs=runs.length>1?'<span class=lg><span class=mut>layers of</span>'+runs.map(function(r){return '<button class="tog'+(r.key==sel0?" on":"")+'" data-l="'+r.key+'" style="border-left:4px solid '+r.color+'">'+r.label+'</button>'}).join("")+'</span>':"";
+ // Each run's line style; with several, a tab each shows or hides its layers.
+ var tabs=runs.length>1?'<span class=lg><span class=mut>layers of</span>'+runs.map(function(r){return '<button class="tog'+(off[r.key]?"":" on")+'" data-l="'+r.key+'" title="show or hide '+r.label+'\'s layers" style="border-left:4px solid '+r.color+'">'+sw("var(--fg)",dash(r))+r.label+'</button>'}).join("")+'</span>':"";
  head.innerHTML='<div class=leg2>'+[KT,KG,"output layer"].map(function(k){return '<span><i class=sw2 style="background:'+D.col[k]+'"></i>'+k+'</span>'}).join("")+
   PROJ.map(function(p){return '<span><i class=sw2 style="background:'+D.col[p]+'"></i>'+p+'</span>'}).join("")+
   (nl>1?'<span class=lg><span class=mut>layer 0</span><svg width=72 height=8 viewBox="0 0 72 8">'+[0,1,2,3,4,5].map(function(i){return '<rect x="'+(i*12)+'" y=0 width=11 height=8 style="fill:'+shade("var(--fg)",i,6)+'" />'}).join("")+'</svg><span class=mut>'+(nl-1)+' (shallow to deep)</span></span>':"")+
-  (others.length?'<span class=lg><span class=mut>other runs</span>'+others.map(function(r,i){return sw("var(--mut)",STY[i%STY.length])+'<span>'+r.label+'</span>'}).join("")+'</span>':"")+
   '<span class=lg><span class=mut>change 0</span><svg width=60 height=8 viewBox="0 0 60 8">'+[0,1,2,3,4].map(function(i){return '<rect x="'+(i*12)+'" y=0 width=11 height=8 style="fill:var(--fg)" fill-opacity="'+(0.06+0.94*i/4).toFixed(2)+'" />'}).join("")+'</svg><span class=mut>'+fmt(amp)+'</span></span>'+tabs+miss+'</div>';
- var tb=head.querySelector("button[data-l]");if(tb)head.onclick=function(e){var b=e.target.closest("button[data-l]");if(b){sel0=b.dataset.l;draw()}};
+ var tb=head.querySelector("button[data-l]");if(tb)head.onclick=function(e){var b=e.target.closest("button[data-l]");if(b){off[b.dataset.l]=!off[b.dataset.l];draw()}};
  // The panels are built once and redrawn in place, so a card open full
  // screen stays open (expand.js).
  grid.style.setProperty("--bcols",4);
  if(!built){built=true;grid.innerHTML=loraLayout().map(function(p){return card("lo-"+p.replace(":","-"),TITLES[p][0],TITLES[p][1])}).join("")}
  function f1(){return frame(0,hi,0,x1,"simulations trained")}
- [KT,KG].forEach(function(k,ki){var c=D.col[k],ls=[];
-  for(var i=0;i<nl;i++)ls.push([run.n.map(function(n,j){return [n,run.size[k][j][i]]}),shade(c,i,nl),"",lead+"layer "+i,at]);
-  others.forEach(function(r,oi){ls.push([r.n.map(function(n,j){return [n,rms(r.size[k][j])]}),"var(--mut)",STY[oi%STY.length],r.label+", root mean square over layers",at])});
-  var g=lines(f1(),ls);put(ki?"row1:group":"row1:time",lead+"each layer's update size",g.svg,g.hits)});
- var g=lines(f1(),PROJ.map(function(p){return [run.n.map(function(n,j){return [n,run.proj[p][j]]}),D.col[p],"",lead+p,at]}));
- put("row1:proj",lead+"root mean square over layers",g.svg,g.hits);
+ [KT,KG].forEach(function(k,ki){var c=D.col[k];
+  var ls=loraLines(runs,k,off).map(function(l){return [l.pts,l.muted?"var(--mut)":shade(c,l.layer,l.n),l.dash,l.label,at]});
+  var g=lines(f1(),ls);put(ki?"row1:group":"row1:time",shown.length?"each layer's update size":"root mean square over layers",g.svg,g.hits)});
+ var each=function(r){return runs.length>1?r.label+", ":""};
+ var g=lines(f1(),[].concat.apply([],runs.map(function(r){return PROJ.map(function(p){return [r.n.map(function(n,j){return [n,r.proj[p][j]]}),off[r.key]?"var(--mut)":D.col[p],dash(r),each(r)+p,at]})})));
+ put("row1:proj","root mean square over layers",g.svg,g.hits);
  var hasOut=runs.some(function(r){return r.output.some(function(v){return v!==null})});
- g=lines(f1(),[[run.n.map(function(n,j){return [n,run.output[j]]}),D.col["output layer"],"",lead+"output layer",at]].concat(others.map(function(r,oi){return [r.n.map(function(n,j){return [n,r.output[j]]}),"var(--mut)",STY[oi%STY.length],r.label,at]})));
+ g=lines(f1(),runs.map(function(r){return [r.n.map(function(n,j){return [n,r.output[j]]}),off[r.key]?"var(--mut)":D.col["output layer"],dash(r),each(r)+"output layer",at]}));
  put("row1:output",hasOut?"the output patch embedding's update size":"no output layer adapter",hasOut?g.svg:"",hasOut?g.hits:null);
- var last=run.n[run.n.length-1];
+ var last=run.n[run.n.length-1],rl=run.layers;
  [KT,KG].forEach(function(k,ki){put(ki?"row2:change-group":"row2:change-time",lead+"over the update's size, by layer",heat(run,k,amp||1),null)});
- var lx=[0,Math.max(nl-1,1)],byl=function(k,key,dash,name){return [run[key][k].map(function(v,i){return [i,v]}),D.col[k],dash,lead+name+k+", layer",function(i){return " "+i}]};
+ var lx=[0,Math.max(rl-1,1)],byl=function(k,key,dash,name){return [run[key][k].map(function(v,i){return [i,v]}),D.col[k],dash,lead+name+k+", layer",function(i){return " "+i}]};
  var rk=[];[KT,KG].forEach(function(k){run.rank[k].forEach(function(v){if(v!==null)rk.push(v)})});
  g=lines(frame(0,Math.max(1,Math.ceil(rk.length?Math.max.apply(null,rk):1)),lx[0],lx[1],"layer"),[byl(KT,"rank","",""),byl(KG,"rank","","")]);
  put("row2:rank",lead+"mean over q, k, v, o at "+last,g.svg,g.hits);
