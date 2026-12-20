@@ -535,5 +535,5 @@ def test_the_nowcast_key_follows_the_cache_key_s_code():
         and n.func.attr == "module_files"
     )
     (loop,) = (n for n in ast.walk(code) if isinstance(n, ast.For))
-    assert scoring.NOWCAST_MODULES == tuple(ast.literal_eval(call.args[0]))
-    assert scoring.NOWCAST_FUNCTIONS == tuple(e.id for e in loop.iter.elts)
+    assert tuple(ast.literal_eval(call.args[0])) == scoring.NOWCAST_MODULES
+    assert tuple(e.id for e in loop.iter.elts) == scoring.NOWCAST_FUNCTIONS

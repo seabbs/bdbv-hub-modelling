@@ -110,5 +110,5 @@ def test_a_rule_s_cluster_floor_may_hold_for_some_of_its_jobs(
     assert mem(zero, 1) == memory.cluster_mb("ft_check_forecast_shard")
     assert mem(zero, 1) >= 32_768
     # Off a cluster there is no floor.
-    off = memory.cluster_floor(None, lambda wc: True)
+    off = memory.cluster_floor(None, lambda _wc: True)
     assert off(zero) is None
