@@ -20,7 +20,10 @@ task's LOCAL=1, does the same for a run on this machine instead):
     hpc.py status    the controllers by variant, the jobs, and each run's
                      variant, commit, newest checkpoint, trainer step and
                      speed, and its checkpoints scored
-    hpc.py dashboard copy the dashboards every 5 minutes and serve them here
+    hpc.py dashboard [--run R]  serve the dashboard's snapshot here, copied
+                     every 5 minutes from where the run lives
+    hpc.py dashboard-write [--run R]  write the snapshot once, where the
+                     run lives
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
     hpc.py stop [--variant V]  stop the controller (of one variant); work
