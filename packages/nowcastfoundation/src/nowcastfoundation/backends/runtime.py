@@ -39,6 +39,7 @@ __all__ = [
     "grad_scaler",
     "inference_precision",
     "pass_estimate",
+    "pass_kind",
     "reset_card_peak",
     "shared_pass",
     "torch_device",
@@ -445,22 +446,41 @@ def pass_estimate(
     )
 
 
-_SEEN: dict[str, float] = {}
-"""The most card memory a pass of this process took over its estimate
-(`shared_pass`), once one has run."""
+_SEEN: dict[tuple[str, bool], float] = {}
+"""The most card memory a pass of this process took over its estimate,
+by kind of pass (`pass_kind`), once one of the kind has run
+(`shared_pass`)."""
 
 
-def shared_pass(share: Any, go: Callable[[], None], estimate: int) -> None:
+def pass_kind(pipeline: Any, rows: int) -> tuple[str, bool]:
+    """Return a pass's kind: its pipeline's class and if over `PASS_ROWS`.
+
+    A small pass takes far more than its estimate (the allocator's
+    blocks), and an aggregation pass its head too, so each kind's
+    estimate is scaled by its own passes' (`shared_pass`).
+    """
+    return type(pipeline).__name__, rows > PASS_ROWS
+
+
+def shared_pass(
+    share: Any,
+    go: Callable[[], None],
+    estimate: int,
+    kind: tuple[str, bool] = ("", True),
+) -> None:
     """Run a pass, `go`, holding its `share` of a card the pool shares.
 
     `share` is the pool's `nowcastutils.workers.CardShare`.
     The pool's passes share the card less each worker's context and
-    weights (`memory.pass_budget`). A worker's first pass holds all of
-    it, as what a pass takes is not yet seen; the next hold their
-    `estimate` scaled to the most a pass took over its estimate. Each
-    frees the cache before the card is given back. A pass out of memory
-    beside others runs again alone; its quantiles are the pass's own.
+    weights (`memory.pass_budget`). A worker's first pass of a `kind`
+    holds all of it, as what such a pass takes is not yet seen; the next
+    hold their `estimate` scaled to the most a pass of the kind took over
+    its estimate. Each frees the cache before the card is given back. A
+    pass out of memory beside others runs again alone; its quantiles are
+    the pass's own. A large pass logs its bytes and its wait.
     """
+    import time
+
     import torch
 
     from nowcastfoundation import memory
@@ -469,10 +489,12 @@ def shared_pass(share: Any, go: Callable[[], None], estimate: int) -> None:
     found = device_memory()
     total = found[1] if found is not None else 0
     budget = memory.pass_budget(total, held, share.workers)
-    ratio = _SEEN.get("ratio")
+    ratio = _SEEN.get(kind)
     need = budget if ratio is None else int(estimate * ratio)
     failed = False
+    asked = time.monotonic()
     with share.hold(need, budget):
+        waited = time.monotonic() - asked
         reset_card_peak()
         try:
             go()
@@ -481,8 +503,17 @@ def shared_pass(share: Any, go: Callable[[], None], estimate: int) -> None:
                 raise
             failed = True
         if not failed:
-            took = (card_peak() - held) / max(1, estimate)
-            _SEEN["ratio"] = max(ratio or 1.0, took)
+            took = card_peak() - held
+            _SEEN[kind] = max(ratio or 1.0, took / max(1, estimate))
+            log.log(
+                logging.INFO if kind[1] else logging.DEBUG,
+                "shared pass: %.1f of %.1f GB held, %.1f GB taken, "
+                "%.1f s waited",
+                need / 1e9,
+                budget / 1e9,
+                took / 1e9,
+                waited,
+            )
         free_cuda_cache()
     if failed:
         with share.hold(budget, budget):
@@ -595,7 +626,9 @@ def _predict(
             # Not `check_mask`: the card's free memory is the other
             # workers' to give back. A pass too large runs alone.
             estimate = pass_estimate(pipeline, part, horizon, device)
-            shared_pass(share, functools.partial(run, chunk), estimate)
+            kind = pass_kind(pipeline, sum(_n_rows(g) for g in part))
+            go = functools.partial(run, chunk)
+            shared_pass(share, go, estimate, kind)
         if report is not None:
             report(k, len(chunks))
     free_cuda_cache()

@@ -230,7 +230,6 @@ def test_a_worker_s_passes_share_the_card_with_the_pool_s(monkeypatch):
 def test_a_shared_pass_out_of_memory_runs_again_alone(monkeypatch):
     share = _Share(workers=8)
     _on_card(monkeypatch, share)
-    runtime._SEEN["ratio"] = 1.0
     calls: list[int] = []
 
     class _Crowded(_Pipeline):
@@ -243,6 +242,7 @@ def test_a_shared_pass_out_of_memory_runs_again_alone(monkeypatch):
             return super().predict_quantiles(inputs, **kw)
 
     pipe = _Crowded(most=1000)
+    runtime._SEEN[runtime.pass_kind(pipe, 200)] = 1.0
     got = runtime._predict(pipe, [_group(200)], 16, np.asarray(pipe.quantiles))
     assert got[0] is not None
     budget = memory.pass_budget(44 * 2**30, 2**28, 8)
@@ -264,9 +264,7 @@ def test_a_small_pass_s_overshoot_leaves_large_passes_sharing(monkeypatch):
     est_small = memory.pass_need(20, tokens, "tiny", True, "bf16")
     est_large = memory.pass_need(4998, tokens, "tiny", True, "bf16")
     # The small pass took ten times its estimate; the large 1.3 times.
-    peaks = iter(
-        [held + 10 * est_small] + [held + int(1.3 * est_large)] * 10
-    )
+    peaks = iter([held + 10 * est_small] + [held + int(1.3 * est_large)] * 10)
     monkeypatch.setattr(runtime, "card_peak", lambda: next(peaks))
     pipe = _Pipeline(most=10_000)
     pipe.size, pipe.options = "tiny", SimpleNamespace(context_upsampling=True)
