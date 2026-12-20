@@ -655,7 +655,8 @@ The German and Ebola nowcast panels read each date or release as it is written, 
 A partial validation loss is over the finished shards' blocks, relative to step 0 on the same blocks.
 A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot of the run's own Chronos-3 size on the same outbreaks.
 Every size forecasts the same outbreaks, so the run's zero-shot is found by its key (`flowlib.runs.zero_shot_key`, as the workflow names its folder).
-A zero-shot reference of another size (`reference-<size>` in the nowcast caches) is a series of its own, labelled with its size wherever more than one size is shown.
+A zero-shot reference of another size (`reference-<size>` in the nowcast caches) is a series of its own.
+Zero-shot always names its Chronos-3 size (`tiny`, `mini`, `base`), in the nowcast panels, the selector, the validation card and the validation WIS table, as in `Zero-shot tiny (complete data)` and `vs zero-shot (tiny)`.
 The score panels and the validation WIS table show scores as absolute by default, or relative to own zero-shot: each model's scores divided by zero-shot of its own size on the same rows.
 The Ebola skill table lists a checkpoint still forecasting with its shards and releases done, its skill blank until it is scored.
 

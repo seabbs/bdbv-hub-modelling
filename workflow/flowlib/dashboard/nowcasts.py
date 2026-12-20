@@ -84,6 +84,30 @@ def unsized(series: str) -> tuple[str, str]:
     return (base, size) if sep else (series, flowruns.SIZE)
 
 
+ZERO_SHOT = "zero-shot"
+"""Zero-shot labels start with this, in any case."""
+
+
+def size_label(label: str, size: str | None) -> str:
+    """Return a zero-shot label naming its Chronos-3 size.
+
+    The size goes after a leading `Zero-shot` (`Zero-shot tiny (complete
+    data)`), else at the end in brackets. No size is the default one.
+    """
+    size = size or flowruns.SIZE
+    n = len(ZERO_SHOT)
+    if label[:n].lower() == ZERO_SHOT:
+        return f"{label[:n]} {size}{label[n:]}"
+    return f"{label} ({size})"
+
+
+def zero_shot_label(reference: Reference, size: str | None = None) -> str:
+    """Return a reference's label, naming its size if it is zero-shot."""
+    if reference.checkpoint != ZERO_SHOT:
+        return reference.label
+    return size_label(reference.label, size)
+
+
 TRUTH_FILE = "truth.csv.gz"
 """A dataset's truth context file (`nowcastgermany.checkpoint.TRUTH_FILE`)."""
 
@@ -916,8 +940,8 @@ def meta(
 
     References first, in their configured order, then other reference
     models by name and each checkpoint's variants by size, then each
-    run's checkpoints by size, in the run's colour. A reference of more
-    than one Chronos-3 size (`sized`) is labelled with its size. Each
+    run's checkpoints by size, in the run's colour. A zero-shot
+    reference is labelled with its Chronos-3 size (`size_label`). Each
     series names its own size's zero-shot (`zs`), where shown: a run's
     is its run's size's, a reference's its own size's.
     """
@@ -938,7 +962,7 @@ def meta(
             out.append(
                 {
                     "id": s,
-                    "label": refs[base].label,
+                    "label": zero_shot_label(refs[base], size),
                     "run": "ref",
                     "n": 0,
                     "color": refs[base].colour,
@@ -951,7 +975,11 @@ def meta(
             out.append(
                 {
                     "id": s,
-                    "label": labels.model_label(model),
+                    "label": (
+                        size_label(labels.model_label(model), size)
+                        if model.startswith(SIZED_MODELS)
+                        else labels.model_label(model)
+                    ),
                     "run": "ref",
                     "n": 1,
                     "color": paperstyle.model_colour(model),
@@ -1001,17 +1029,6 @@ def meta(
                     "zs": own_zero(by_key[run].size),
                 }
             )
-    # A reference shown at more than one size names each one's.
-    shown_sizes: dict[str, set[str]] = {}
-    for m in out:
-        if m["run"] == "ref":
-            base, size = unsized(m["id"])
-            shown_sizes.setdefault(base, set()).add(size)
-    for m in out:
-        if m["run"] == "ref":
-            base, size = unsized(m["id"])
-            if len(shown_sizes[base]) > 1:
-                m["label"] += f" ({size})"
     ref_rank = {k: i for i, k in enumerate(refs)}
     run_rank = {r.key: i for i, r in enumerate(run_list)}
     out.sort(
