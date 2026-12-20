@@ -645,10 +645,13 @@ With several training at once, the top bar has a tab for each and one for all.
 The loss panels draw every training run alike, each with its checkpoint marks and zoom: "all runs" overlays them, and a run's tab shows that run.
 `--run NAME` shows only the named runs, and `--ref` adds references.
 `task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
+On a cluster the run writes the dashboards as files every 5 minutes (`<ROOT>/reports/dashboard-snapshot/`), each build in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 30 minutes (`--timeout`).
+A failed build keeps the last snapshot and marks it stale in its `build.json`.
 
 <details><summary>What the pages show and where their settings live</summary>
 
-The fine-tuning page has sections for status, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
+The fine-tuning page has sections for status, loss, attention bias, LoRA update, performance on real data, nowcasts, recent activity and tables.
+The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 Every chart has an info marker (`page/explain.json`).
 The loss section also shows each checkpoint's and base Chronos-3's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 
