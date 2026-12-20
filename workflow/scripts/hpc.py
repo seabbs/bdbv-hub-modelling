@@ -16,7 +16,7 @@ task's LOCAL=1, does the same for a run on this machine instead):
                      update the checkout (REF: a worktree of its own),
                      then submit (below), with the same options the local
                      tasks take (flowlib.variants); FRESH runs train from
-                     step 0 (`start_afresh`)
+                     step 0, their checkpoints moved aside (`start_afresh`)
     hpc.py status    the controllers by variant, the jobs, and each run's
                      variant, commit, newest checkpoint, trainer step and
                      speed, and its checkpoints scored
@@ -350,12 +350,19 @@ FRESH_MOVED = (
     "memory.csv",
     "views.csv",
     "evals",
+    "timings",
+    "benchmarks",
+    "trainer",
 )
-"""What a run's `train` folder holds of its training's progress: the state
-it resumes from (`state`, and `.old` and `.tmp` of a save cut short), and
-the order, history, status, memory, views and evaluation snapshots a
-resumed trainer carries on. Its checkpoints `n<N>` and its batch cache
-are not progress."""
+"""What a run's `train` folder holds of its training besides its
+checkpoints: the state it resumes from (`state`, and `.old` and `.tmp` of
+a save cut short), the order, history, status, memory, views and
+evaluation snapshots a resumed trainer carries on, the segments' timings
+and benchmarks, and the trainer's parts (`trainrun.PARTS`). Its blocks
+and batch cache are not the training's own."""
+
+CHECKPOINT_DIR = re.compile(r"^n\d+$")
+"""A saved checkpoint's folder in `train`, moved with the rest."""
 
 
 def fresh_runs(given: str) -> list[str]:
@@ -363,15 +370,26 @@ def fresh_runs(given: str) -> list[str]:
     return [r for r in re.split(r"[,\s]+", given) if r]
 
 
+def _writable(path: Path) -> None:
+    """Give the owner write permission on `path` and all under it.
+
+    A checkpoint's files are read-only (`protected`), so the run moved
+    aside can still be removed by hand.
+    """
+    for p in [path, *path.rglob("*")] if path.is_dir() else [path]:
+        if not p.is_symlink():
+            p.chmod(p.stat().st_mode | 0o200)
+
+
 def start_afresh(
     root: Path | str, runs: Sequence[str], now: datetime | None = None
 ) -> str:
-    """Move each run's training progress aside, so it trains from step 0.
+    """Move each run's training aside, so it trains from step 0.
 
-    What `FRESH_MOVED` names in `<root>/runs/<run>/train` goes to
-    `train/state-old-<UTC stamp>` (then `-2`, ...), never deleted. The
-    run's checkpoints stay: a segment after the last of them resumes from
-    the state kept with it. Returns what it did, to print.
+    Its checkpoints `n<N>` and what `FRESH_MOVED` names in
+    `<root>/runs/<run>/train` go to `train/state-old-<UTC stamp>` (then
+    `-2`, ...), with write permission, never deleted. Returns what it
+    did, to print.
 
     Raises
     ------
@@ -389,27 +407,20 @@ def start_afresh(
         while aside.exists():
             i += 1
             aside = train / f"state-old-{stamp}-{i}"
+        checkpoints = sorted(
+            (p.name for p in train.iterdir() if CHECKPOINT_DIR.match(p.name)),
+            key=lambda n: int(n[1:]),
+        )
         moved = [n for n in FRESH_MOVED if (train / n).exists()]
+        moved += checkpoints
         if moved:
             aside.mkdir()
             for name in moved:
                 (train / name).rename(aside / name)
+            _writable(aside)
             lines.append(f"{run}: moved {', '.join(moved)} to {aside}")
         else:
-            lines.append(f"{run}: no training progress to move")
-        kept = sorted(
-            (
-                p.name
-                for p in train.glob("n*")
-                if (p / "settings.json").exists()
-            ),
-            key=lambda n: int(n[1:]) if n[1:].isdigit() else 0,
-        )
-        if kept:
-            lines.append(
-                f"{run}: checkpoints {', '.join(kept)} stay; the segment "
-                f"after {kept[-1]} resumes from its state"
-            )
+            lines.append(f"{run}: nothing of its training to move")
     return "\n".join(lines)
 
 
@@ -576,10 +587,8 @@ def login_submit(target: str) -> int:
     print(text)
     if code:
         return code
-    why = clean_markers(cfg)
-    if why:
-        print(f"not submitted: {why}", file=sys.stderr)
-        return 1
+    # FRESH runs move first, so the marks a stopped run left on their
+    # checkpoints are on files no longer there and need no cleanup.
     if fresh:
         busy = trainer_jobs(fresh)
         if busy:
@@ -590,6 +599,10 @@ def login_submit(target: str) -> int:
             )
             return 1
         print(start_afresh(cfg["ROOT"], fresh))
+    why = clean_markers(cfg)
+    if why:
+        print(f"not submitted: {why}", file=sys.stderr)
+        return 1
     subprocess.run(["task", "workflow:fetch"], cwd=CHECKOUT, check=True)
     state = codestate.of(CHECKOUT, doctor.grid_file())
     if state is None:
