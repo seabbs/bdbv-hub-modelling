@@ -23,9 +23,10 @@ task's LOCAL=1, does the same for a run on this machine instead):
     hpc.py dashboard copy the dashboards every 5 minutes and serve them here
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
-    hpc.py stop [--variant V]  stop the controllers and cancel the old
-                     scoring jobs, or stop one variant's controller alone;
-                     sims and trainers run on
+    hpc.py stop [--variant V | --all]  stop the controllers and cancel
+                     the old scoring jobs, or stop one variant's controller
+                     alone; sims and trainers run on. --all cancels every
+                     job of ours, sims and trainers too
     hpc.py results [--run R]  copy what the HPC run keeps (the rounds'
                      simulations but the test round's, the runs' links
                      to them, not trainer state, blocks or caches; of
@@ -1047,15 +1048,23 @@ def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
     )
 
 
-def stop_command(variant: str = "") -> str:
+def stop_command(variant: str = "", everything: bool = False) -> str:
     """Return the shell stopping a controller and nothing else.
 
     Every controller, the coordinator at its next tick too, and the old
     scoring jobs (`stale_jobs`), planned again by the next run; or only
     the controller whose comment names `variant`. Sims and trainers
     (`KEEP_RULES`, `PART_RULE`) run on, and the next controller waits on
-    them.
+    them. With `everything`, the coordinator and every job whose name
+    starts with `JOB_PREFIX`: a cancelled trainer resumes from its last
+    saved state.
     """
+    if everything:
+        return (
+            "mkdir -p output && touch output/coordinator.stop && "
+            f'squeue -u "$USER" -h -o "%i %j" | '
+            f"awk '$2 ~ /^{JOB_PREFIX}/ {{print $1}}' | xargs -r scancel"
+        )
     pick = f'grep "variant={variant};"' if variant else "cat"
     stop = (
         f'squeue -u "$USER" -h -o "%i %j %k" | '
@@ -1120,6 +1129,7 @@ def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
         p.add_argument(f"--{name}", default="")
     p.add_argument("--lines", type=int, default=LINES)
     p.add_argument("--local", action="store_true")
+    p.add_argument("--all", action="store_true")
     # `release`: a staged copy for the -dev release, and the release's
     # own options.
     p.add_argument("--ck", default="")
@@ -1280,7 +1290,10 @@ def main(argv: list[str] | None = None) -> int:
     if what == "logs":
         return _remote(logs_command("{root}", o.run, o.lines))
     if what == "stop":
-        return _remote(None, stop_command(o.variant))
+        if o.all and o.variant:
+            print("stop takes --all or --variant, not both", file=sys.stderr)
+            return 2
+        return _remote(None, stop_command(o.variant, o.all))
     if what == "results":
         return results(o.run)
     if what == "clean":
