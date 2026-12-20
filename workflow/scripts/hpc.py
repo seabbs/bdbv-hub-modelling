@@ -23,18 +23,21 @@ task's LOCAL=1, does the same for a run on this machine instead):
     hpc.py dashboard copy the dashboards every 5 minutes and serve them here
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
-    hpc.py stop [--variant V]  stop the controller (of one variant); work
-                     jobs already running finish
+    hpc.py stop [--variant V | --all]  stop the controllers and cancel
+                     the old scoring jobs, or stop one variant's controller
+                     alone; sims and trainers run on. --all cancels every
+                     job of ours, sims and trainers too
     hpc.py results [--run R]  copy what the HPC run keeps (the rounds'
-                     simulations but the test round's, not the runs'
-                     links to them, trainer state, blocks or caches; of
+                     simulations but the test round's, the runs' links
+                     to them, not trainer state, blocks or caches; of
                      run R alone if given) into this machine's ROOT, as
                      the HPC lays it out with its file times, with the
                      staged copies of its checkpoints, so the paper,
                      dashboard and releases read it as a run here. It
-                     never overwrites a newer file here, deletes nothing,
-                     and stops on a run whose checkpoints here have other
-                     settings than the HPC's
+                     never overwrites a newer file here but a code key's
+                     file or a run's link, deletes nothing, and stops on
+                     a run whose checkpoints here have other settings
+                     than the HPC's
     hpc.py release --run R [--ck DIR] [--force] [--dry-run]
                      bring run R home (`results --run R`; DIR too, where
                      it is under the HPC's ROOT), then release its
@@ -114,11 +117,12 @@ LEFT = (
     "jax-cache",
     "dashboard/sims",
 )
-"""What `results` leaves on the cluster, under ROOT: the runs' links to
-their rounds' batches, trainer state, cut blocks, compile caches and
-simulation summaries. The rounds' simulations come home, as the paper's
-simulation figures, the round summaries and the validation forecasts'
-inputs read them; the test round's never do (`config_test_round`)."""
+"""What `results` leaves on the cluster, under ROOT: trainer state, cut
+blocks, compile caches and simulation summaries. The rounds' simulations
+come home, as the paper's simulation figures, the round summaries and the
+validation forecasts' inputs read them; the test round's never do
+(`config_test_round`). The runs' links to their rounds' batches come
+after the rest, with the HPC's times (`rsync_stamps`)."""
 
 ENDPOINTS = "output/endpoints"
 """Where a checkout stages endpoints (the workflow config's `local_root`),
@@ -314,11 +318,13 @@ def controller_name(root: str) -> str:
     return f"{JOB_PREFIX}-controller-{key[:8]}"
 
 
-KEEP_RULES = ("simulate_batch", "simulate_chunk", "train_segment", "train_real")
-"""The rules whose old jobs a new controller waits on: they write files it
-plans on (batches, checkpoints). Every other workflow job, its scoring,
-is planned again, the dates it finished kept (its done-store), so it is
-cancelled (`stale_jobs`, `stop_command`)."""
+KEEP_RULES = ("simulate_batch", "simulate_chunk", *sorted(compute.GPU_RULES))
+"""The rules whose old jobs a new controller waits on: the sims and the
+trainers (`compute.GPU_RULES`), which write files it plans on (batches,
+checkpoints, the trainer's state). A stop leaves them running. Every
+other workflow job, its scoring, is planned again, the dates it finished
+kept (its done-store), so it is cancelled (`stale_jobs`, `stop_command`).
+A test checks these are the workflow's sim and trainer rules."""
 
 PART_RULE = "simulate_part_[0-9]+"
 """The rules of partly done chunks (`simulate_part_<stem>`), one a chunk:
@@ -441,14 +447,15 @@ def start_afresh(
 
 
 def trainer_jobs(runs: Sequence[str]) -> list[str]:
-    """Return the ids of the queued or running trainers of `runs`."""
+    """Return the ids of the queued or running trainers of `runs`.
+
+    A trainer's comment is `rule_<rule>_wildcards_<run>_<n or part>`: the
+    executor joins its wildcards' values, the run's first.
+    """
     names = "|".join(re.escape(r) for r in runs)
-    of_run = re.compile(rf"run=({names})(?![A-Za-z0-9_.-])")
-    return [
-        job
-        for job, c in _workflow_jobs()
-        if c.startswith("rule_train_") and of_run.search(c)
-    ]
+    rules = "|".join(sorted(compute.GPU_RULES))
+    of_run = re.compile(rf"^rule_({rules})_wildcards_({names})(_|$)")
+    return [job for job, c in _workflow_jobs() if of_run.match(c)]
 
 
 def stale_jobs() -> list[str]:
@@ -805,11 +812,42 @@ def staged_tags(root: Path, run: str = "") -> list[str]:
     return sorted(tags)
 
 
+STAMPS = ("keys", "scores/keys")
+"""The code keys' files under ROOT (`flowlib.scoring.key_file`), each
+named by its key, which `rsync_stamps` brings with the HPC's times."""
+
+
+def rsync_stamps(host: str, root: str, local: Path, run: str = "") -> list[str]:
+    """Return the rsync of the files whose names say what they stand for.
+
+    The code keys' files (`STAMPS`) and the runs' links to their rounds'
+    batches (run `run`'s alone if given), which the validation forecasts
+    read. A copy made here first is dated here, after the HPC's outputs
+    made from them, which would then run again; so these come over with
+    the HPC's times (`-a`) whatever their time here (no `--update`).
+    Deleting nothing.
+    """
+    runs = run or "*"
+    return [
+        "rsync",
+        "-az",
+        *(f"--include=/{d}/***" for d in STAMPS),
+        "--include=/scores/",
+        "--include=/runs/",
+        f"--include=/runs/{runs}/",
+        f"--include=/runs/{runs}/sims/***",
+        "--exclude=*",
+        f"{host}:{root}/",
+        f"{local}/",
+    ]
+
+
 def results(run: str = "") -> int:
     """Copy what the HPC run keeps into this machine's ROOT.
 
-    Run `run`'s alone if given, then its checkpoints' staged copies
-    (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
+    Run `run`'s alone if given, then the code keys and the runs' links
+    with the HPC's times (`rsync_stamps`), then its checkpoints' staged
+    copies (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
     here has checkpoints of other settings than the HPC's (`clashes`).
     """
     cfg = localconfig.read()
@@ -834,6 +872,8 @@ def results(run: str = "") -> int:
         return 1
     here.mkdir(parents=True, exist_ok=True)
     done = subprocess.run(rsync_results(host, root, here, run))
+    if not done.returncode:
+        done = subprocess.run(rsync_stamps(host, root, here, run))
     if done.returncode or not (tags := staged_tags(here, run)):
         return done.returncode
     staged = CHECKOUT / ENDPOINTS
@@ -1008,15 +1048,23 @@ def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
     )
 
 
-def stop_command(variant: str = "") -> str:
+def stop_command(variant: str = "", everything: bool = False) -> str:
     """Return the shell stopping a controller and nothing else.
 
     Every controller, the coordinator at its next tick too, and the old
     scoring jobs (`stale_jobs`), planned again by the next run; or only
     the controller whose comment names `variant`. Sims and trainers
-    (`KEEP_RULES`, `PART_RULE`) finish, and the next controller waits on
-    them.
+    (`KEEP_RULES`, `PART_RULE`) run on, and the next controller waits on
+    them. With `everything`, the coordinator and every job whose name
+    starts with `JOB_PREFIX`: a cancelled trainer resumes from its last
+    saved state.
     """
+    if everything:
+        return (
+            "mkdir -p output && touch output/coordinator.stop && "
+            f'squeue -u "$USER" -h -o "%i %j" | '
+            f"awk '$2 ~ /^{JOB_PREFIX}/ {{print $1}}' | xargs -r scancel"
+        )
     pick = f'grep "variant={variant};"' if variant else "cat"
     stop = (
         f'squeue -u "$USER" -h -o "%i %j %k" | '
@@ -1081,6 +1129,7 @@ def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
         p.add_argument(f"--{name}", default="")
     p.add_argument("--lines", type=int, default=LINES)
     p.add_argument("--local", action="store_true")
+    p.add_argument("--all", action="store_true")
     # `release`: a staged copy for the -dev release, and the release's
     # own options.
     p.add_argument("--ck", default="")
@@ -1241,7 +1290,10 @@ def main(argv: list[str] | None = None) -> int:
     if what == "logs":
         return _remote(logs_command("{root}", o.run, o.lines))
     if what == "stop":
-        return _remote(None, stop_command(o.variant))
+        if o.all and o.variant:
+            print("stop takes --all or --variant, not both", file=sys.stderr)
+            return 2
+        return _remote(None, stop_command(o.variant, o.all))
     if what == "results":
         return results(o.run)
     if what == "clean":

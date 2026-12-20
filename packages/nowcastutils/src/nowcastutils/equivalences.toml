@@ -288,3 +288,17 @@ test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_configs_are_
 "nowcastfoundation.forecaster:COMPARED_CONFIG" = ["42da1be5f8d4c565", "8daedfae60ecbf86"]
 "nowcastfoundation.forecaster:FINETUNED_CONFIG" = ["35529e0f9f82f054", "11277f4b4521a929"]
 "nowcastfoundation.forecaster:ROOT" = ["", "a2cdadfc5f37b1f3"]
+
+# A checkpoint's input scaling applied as its adapter merges
+# (`finetune.evaluate.scaled`), not before: the trainer's backfill
+# scores every checkpoint and step 0 as it did. Limited to the trainer by
+# its backfill, which the evaluator does not reach.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_trainer_s_backfill_scores_a_place_checkpoint_as_it_did"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.evaluate:_start_worker" = ["3763b0642d1b4fa1", "a3590b5b9bbadfb1"]
+"nowcastfoundation.finetune.evaluate:merged" = ["9abd5b56d6820316", "e92fc2b9c859a033"]
+"nowcastfoundation.finetune.evaluate:scaled" = ["", "32ee757806ffa846"]
+"nowcastfoundation.finetune.evaluate:score" = ["3d1cc7ace0e58e52", "43e907495124c647"]
+"nowcastfoundation.finetune.stream:backfill" = ["c36f770eab9ae767", "c36f770eab9ae767"]

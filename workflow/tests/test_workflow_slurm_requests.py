@@ -300,6 +300,11 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         "validation_scores",
     ):
         assert asked[rule] == {memory.cluster_mb(rule)}, rule
+    # A baseline's BDBV check shard asks for its own peak; a Chronos-3
+    # model's for at least the rule's floor (`memory.cluster_floor`).
+    check = asked.pop("ft_check_forecast_shard")
+    assert min(check) < memory.cluster_mb("ft_check_forecast_shard")
+    assert max(check) >= memory.cluster_mb("ft_check_forecast_shard")
     for rule, got in asked.items():
         assert min(got) >= memory.cluster_mb(rule), rule
 

@@ -176,3 +176,19 @@ def test_a_value_with_a_space_stays_one_assignment(monkeypatch):
     env = machine.torch_env({}, threads=2, device="cpu")
     words = shlex.split(machine.shell_env(env))
     assert dict(w.split("=", 1) for w in words)["XLA_FLAGS"] == env["XLA_FLAGS"]
+
+
+def test_a_run_on_this_machine_holds_its_jobs_to_its_memory():
+    # A run started with no memory of its own (a bare `snakemake` call)
+    # still holds its jobs together to this machine's budget, so German
+    # scoring shards that each want most of it run one at a time.
+    cfg = {"HEADROOM_GB": "16"}
+    mb = 64 * 1024
+    assert machine.pool_mem_mb(cfg, {}, total_mb=mb) == 48 * 1024
+    assert machine.pool_mem_mb({"MEM_MB": "9000"}, {}, total_mb=mb) == 9000
+    assert machine.pool_mem_mb({**cfg, "COMPUTE": "single"}, {}, total_mb=mb)
+    # The command line's figure stands.
+    assert machine.pool_mem_mb(cfg, {"mem_mb": 1000}, total_mb=mb) is None
+    # Jobs run elsewhere, each on its own node's memory.
+    for where in ("slurm", "ssh"):
+        assert machine.pool_mem_mb({"COMPUTE": where}, {}, total_mb=mb) is None

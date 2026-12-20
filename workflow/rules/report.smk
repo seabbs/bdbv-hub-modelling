@@ -501,12 +501,17 @@ rule ft_check_forecast_shard:
         **gpu_turn(),
         **SHARD_LIMIT,
         # Its model's peak under this code, else under another code key,
-        # else the most any check forecast shard used.
+        # else the most any check forecast shard used. On a cluster a
+        # Chronos-3 model asks for at least the rule's floor, measured on
+        # one; a baseline (under 1 GB) its own peak.
         mem_mb=memory.from_benchmark(
             f"{FTC_DIR}/benchmarks/shards/{{fmodel}}@{{key}}-{{shard}}.tsv",
             2048,
             like=(("key", "shard"), ("fmodel", "key", "shard")),
-            cluster=cluster_rule("ft_check_forecast_shard"),
+            cluster=memory.cluster_floor(
+                cluster_rule("ft_check_forecast_shard"),
+                lambda wc: check_model(wc.fmodel)[0].startswith("foundation"),
+            ),
         ),
         gpu=lambda wc: int(check_on_gpu(wc.fmodel)),
     params:
