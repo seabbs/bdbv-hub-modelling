@@ -666,6 +666,7 @@ The loss section also shows each checkpoint's and base Chronos-3's forecasts of 
 A checkpoint's scores are made in shard jobs, then joined.
 Until the join, the page shows what the finished shards have written, marked partial with the shards done (`flowlib.dashboard.partial`).
 The German and Ebola nowcast panels read each date or release as it is written, and their means are over the dates every model shown has.
+Each file's digest is kept in `<DASHBOARD_ROOT>/dashboard/nowcasts/`, so a build reads only new or changed files, and a build holds one file and one location at a time (`flowlib.dashboard.nowcasts.Spill`).
 A partial validation loss is over the finished shards' blocks, relative to step 0 on the same blocks.
 A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot of the run's own Chronos-3 size on the same outbreaks.
 Every size forecasts the same outbreaks, so the run's zero-shot is found by its key (`flowlib.runs.zero_shot_key`, as the workflow names its folder).

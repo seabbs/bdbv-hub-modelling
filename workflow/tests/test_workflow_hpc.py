@@ -358,10 +358,12 @@ def test_the_dashboard_copy_is_the_snapshot_alone(tmp_path):
 
 
 def test_the_controller_has_room_for_the_dashboard_snapshot():
-    # The snapshot's builds run in the controller's job, beside it.
+    # The snapshot's builds run in the controller's job, beside it:
+    # Snakemake's 4 GB and a build's peak (under 1 GB), with room to
+    # spare, but not a node's worth.
     mem = next(x for x in hpc.CONTROLLER if x.startswith("--mem="))
     assert mem.endswith("G")
-    assert int(mem[6:-1]) >= 16
+    assert 8 <= int(mem[6:-1]) < 16
 
 
 def test_a_stale_copied_snapshot_is_named(tmp_path):

@@ -184,7 +184,23 @@ def build(
         },
         shards=partial.shard_counts(config, local),
         snakemake_logs=SNAKEMAKE_LOGS,
+        nowcast_cache=nowcast_cache(local),
     )
+
+
+NOWCAST_CACHE = "dashboard/nowcasts"
+"""Each forecast file's digest, kept across builds, under DASHBOARD_ROOT."""
+
+
+def nowcast_cache(local: Mapping[str, str]) -> Path:
+    """Return where the nowcasts' digests are kept (`NOWCAST_CACHE`).
+
+    Under the ROOT whose runs the dashboard shows, beside the
+    simulations' cache, so each build, a process of its own, reads only
+    the forecast files that are new or changed.
+    """
+    root = Path(local.get("DASHBOARD_ROOT") or local.get("ROOT") or ".")
+    return root.expanduser() / NOWCAST_CACHE
 
 
 RUN_SHADES = labels.RUN_SHADES
