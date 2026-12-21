@@ -226,3 +226,26 @@ def test_publish_plot_pins_commit(
     assert tree.split() == ["plots/a.png", "plots/b.png"]
     # The assets branch shares no history with the hub.
     assert "hub-config" not in tree
+
+
+def test_the_outcome_is_written_for_the_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import bdbvsubmission.open_or_update_pr as mod
+
+    fake = FakeRunner(real_git=False)
+    fake.on(["gh", "pr", "list"], prs(pr(n=4)))
+    monkeypatch.setattr(mod, "subprocess_runner", fake)
+    sub, body = files(tmp_path)
+    out = tmp_path / "out" / "pr-outcome.json"
+    mod.main(
+        [
+            "submit", "--submission", str(sub), "--model-id", MID,
+            "--reference-date", REF, "--title", "t",
+            "--body-file", str(body), "--fork", "seabbs-bot/hub",
+            "--hub", "up/hub", "--dry-run", "--outcome", str(out),
+        ]
+    )  # fmt: skip
+    written = json.loads(out.read_text())
+    assert written["action"] == "dry-run"
+    assert written["pr_url"] == "https://github.com/up/hub/pull/4"
