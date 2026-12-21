@@ -958,6 +958,64 @@ def test_a_unit_s_card_log_leaves_its_rows_as_they_were(
     assert (sampled["power_limit_w"] == 300).all()
 
 
+def test_a_unit_on_its_own_gpu_feeds_its_workers_from_one_model_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # On a GPU of its own the unit's workers ask one model server, which
+    # holds the model, for their passes: started once the checkpoint is
+    # pinned, so it loads the unit's, and stopped once the unit is done.
+    # The card's log takes the server's torch memory. A unit forecasting
+    # in one process holds the model itself.
+    import contextlib
+
+    from nowcastfoundation.backends import served
+    from nowcastutils import gpulog
+
+    events: list = []
+
+    class Server:
+        def memory(self) -> dict[str, float]:
+            return {"reserved_mb": 1234.0, "allocated_peak_mb": 567.0}
+
+    @contextlib.contextmanager
+    def serve(_loader=None):
+        events.append(("serve", os.environ.get("BDBV_CHRONOS_FT")))
+        monkeypatch.setattr(served, "client", Server)
+        try:
+            yield
+        finally:
+            events.append("stop")
+            monkeypatch.setattr(served, "client", lambda: None)
+
+    def chunk_results(unit, triangle, chunks, n_workers, _start):
+        events.append(("chunks", n_workers))
+        for need, chunk in chunks:
+            yield (need, chunk), ck._forecast_chunk(unit, triangle, need, chunk)
+
+    monkeypatch.setattr(gpulog, "read_card", lambda: None)
+    _unit_stubs(monkeypatch, [])
+    monkeypatch.setattr(ck, "score_dates", lambda: 3)
+    monkeypatch.setattr(served, "serve", serve)
+    monkeypatch.setattr(served, "client", lambda: None)
+    monkeypatch.setattr(ck, "_chunk_results", chunk_results)
+    monkeypatch.setenv("DEVICE", "cuda")
+    monkeypatch.setenv(ck.CUDA_WORKERS_ENV, "3")
+    ck.germany_unit(tmp_path / "served", "n100")
+    assert events[:2] == [("serve", "n100"), ("chunks", 3)]
+    assert events[-1] == "stop"
+    assert events.count("stop") == 1
+    root = tmp_path / "served" / ck.GERMANY_UNIT / "n100"
+    log = pd.read_csv(root / ck.GPU_LOG)
+    assert len(log) > 0
+    assert (log["reserved_mb"] == 1234.0).all()
+    assert (log["allocated_peak_mb"] == 567.0).all()
+    events.clear()
+    monkeypatch.setenv(ck.CUDA_WORKERS_ENV, "1")
+    ck.germany_unit(tmp_path / "one", "n100")
+    assert events[0] == ("chunks", 1)
+    assert "stop" not in events
+
+
 @pytest.mark.filterwarnings("ignore:This process .* is multi-threaded")
 @pytest.mark.parametrize("step", [1, 3])
 def test_a_unit_split_over_workers_writes_what_one_process_does(

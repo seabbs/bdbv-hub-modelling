@@ -1,5 +1,7 @@
 """A tiny Chronos-3 and toy ragged blocks for the model tests."""
 
+from pathlib import Path
+
 import numpy as np
 import torch
 
@@ -123,3 +125,93 @@ def toy_base(_device: str, _size: str = "base"):
     """`tiny_model` with its aggregation head, as `adapter.load_base` gives
     the base model, for a validation-loss pass's worker processes."""
     return tiny_model(aggregation=True)
+
+
+LOADS_ENV = "TOY_LOADS"
+"""A file each `served_pipeline` call appends its process id to."""
+
+
+def served_pipeline(checkpoint=None):
+    """A tiny Chronos-3 pipeline with a series bias, the same in any process.
+
+    As `backends.served.serve` loads one (its `loader`, in place of
+    `forecaster._chronos`): the aggregation head, the group attention
+    and a pair bias set off zero, so each pass reads its rows' places.
+    Checkpoint `"oom"` runs out of memory in any pass of more than one
+    group, `"oom-1"` in every pass. Each call is counted in `LOADS_ENV`.
+    """
+    import os
+
+    from nowcastfoundation import group_attention, series_bias
+    from nowcastfoundation.backends import chronos3 as b3
+
+    loads = os.environ.get(LOADS_ENV)
+    if loads:
+        with Path(loads).open("a") as f:
+            f.write(f"{os.getpid()}\n")
+    model = tiny_model(aggregation=True)
+    group_attention.install(model)
+    series_bias.attach(model)
+    generator = torch.Generator().manual_seed(1)
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            if series_bias.BIAS_MODULE in name:
+                p.add_(torch.randn(p.shape, generator=generator))
+    cls = b3._pipeline_class()
+    if checkpoint in ("oom", "oom-1"):
+        most = 1 if checkpoint == "oom" else 0
+
+        class Short(cls):
+            def predict_quantiles(self, inputs, *args, **kwargs):
+                if len(inputs) > most:
+                    raise torch.OutOfMemoryError("toy card full")
+                return super().predict_quantiles(inputs, *args, **kwargs)
+
+        cls = Short
+    return cls(model=model)
+
+
+def served_groups(seed: int = 0, horizon: int = 16) -> list[dict]:
+    """Groups of two schemas, one twice, as a forecast gives them.
+
+    Ragged blocks of three places with a lag each, known three steps of
+    `horizon` ahead, a block's targets alone, and one block again.
+    """
+    rng = np.random.default_rng(seed)
+    places = ["CD", "CD-KN", "CD-KN-01"]
+
+    def ragged(level: float) -> dict:
+        target = rng.poisson(level, (3, 40)).astype(float)
+        lags = rng.poisson(level / 2, (3, 40 + horizon)).astype(float)
+        lags[:, 43:] = np.nan
+        names = [f"{p}_lag_0" for p in places]
+        return {
+            "target": target,
+            "past_covariates": {n: lags[i, :40] for i, n in enumerate(names)},
+            "future_covariates": {n: lags[i, 40:] for i, n in enumerate(names)},
+            "places": places,
+        }
+
+    alone = {
+        "target": rng.poisson(30.0, (2, 56)).astype(float),
+        "places": ["CD", "CD-KN"],
+    }
+    first = ragged(10.0)
+    return [first, ragged(200.0), alone, first, ragged(3.0)]
+
+
+def served_start(_counter, _workers, _parent) -> None:
+    """A pool worker's start (`nowcastutils.workers.pooled`): nothing."""
+
+
+def served_quantiles(groups: list, horizon: int):
+    """Return the pipeline's kind and the groups' quantiles in this process.
+
+    As a scoring worker asks for them (`forecaster._native`).
+    """
+    from nowcastfoundation import forecaster
+
+    pipeline = forecaster._chronos(None)
+    return type(pipeline).__name__, forecaster._native(
+        pipeline, groups, horizon
+    )

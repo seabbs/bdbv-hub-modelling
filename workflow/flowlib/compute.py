@@ -875,10 +875,11 @@ and Ebola models."""
 
 GPU_UNIT_WORKERS = 8
 """The worker processes, a core each, of a German unit on a GPU of its
-own (`whole_units`): each prepares its dates and calls the model on the
-card, so the card is fed while the others prepare
-(`nowcastgermany.checkpoint.score_workers`). Their passes share the
-card's memory (`nowcastfoundation.backends.runtime.shared_pass`)."""
+own (`whole_units`): each prepares its dates on the CPU and asks one
+model server, which holds the model on the card once, for its passes, so
+the card is fed while the others prepare
+(`nowcastgermany.checkpoint.score_workers`,
+`nowcastfoundation.backends.served`)."""
 
 
 GPU_SYNTHETIC_WORKERS = 4
@@ -886,8 +887,11 @@ GPU_SYNTHETIC_WORKERS = 4
 own (`whole_units`), each a share of its outbreaks
 (paper/scripts/run_synthetic.py `--workers`): its forecast passes are
 small, so one process keeps the card about 10% busy while it prepares
-the next. A mini checkpoint's process peaked at 6.9 GB of the card and
-7.9 GB of memory, so four fit an A40 and the German unit's memory."""
+the next. They ask one model server, which holds the model on the card,
+for their passes (`nowcastfoundation.backends.served`). A mini
+checkpoint's process, holding the model, peaked at 6.9 GB of the card
+and 7.9 GB of memory; the workers hold no model, so the four and their
+server are expected within four such processes' memory."""
 
 
 def whole_units(cfg: Mapping[str, str], gpu: bool) -> bool:

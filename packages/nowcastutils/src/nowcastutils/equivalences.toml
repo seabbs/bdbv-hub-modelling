@@ -414,3 +414,123 @@ test = "packages/nowcastgermany/tests/test_checkpoint.py::test_a_unit_s_card_log
 "nowcastutils.gpulog:append" = ["ad661d2381318022", "fc6df34406c8afec"]
 "nowcastutils.gpulog:parse_smi" = ["30887a5a66e400b1", "d5d284f4e6e1869c"]
 "nowcastutils.gpulog:read_card" = ["6353681a57e5a903", "b3883108fc4051a3"]
+
+# A unit's workers on a GPU ask one model server, which holds the model,
+# for their model calls (`nowcastfoundation.backends.served`): each call
+# runs in the passes one process runs, and the draws stay the workers',
+# so every forecast is as it was. The synthetic validation's shards,
+# whose workers start one; listed before the entries whose parts are
+# among its.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_served.py::test_a_pool_s_workers_share_one_model_loaded_once"
+
+[equivalence.parts]
+"nowcastfoundation.backends.chronos3:window_quantiles" = ["6e18215080e2dde0", "a361619bba6e4c12"]
+"nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.backends.served:Client" = ["", "55ea18939080cb07"]
+"nowcastfoundation.backends.served:KEY_FILE" = ["", "4f52c96ca7254d23"]
+"nowcastfoundation.backends.served:Pipeline" = ["", "84219444827ab7e5"]
+"nowcastfoundation.backends.served:SERVER_ENV" = ["", "78e776b95a332c37"]
+"nowcastfoundation.backends.served:START_SECONDS" = ["", "28c59700bc6258db"]
+"nowcastfoundation.backends.served:STOP_SECONDS" = ["", "abf20d9d0d10e4ab"]
+"nowcastfoundation.backends.served:Server" = ["", "c5626c478015f000"]
+"nowcastfoundation.backends.served:ServerGoneError" = ["", "b0ed1dbb7db7e682"]
+"nowcastfoundation.backends.served:_CLIENTS" = ["", "555799baa736f997"]
+"nowcastfoundation.backends.served:_STOP" = ["", "1775cf4e4524fd6e"]
+"nowcastfoundation.backends.served:_Server" = ["", "998717ab29db0af8"]
+"nowcastfoundation.backends.served:_loaded" = ["", "69e6d96f27016ddd"]
+"nowcastfoundation.backends.served:_on_cpu" = ["", "79db6e74bbd5b51e"]
+"nowcastfoundation.backends.served:_sendable" = ["", "9fbafd10dde2af22"]
+"nowcastfoundation.backends.served:_serve" = ["", "4cd246c05bef432b"]
+"nowcastfoundation.backends.served:client" = ["", "f7f4b0e1463f7f1f"]
+"nowcastfoundation.backends.served:device_name" = ["", "597bc1ac277b6de4"]
+"nowcastfoundation.backends.served:log" = ["", "89bc5b02b8dbc586"]
+"nowcastfoundation.backends.served:serve" = ["", "6c053b7e77ce3ca2"]
+"nowcastfoundation.backends.served:wanted" = ["", "29d8bff627a54cf4"]
+"nowcastfoundation.forecaster:_chronos" = ["384401136f217a65", "cfe206ec2782d6ea"]
+"nowcastfoundation.forecaster:_native" = ["24d26c534498c5cc", "a4fa8b7aa1a25063"]
+"nowcastfoundation.forecaster:_quantile_code" = ["b8fa08edd9ccc7dd", "1f7fd594d3dc6594"]
+"nowcastutils.gpulog:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastutils.gpulog:torch_memory" = ["", "8934ed9398f59dbd"]
+"nowcastutils.workers:PARENT_POLL" = ["", "20248cc20a3bb087"]
+"nowcastutils.workers:PR_SET_PDEATHSIG" = ["", "d58edfc31d8c52b3"]
+"nowcastutils.workers:watch_parent" = ["", "a8f939fa30f4e2f7"]
+"paper/scripts/run_synthetic.py:_over_workers" = ["eaf4b89ddab2a2de", "b6907f6166a8bc3c"]
+
+# The same model server, for the German models' stages, whose unit
+# starts one for its workers.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_served.py::test_a_pool_s_workers_share_one_model_loaded_once"
+
+[equivalence.parts]
+"nowcastfoundation.backends.chronos3:window_quantiles" = ["6e18215080e2dde0", "a361619bba6e4c12"]
+"nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.backends.served:Client" = ["", "55ea18939080cb07"]
+"nowcastfoundation.backends.served:KEY_FILE" = ["", "4f52c96ca7254d23"]
+"nowcastfoundation.backends.served:Pipeline" = ["", "84219444827ab7e5"]
+"nowcastfoundation.backends.served:SERVER_ENV" = ["", "78e776b95a332c37"]
+"nowcastfoundation.backends.served:START_SECONDS" = ["", "28c59700bc6258db"]
+"nowcastfoundation.backends.served:STOP_SECONDS" = ["", "abf20d9d0d10e4ab"]
+"nowcastfoundation.backends.served:Server" = ["", "c5626c478015f000"]
+"nowcastfoundation.backends.served:ServerGoneError" = ["", "b0ed1dbb7db7e682"]
+"nowcastfoundation.backends.served:_CLIENTS" = ["", "555799baa736f997"]
+"nowcastfoundation.backends.served:_STOP" = ["", "1775cf4e4524fd6e"]
+"nowcastfoundation.backends.served:_Server" = ["", "998717ab29db0af8"]
+"nowcastfoundation.backends.served:_loaded" = ["", "69e6d96f27016ddd"]
+"nowcastfoundation.backends.served:_on_cpu" = ["", "79db6e74bbd5b51e"]
+"nowcastfoundation.backends.served:_sendable" = ["", "9fbafd10dde2af22"]
+"nowcastfoundation.backends.served:_serve" = ["", "4cd246c05bef432b"]
+"nowcastfoundation.backends.served:client" = ["", "f7f4b0e1463f7f1f"]
+"nowcastfoundation.backends.served:device_name" = ["", "597bc1ac277b6de4"]
+"nowcastfoundation.backends.served:log" = ["", "89bc5b02b8dbc586"]
+"nowcastfoundation.backends.served:serve" = ["", "6c053b7e77ce3ca2"]
+"nowcastfoundation.backends.served:wanted" = ["", "29d8bff627a54cf4"]
+"nowcastfoundation.forecaster:_chronos" = ["384401136f217a65", "cfe206ec2782d6ea"]
+"nowcastfoundation.forecaster:_native" = ["24d26c534498c5cc", "a4fa8b7aa1a25063"]
+"nowcastfoundation.forecaster:_quantile_code" = ["b8fa08edd9ccc7dd", "1f7fd594d3dc6594"]
+"nowcastgermany.checkpoint:_unit_dates" = ["", "d17c1bca0f8e16b9"]
+"nowcastgermany.checkpoint:germany_unit" = ["fadaf143363d98a1", "ac59034784a15c43"]
+
+# A worker's pipeline whose model calls run in the server, for the
+# stages that reach the forecasts but start no server (bdbv-check).
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_served.py::test_served_draws_are_one_process_s"
+
+[equivalence.parts]
+"nowcastfoundation.backends.chronos3:window_quantiles" = ["6e18215080e2dde0", "a361619bba6e4c12"]
+"nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.backends.served:Client" = ["", "55ea18939080cb07"]
+"nowcastfoundation.backends.served:KEY_FILE" = ["", "4f52c96ca7254d23"]
+"nowcastfoundation.backends.served:Pipeline" = ["", "84219444827ab7e5"]
+"nowcastfoundation.backends.served:SERVER_ENV" = ["", "78e776b95a332c37"]
+"nowcastfoundation.backends.served:ServerGoneError" = ["", "b0ed1dbb7db7e682"]
+"nowcastfoundation.backends.served:_CLIENTS" = ["", "555799baa736f997"]
+"nowcastfoundation.backends.served:client" = ["", "f7f4b0e1463f7f1f"]
+"nowcastfoundation.backends.served:device_name" = ["", "597bc1ac277b6de4"]
+"nowcastfoundation.forecaster:_chronos" = ["384401136f217a65", "cfe206ec2782d6ea"]
+"nowcastfoundation.forecaster:_native" = ["24d26c534498c5cc", "a4fa8b7aa1a25063"]
+"nowcastfoundation.forecaster:_quantile_code" = ["b8fa08edd9ccc7dd", "1f7fd594d3dc6594"]
+
+# The same, for the quantiles kept of each group (chronos-quantiles).
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_served.py::test_served_quantiles_are_one_process_s_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.backends.served:Client" = ["", "55ea18939080cb07"]
+"nowcastfoundation.backends.served:KEY_FILE" = ["", "4f52c96ca7254d23"]
+"nowcastfoundation.backends.served:Pipeline" = ["", "84219444827ab7e5"]
+"nowcastfoundation.backends.served:SERVER_ENV" = ["", "78e776b95a332c37"]
+"nowcastfoundation.backends.served:ServerGoneError" = ["", "b0ed1dbb7db7e682"]
+"nowcastfoundation.backends.served:_CLIENTS" = ["", "555799baa736f997"]
+"nowcastfoundation.backends.served:client" = ["", "f7f4b0e1463f7f1f"]
+"nowcastfoundation.forecaster:_chronos" = ["384401136f217a65", "cfe206ec2782d6ea"]
+
+# The model server's module, which runs nothing on import, imported by
+# the stages that reach the forecaster's module but no forecast
+# (blocks, trainer, realdata-trainer, evaluator).
+[[equivalence]]
+test = "packages/nowcastutils/tests/test_stages.py::test_a_module_that_runs_nothing_on_import_has_the_empty_part"
+
+[equivalence.parts]
+"nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
