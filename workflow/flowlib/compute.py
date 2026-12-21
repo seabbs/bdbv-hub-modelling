@@ -877,7 +877,9 @@ GPU_UNIT_WORKERS = 8
 """The worker processes, a core each, of a German unit on a GPU of its
 own (`whole_units`): each prepares its dates and calls the model on the
 card, so the card is fed while the others prepare
-(`nowcastgermany.checkpoint.score_workers`)."""
+(`nowcastgermany.checkpoint.score_workers`). Each holds the model and its
+own passes on the card, so a machine with a smaller card sets fewer
+(`GPU_UNIT_WORKERS` in config/local.env): eight filled a 40 GB A100."""
 
 
 GPU_SYNTHETIC_WORKERS = 4

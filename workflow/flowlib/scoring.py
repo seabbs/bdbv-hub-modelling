@@ -528,8 +528,12 @@ class Scoring:
         self.synthetic_nowcast_shard_count = self.validation_shards
         if self.whole(self.germany_forecast.gpu):
             self.germany_shard_count = 1
-            # Its workers feed its card (`compute.GPU_UNIT_WORKERS`).
-            self.score_workers = compute.GPU_UNIT_WORKERS
+            # Its workers feed its card: the machine's
+            # `GPU_UNIT_WORKERS`, fewer on a smaller card, else
+            # `compute.GPU_UNIT_WORKERS`.
+            self.score_workers = int(
+                local.get("GPU_UNIT_WORKERS") or compute.GPU_UNIT_WORKERS
+            )
         if self.whole(self.checkpoint_forecast.gpu):
             self.eval_shards = 1
             self.validation_shards = 1
