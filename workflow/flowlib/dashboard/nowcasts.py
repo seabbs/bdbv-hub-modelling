@@ -21,21 +21,30 @@ from the 5% and 95% quantiles where a file has them (`OUTER`), else the
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import os
+import pickle
+import sys
+import tempfile
+import time
+import zlib
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from nowcasteval import labels
+from nowcasteval import labels, scoring
 from nowcasteval.scoring import wis_quantile
 
 from .. import runs as flowruns
 from . import paperstyle, partial
+from . import runs as spec
 from .paperstyle import WIS_PARTS
 from .rows import num, sources
 from .runs import INTERIM, Classifier, Reference, Run, split_label
@@ -158,6 +167,16 @@ def run_tags(run_list: Sequence[Run]) -> dict[str, str]:
         r.key: r.key if got.count(r.variant) > 1 else r.variant
         for r in run_list
     }
+
+
+def variant_group(model: str, run: str) -> str:
+    """Return the selector entry of a run's variant model.
+
+    One entry per run and variant model, over every checkpoint's series
+    of it (`variant_id`); the charts draw it at the run's chosen
+    checkpoints.
+    """
+    return f"{model}/{run}"
 
 
 def variant_of(series: str) -> tuple[str, str] | None:
@@ -543,6 +562,156 @@ def _put(d: dict, keys: Sequence[str], value: Any) -> None:
     d[keys[-1]] = value
 
 
+HEAVY = ("series", "stats", "score", "parts", "split", "byday", "ranges")
+"""`build`'s parts keyed by location first, the bulk of its nowcasts."""
+
+
+def _add(heavy: Mapping[str, dict], keys: Sequence[str], entry: dict) -> None:
+    """Put one series' digest (`digest`) into `build`'s parts by location.
+
+    `keys` are its location, series, target, source and nowcast date.
+    """
+    _put(heavy["series"], keys, entry["series"])
+    if "stats" not in entry:
+        return
+    _put(heavy["stats"], keys, entry["stats"])
+    _put(heavy["score"], keys, entry["score"])
+    for part in ("parts", "split", "byday"):
+        if part in entry:
+            _put(heavy[part], keys, entry[part])
+    for span, scored in entry.get("ranges", {}).items():
+        for k, v in scored.items():
+            _put(heavy["ranges"], [keys[0], span, k, *keys[1:]], v)
+
+
+def _code() -> str:
+    """Return a digest of the code a forecast file's digest depends on."""
+    names = (
+        __name__,
+        num.__module__,
+        spec.__name__,
+        partial.__name__,
+        flowruns.__name__,
+        labels.__name__,
+        scoring.__name__,
+    )
+    h = hashlib.sha1()
+    for name in names:
+        h.update(Path(sys.modules[name].__file__).read_bytes())
+    return h.hexdigest()
+
+
+CODE = _code()
+"""This code's digest: a digest kept by other code is not used."""
+
+
+class Digests:
+    """Each forecast file's digest (`digest`), kept on disk across builds.
+
+    One compressed pickle a file under `folder`, named by a hash of the
+    file's path, time and size, the folder it stands for, the
+    references and exclusions that sort its rows into series, the
+    horizon settings and this code (`CODE`). So a new process reads and
+    computes only the files that are new or changed since a build.
+    A digest no build has used for `STALE_AFTER` seconds is dropped
+    (`drop_stale`).
+    """
+
+    STALE_AFTER = 24 * 3600.0
+    """Seconds a digest is kept unused: another build (one with other
+    references, say) may still use it."""
+
+    def __init__(self, folder: Path | str, which: Classifier) -> None:
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self._sorts = repr(
+            (
+                [(r.key, r.model, r.checkpoint) for r in which.references],
+                sorted(which.excluded),
+                CODE,
+            )
+        )
+        self._used: set[str] = set()
+
+    def _path(self, path: Path, name: str, key: tuple) -> Path:
+        h = hashlib.sha1(repr((str(path), name, key, self._sorts)).encode())
+        return self.folder / f"{h.hexdigest()}.pkl"
+
+    def get(self, path: Path, name: str, key: tuple) -> list[tuple] | None:
+        """Return a file's kept digest, None if none is kept."""
+        kept = self._path(path, name, key)
+        try:
+            got = pickle.loads(zlib.decompress(kept.read_bytes()))
+        except (OSError, ValueError, EOFError, zlib.error, pickle.PickleError):
+            return None
+        self._used.add(kept.name)
+        with contextlib.suppress(OSError):
+            os.utime(kept)
+        return got
+
+    def put(self, path: Path, name: str, key: tuple, got: list[tuple]) -> None:
+        """Keep a file's digest, written whole (another build may read)."""
+        kept = self._path(path, name, key)
+        self._used.add(kept.name)
+        body = zlib.compress(pickle.dumps(got, protocol=5), 1)
+        tmp = kept.with_name(f"{kept.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_bytes(body)
+            tmp.replace(kept)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+
+    def drop_stale(self) -> None:
+        """Drop the digests this build did not use and none has lately."""
+        cut = time.time() - self.STALE_AFTER
+        for p in self.folder.glob("*.pkl"):
+            try:
+                if p.name not in self._used and p.stat().st_mtime <= cut:
+                    p.unlink()
+            except OSError:
+                continue
+
+
+class Spill:
+    """Each location's part of a build, written to a file as it is made.
+
+    `build` adds each forecast file's series by location (`add`) and
+    `location` reads one location's back, so a build never holds a
+    dataset's nowcasts whole. The file is unnamed (`tempfile`), gone with
+    this object. Reads are positional, so requests may read at once.
+    """
+
+    def __init__(self, folder: Path | str | None = None) -> None:
+        # Open as long as this object: closed, and gone, with it.
+        self._file = tempfile.TemporaryFile(dir=folder)  # noqa: SIM115
+        self._at: dict[str, list[tuple[int, int]]] = {}
+        self._end = 0
+
+    def add(self, loc: str, items: list[tuple]) -> None:
+        """Add a location's (keys, digest entry) of one forecast file."""
+        body = zlib.compress(pickle.dumps(items, protocol=5), 1)
+        self._file.write(body)
+        self._at.setdefault(loc, []).append((self._end, len(body)))
+        self._end += len(body)
+
+    def done(self) -> None:
+        """Make what was added readable."""
+        self._file.flush()
+
+    def items(self, loc: str) -> Iterator[tuple]:
+        """Yield a location's (keys, entry), in the order added."""
+        fd = self._file.fileno()
+        for at, n in self._at.get(loc, ()):
+            yield from pickle.loads(zlib.decompress(os.pread(fd, n, at)))
+
+    def location(self, loc: str) -> dict[str, dict]:
+        """Return a location's parts, keyed as `build`'s are (`HEAVY`)."""
+        heavy: dict[str, dict] = {k: {} for k in HEAVY}
+        for keys, entry in self.items(loc):
+            _add(heavy, keys, entry)
+        return heavy
+
+
 def folders(
     cache: Path, run_list: Sequence[Run], unit: str | None = None
 ) -> list[tuple[Path, str]]:
@@ -663,6 +832,7 @@ def build(
     ranges: Mapping[str, Range] | None = None,
     until: str | None = None,
     shards: int | None = None,
+    on_disk: Path | str | None = None,
 ) -> dict[str, Any] | None:
     """Return every location's nowcasts by series, target, source, origin.
 
@@ -681,6 +851,11 @@ def build(
 
     `files` keeps each file's computed rows (`digest`) by its time and
     size, so a rebuild reads and computes only new or changed files.
+    With `on_disk`, a folder, they are kept there instead (`Digests`),
+    so a new process reads only new or changed files too, and each
+    location's parts (`HEAVY`) are spilled to a file there as they are
+    made (`Spill`, the result's `spill`), so the build holds one file's
+    and, when read (`location`), one location's at a time.
     `order` is the location groups, (name, regex), locations are sorted
     by. Returns None if the folder does not exist.
     """
@@ -691,19 +866,22 @@ def build(
         return None
     kept = {} if files is None else files
     which = Classifier(run_list, references, excluded)
+    stored = None if on_disk is None else Digests(on_disk, which)
+    spill = None if on_disk is None else Spill(on_disk)
     keep = None if sources is None else set(sources)
     picks = [SEVEN.index(f"{lv:g}") for lv in levels]
-    series: dict = {}
-    score: dict = {}
-    parts: dict = {}
-    split: dict = {}
-    by_range: dict = {}
-    byday: dict = {}
-    stat: dict = {}
+    heavy: dict[str, dict] = {k: {} for k in HEAVY}
     truth: dict = {}
     latest: dict = {}
     origins: set[str] = set()
     targets: set[str] = set()
+    # Where series are drawn: their locations, ids, inputs and dates.
+    shown: dict[str, set[str]] = {
+        "locs": set(),
+        "sets": set(),
+        "sources": set(),
+        "origins": set(),
+    }
     found = folders(cache, run_list, unit)
     read: set[str] = set()
     for folder, name in found:
@@ -726,14 +904,28 @@ def build(
                 days,
                 tuple(sorted((ranges or {}).items())),
             )
-            read.add(str(path))
-            if str(path) not in kept or kept[str(path)][0] != key:
-                rows = read_rows(rows_of(), name, which)
-                kept[str(path)] = (
-                    key,
-                    digest(rows, picks, origin, days, ranges),
-                )
-            for loc, sid, src, tgt, entry, seen, last in kept[str(path)][1]:
+            if stored is not None:
+                got = stored.get(path, name, key)
+                if got is None:
+                    got = digest(
+                        read_rows(rows_of(), name, which),
+                        picks,
+                        origin,
+                        days,
+                        ranges,
+                    )
+                    stored.put(path, name, key, got)
+            else:
+                read.add(str(path))
+                if str(path) not in kept or kept[str(path)][0] != key:
+                    rows = read_rows(rows_of(), name, which)
+                    kept[str(path)] = (
+                        key,
+                        digest(rows, picks, origin, days, ranges),
+                    )
+                got = kept[str(path)][1]
+            by_loc: dict[str, list[tuple]] = {}
+            for loc, sid, src, tgt, entry, seen, last in got:
                 if keep is not None and src not in keep:
                     continue
                 targets.add(tgt)
@@ -745,21 +937,23 @@ def build(
                     _put(latest, [loc, tgt, day], v)
                 if entry is None:
                     continue
+                for k, v in zip(
+                    ("locs", "sets", "sources", "origins"),
+                    (loc, sid, src, origin),
+                    strict=True,
+                ):
+                    shown[k].add(v)
                 keys = [loc, sid, tgt, src, origin]
-                _put(series, keys, entry["series"])
-                if "stats" in entry:
-                    _put(stat, keys, entry["stats"])
-                    _put(score, keys, entry["score"])
-                    if "parts" in entry:
-                        _put(parts, keys, entry["parts"])
-                    if "split" in entry:
-                        _put(split, keys, entry["split"])
-                    if "byday" in entry:
-                        _put(byday, keys, entry["byday"])
-                    for span, part in entry.get("ranges", {}).items():
-                        for k, v in part.items():
-                            _put(by_range, [loc, span, k, *keys[1:]], v)
+                if spill is not None:
+                    by_loc.setdefault(loc, []).append((keys, entry))
+                else:
+                    _add(heavy, keys, entry)
+            del got
+            for loc, items in by_loc.items():
+                spill.add(loc, items)
 
+    if stored is not None:
+        stored.drop_stale()
     # A file gone, or no longer read, is not kept.
     for gone in set(kept) - read:
         del kept[gone]
@@ -778,29 +972,17 @@ def build(
         hit = (i for i, (_, rx) in enumerate(order) if re.match(rx, loc))
         return next(hit, len(order)), loc
 
-    if not origins:
-        origins = {
-            o
-            for loc in series.values()
-            for s in loc.values()
-            for t in s.values()
-            for src in t.values()
-            for o in src
-        }
+    if spill is not None:
+        spill.done()
     return {
-        "series": series,
-        "score": score,
-        "parts": parts,
-        "split": split,
-        "ranges": by_range,
-        "byday": byday,
-        "stats": stat,
+        **({"spill": spill} if spill is not None else heavy),
         "truth": truth,
         "latest": latest,
-        "sets": sorted({s for loc in series.values() for s in loc}),
-        "locs": sorted(series, key=rank),
+        "sets": sorted(shown["sets"]),
+        "locs": sorted(shown["locs"], key=rank),
+        "sources": sorted(shown["sources"]),
         "targets": sorted(targets),
-        "origins": sorted(origins),
+        "origins": sorted(origins or shown["origins"]),
         "folders": {
             split_label(name)[0]: name
             for _, name in found
@@ -854,6 +1036,7 @@ def cached_build(
     ranges: Mapping[str, Range] | None = None,
     until: str | None = None,
     shards: int | None = None,
+    on_disk: Path | str | None = None,
 ) -> dict[str, Any] | None:
     """Return `build`'s result, reused while no file of the folders changes."""
     cache = Path(cache)
@@ -865,6 +1048,7 @@ def cached_build(
         days,
         tuple(sorted((ranges or {}).items())),
         until,
+        None if on_disk is None else str(on_disk),
     )
     if store.get("sig") != sig or "built" not in store:
         store["built"] = build(
@@ -881,6 +1065,7 @@ def cached_build(
             ranges,
             until,
             shards,
+            on_disk,
         )
         store["sig"] = sig
     return store["built"]
@@ -901,9 +1086,11 @@ def location(
     With `models`, only those models' series and scores (the truth
     always): the page fetches the models it shows, not every checkpoint.
     """
-    if not built or loc not in built["series"]:
+    if not built or loc not in built["locs"]:
         return {}
     keep = None if models is None else set(models)
+    # A spilled build's parts are read one location at a time.
+    heavy = built["spill"].location(loc) if "spill" in built else built
 
     def some(by_model: Mapping[str, Any]) -> Mapping[str, Any]:
         if keep is None:
@@ -917,11 +1104,11 @@ def location(
         }
 
     out: dict[str, Any] = {
-        k: some(built.get(k, {}).get(loc, {})) for k in BY_MODEL
+        k: some(heavy.get(k, {}).get(loc, {})) for k in BY_MODEL
     }
     out["ranges"] = {
         name: {part: some(v) for part, v in by.items()}
-        for name, by in built.get("ranges", {}).get(loc, {}).items()
+        for name, by in heavy.get("ranges", {}).get(loc, {}).items()
     }
     out["truth"] = line(built["truth"].get(loc, {}), lambda v: v[1])
     out["latest"] = line(built["latest"].get(loc, {}))
@@ -956,7 +1143,9 @@ def meta(
     run's checkpoints by size, in the run's colour. A zero-shot
     reference is labelled with its Chronos-3 size (`size_label`). Each
     series names its own size's zero-shot (`zs`), where shown: a run's
-    is its run's size's, a reference's its own size's.
+    is its run's size's, a reference's its own size's. A variant names
+    its run (`of`), its checkpoint (`ck`) and its run's selector entry
+    (`group`, `variant_group`) and that entry's label.
     """
     which = Classifier(run_list, references, excluded)
     refs = {r.key: r for r in references}
@@ -1016,6 +1205,12 @@ def meta(
                     "id": s,
                     "label": f"{labels.model_label(model)}{name}"
                     + (f" n{n}" if n else ""),
+                    # The run's entry for this variant, which draws it at
+                    # the run's chosen checkpoints, of which this is `ck`.
+                    "group": variant_group(model, run),
+                    "group_label": f"{labels.model_label(model)}{name}",
+                    "of": run,
+                    "ck": key,
                     "run": "ref",
                     "n": 2 + (n or 0),
                     "color": paperstyle.model_colour(model),

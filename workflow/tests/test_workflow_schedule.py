@@ -186,8 +186,8 @@ def test_a_step_says_whether_it_is_the_pool():
 
 def test_a_tick_does_not_build_the_dashboard():
     # The static page has no inputs, so a tick on file times built it once
-    # and never again; a run serves it live (dashboard.serve) and
-    # `task workflow:dashboard-static` writes the page.
+    # and never again; a run writes it as files (dashboard.serve) and
+    # `task workflow:dashboard-write` writes it once.
     assert "dashboard" not in schedule.TARGETS
     assert "dashboard" not in schedule.POOL
 

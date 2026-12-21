@@ -168,13 +168,21 @@ LAG_GUARD: Final = 1.5
 """`lag_count` reads a step once the releases have seen it for at least
 this many times $D$ lags (right truncation)."""
 
-FINETUNED_CONFIG: Final = Path(
-    "packages/nowcastfoundation/config/finetune.toml"
+ROOT: Final = Path(__file__).resolve().parents[4]
+"""The repository root: this module is
+`packages/nowcastfoundation/src/nowcastfoundation/` under it in the
+workspace's editable install. The configs below are found from it, so a
+run from any folder (the paper's, say) reads the same ones."""
+
+FINETUNED_CONFIG: Final = (
+    ROOT / "packages/nowcastfoundation/config/finetune.toml"
 )
 """Which fine-tuned checkpoint the fine-tuned models load: `hash`, `"latest"`
 or a settings hash."""
 
-COMPARED_CONFIG: Final = Path("packages/nowcastfoundation/config/compared.toml")
+COMPARED_CONFIG: Final = (
+    ROOT / "packages/nowcastfoundation/config/compared.toml"
+)
 """The fine-tuned models the paper compares with the main one, by the
 release each loads (`compared_checkpoints`)."""
 

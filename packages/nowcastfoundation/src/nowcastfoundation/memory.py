@@ -25,8 +25,9 @@ Used by the forecast passes' mask guard (`backends.runtime.check_mask`),
 the trainer's `checkpoint_above: auto` (`held_capacity`), the training
 block limit (`training_capacity`, for `finetune.block_limit: auto`),
 the trainer's check of its costliest step at start (`train_bytes`,
-`finetune.worstblock`) and a forecasting job's share of a card
-(`scorer_bytes`).
+`finetune.worstblock`), a forecasting job's share of a card
+(`scorer_bytes`) and the passes a pool's workers run on one card at once
+(`pass_need`, `pass_budget`).
 """
 
 from __future__ import annotations
@@ -52,7 +53,9 @@ __all__ = [
     "cuda_room",
     "held_capacity",
     "mask_bytes",
+    "pass_budget",
     "pass_cost",
+    "pass_need",
     "room",
     "scorer_bytes",
     "share_bytes",
@@ -285,6 +288,33 @@ def pass_cost(
     cost = scaled(FORECAST, size, upsampling).at(precision)
     steps = tokens * (UPSAMPLING if upsampling else 1)
     return cost.per_token * rows * tokens + mask_bytes(rows, steps, precision)
+
+
+def pass_need(
+    rows: int,
+    tokens: int,
+    size: str = "base",
+    upsampling: bool = False,
+    precision: str = "fp16",
+) -> int:
+    """Return the card bytes a forecast pass takes above its weights.
+
+    Its fixed cost (`FORECAST`) and its rows' and masks' (`pass_cost`).
+    """
+    return FORECAST.fixed + pass_cost(rows, tokens, size, upsampling, precision)
+
+
+def pass_budget(
+    total: int, held: int, workers: int, margin: float = MARGIN
+) -> int:
+    """Return the card bytes a pool's workers' passes share.
+
+    A card of `total` bytes less its `margin`, and each of `workers`
+    processes' CUDA context and the `held` bytes (its weights) it keeps
+    between passes; at least none.
+    """
+    spare = total * (1 - margin) - workers * (CONTEXT_BYTES + held)
+    return max(0, int(spare))
 
 
 CONTEXT_BYTES: Final = 500_000_000

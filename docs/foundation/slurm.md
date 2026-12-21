@@ -17,7 +17,7 @@ task workflow:tiny-finetuned            # start tiny: bring the checkout to this
 task workflow:finetuned                 # start base the same way
 task workflow:train                     # start every run of train_runs, one after another in its order
 task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
-task workflow:dashboard                 # copy the dashboards every 5 minutes and serve them here
+task workflow:dashboard                 # copy the dashboard's snapshot every 5 minutes and serve it here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
 task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer run on
 task workflow:stop ALL=1                # cancel every job of ours, sims and the trainer too
@@ -25,7 +25,8 @@ task workflow:results                   # bring the run home: its checkpoints, s
 ```
 
 Each goes to the cluster named by `CLUSTER` in the laptop's `config/local.env`.
-`LOCAL=1` does the same for a run on this machine, such as `task workflow:mini-finetuned LOCAL=1`.
+The same tasks act on a run on this machine, or on any host `CLUSTER` names, whatever its `COMPUTE` (workflow/README.md, "Where the run lives").
+`LOCAL=1` acts on this machine's run whatever `CLUSTER` says, such as `task workflow:mini-finetuned LOCAL=1`.
 Each run of `runs` in `workflow/config.yaml` starts by its name; any other name is an error.
 `task workflow:train` trains `train_runs` in its order: tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases and realdata.
 With one trainer GPU each run waits for the one before it to save its last checkpoint; the scoring GPU scores each run's checkpoints as they land, so tiny is scored while mini trains.
@@ -41,7 +42,7 @@ CLUSTER=<ssh-host>:<path-to-checkout>
 Push the commit you want to run, then make the cluster's checkout:
 
 ```sh
-task workflow:hpc-setup
+task workflow:setup
 ```
 
 This clones the repository at your pushed commit, runs `uv sync`, copies `config/local.env.example` to the cluster's `config/local.env` if there is none, fetches the data and the foundation model's weights, and runs the doctor.
@@ -101,7 +102,7 @@ The plugin sends a GPU job only to a partition with `max_gpu`, and a CPU job to 
 With two or more GPU partitions, each GPU job is submitted to all of them and starts on whichever frees a GPU first.
 List every GPU partition your account may use: the example's `neilGPU` is commented out, so uncomment it in the copy to let the trainers and the scoring use that node too.
 
-Rerun `task workflow:hpc-setup` from the laptop: the doctor should end with `Ready to start.`
+Rerun `task workflow:setup` from the laptop: the doctor should end with `Ready to start.`
 
 ## 3. Each run
 
@@ -130,11 +131,11 @@ How many runs train at once changes no checkpoint.
 The cluster is shared, so ask for more only when its GPUs are idle (`sinfo` or `task -g hpc:nodes`).
 Each user may hold about 40 jobs, and a GPU job may run 3 days at most.
 A queued trainer holds a GPU from other users once it starts and keeps it for up to those 3 days.
-Neither `hpc-setup` nor `train` moves the checkout while a workflow controller is queued or running.
+Neither `setup` nor `train` moves the checkout while a workflow controller is queued or running.
 `task workflow:stop` cancels the run's scoring jobs, which the next run plans again with their finished dates kept. It does not stop the sims or the trainer.
 `task workflow:stop ALL=1` cancels every job whose name starts with `bdbv`, the sims and the trainer too.
 The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.
-On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
+On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
 
 ## Settings
 
@@ -167,7 +168,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 
 | Job | Asks for | Partition |
 |---|---|---|
-| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned (`hpc.py controller`) | 1 core, 4 GB, 7 days | the site's default |
+| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned (`hpc.py controller`) | 1 core, 8 GB, 7 days | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
 | Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once, from when its first segment's batches exist; it streams the later ones as they land | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
 | Wait for each checkpoint (`await_segment`), from when its segment's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |
@@ -178,6 +179,9 @@ The account, partitions file, share and caps still come from `config/local.env`.
 A checkpoint's scoring job holds its validation loss, 7-day check, validation forecasts, synthetic validation, German and Ebola shards.
 It runs them one at a time on its GPU, each as the same command as a job of its own, so the results are the same.
 Each shard's output is written as it ends, so the dashboard shows it before the job ends.
+The controller also writes the dashboards' snapshot (`<ROOT>/reports/dashboard-snapshot/`) every 5 minutes at the lowest priority, each build in a process of its own, under 1 GB.
+Each build's time and outcome is logged in `<ROOT>/dashboard/serve.log`.
+A build that fails, or runs past 2 hours and is ended, keeps the last snapshot, which its `build.json` marks stale, and `task workflow:dashboard` says so.
 With a GPU kept for scoring (`HPC_SHARE=large`, the default), the run's GPU jobs in flight are its two GPUs: the trainer on one, the scoring and reference jobs in turn on the other.
 With none kept (`HPC_SHARE=normal`, or `SLURM_SCORE_GPUS=0`), they are at most half its jobs, queued for any free GPU, so the CPU jobs keep the rest.
 Precision `auto` picks bf16 on an A40.
@@ -188,7 +192,7 @@ Precision `auto` picks bf16 on an A40.
 - Small jobs go together: 16 simulation batches a job, and a checkpoint's scoring shards in one job.
 - Each job makes its own temporary folder under `SCRATCH` and removes it when it ends, failed or not.
 - The doctor reads your Slurm limits and warns if the run would pass them, and flags any ungrouped rule measured under 5 minutes a job.
-- `task workflow:hpc-clean -- --yes` removes what a run can remake once `task workflow:results` has brought home what it keeps.
+- `task workflow:clean -- --yes` removes what a run can remake once `task workflow:results` has brought home what it keeps.
 - The login node checks the code with git at each submit and passes the commit to every job, so the nodes need no git; a simulation batch refuses to run if the simulator differs from it.
 - No GitHub token is needed: the hub's data comes over git and raw URLs.
   If you want one, to lift the release listings' rate limit, make it read-only for public repositories, store it with `gh auth login --with-token` on the login node, and never put it in `config/local.env`, a profile or a job's environment.

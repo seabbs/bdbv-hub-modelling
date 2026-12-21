@@ -1,7 +1,8 @@
 """Attention bias by relation, for the dashboard's bias row.
 
-A run with series attention bias holds one [layers, heads] tensor per
-relation: `delays` (a place's count and lag rows), `up` (a place to
+A run with series attention bias holds one tensor per relation, one
+value a layer shared by its heads ([layers]) or one a head
+([layers, heads]): `delays` (a place's count and lag rows), `up` (a place to
 its parent) and `down` (a parent to its places). Each run shows the
 relations it holds. The values come from the run's history
 (`train/history.json` entries with `bias`), its logged steps' means and
@@ -10,7 +11,8 @@ ranges, its checkpoints' adapters
 library, or `*.pt`, read with torch when installed) and, for the live
 run, its current state (`train/state/`). Each relation's values over
 training are its mean over layers and heads and each layer's mean over
-heads; logged steps give only the former. A run whose checkpoints'
+heads; logged steps give only the former. A bias shared by heads is
+read as a matrix of one column (`as_matrix`). A run whose checkpoints'
 settings carry no `series_bias` entry trained without the bias and is
 named, not read (`has_series_bias`).
 """
@@ -60,7 +62,10 @@ _SEEN: dict[str, tuple[Any, dict[str, list[list[float]]]]] = {}
 
 
 def _safetensors(path: Path) -> dict[str, list[list[float]]]:
-    """Return a safetensors file's 2-D float tensors that name a relation."""
+    """Return a safetensors file's bias tensors, as [layers, heads] lists.
+
+    A 1-D tensor (one value a layer) is one column (`as_matrix`).
+    """
     out = {}
     with path.open("rb") as f:
         n = int.from_bytes(f.read(8), "little")
@@ -69,7 +74,7 @@ def _safetensors(path: Path) -> dict[str, list[list[float]]]:
             shape = info.get("shape", []) if isinstance(info, dict) else []
             if (
                 name == "__metadata__"
-                or len(shape) != 2
+                or len(shape) not in (1, 2)
                 or not NAME.search(name)
             ):
                 continue
@@ -90,12 +95,27 @@ def _safetensors(path: Path) -> dict[str, list[list[float]]]:
                 ]
             else:
                 continue
-            rows, cols = shape
+            rows, cols = (*shape, 1) if len(shape) == 1 else shape
             out[name] = [
                 [float(x) for x in values[i * cols : (i + 1) * cols]]
                 for i in range(rows)
             ]
     return out
+
+
+def as_matrix(values: Any) -> list[list[float]] | None:
+    """Return logged or saved bias values as a [layers, heads] matrix.
+
+    A list of numbers is one value a layer, shared by its heads: a
+    matrix of one column. None if `values` is neither.
+    """
+    if not isinstance(values, list) or not values:
+        return None
+    if all(isinstance(r, list) and r for r in values):
+        return values
+    if all(isinstance(x, (int, float)) for x in values):
+        return [[float(x)] for x in values]
+    return None
 
 
 def _torch():
@@ -108,7 +128,7 @@ def _torch():
 
 
 def _pt(path: Path) -> dict[str, list[list[float]]]:
-    """Return a torch file's 2-D tensors that name a relation."""
+    """Return a torch file's bias tensors, as [layers, heads] lists."""
     torch = _torch()
     if torch is None:
         return {}
@@ -121,10 +141,10 @@ def _pt(path: Path) -> dict[str, list[list[float]]]:
                 walk(v, f"{prefix}.{k}" if prefix else str(k))
         elif (
             hasattr(obj, "shape")
-            and len(obj.shape) == 2
+            and len(obj.shape) in (1, 2)
             and NAME.search(prefix)
         ):
-            out[prefix] = obj.float().tolist()
+            out[prefix] = as_matrix(obj.float().tolist())
 
     walk(state, "")
     return out
@@ -228,13 +248,9 @@ def run_bias(
             rel = relation(key)
             if rel is None:
                 continue
-            values = v.get("values") if isinstance(v, dict) else v
+            values = as_matrix(v.get("values") if isinstance(v, dict) else v)
             given = isinstance(v, dict) and {"mean", "min", "max"} <= set(v)
-            full = (
-                isinstance(values, list)
-                and values
-                and isinstance(values[0], list)
-            )
+            full = values is not None
             if not (full or given):
                 continue
             seen.add(h["step"])

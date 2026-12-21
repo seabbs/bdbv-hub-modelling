@@ -38,6 +38,7 @@ from . import (
     nowcasts,
     paperstyle,
     partial,
+    progress,
     scores,
     svg,
     training,
@@ -100,11 +101,18 @@ class Context:
     logs: dict[str, logs.RunLog] = field(default_factory=dict)
     stores: dict[str, dict] = field(default_factory=dict)
     excluded: set = field(default_factory=set)
+    nowcast_cache: Path | None = None
+    """Where each forecast file's digest is kept across builds and each
+    build's locations are spilled (`nowcasts.build`'s `on_disk`); None
+    keeps them in memory."""
     held_out_from: dict[str, str] = field(default_factory=dict)
     """Each dataset's held-out half's first nowcast date: never read."""
     shards: dict[str, int] = field(default_factory=dict)
     """How many shard jobs each kind of score is made in
     (`partial.shard_counts`), for the partial scores' share done."""
+    snakemake_logs: Path | None = None
+    """The checkout's Snakemake logs (`.snakemake/log`), whose newest
+    run the Workflow panel shows (`progress`); None: no panel."""
 
     def keep_from(self, old: Context) -> None:
         """Take over `old`'s logs and nowcasts that still hold here.
@@ -178,6 +186,11 @@ class Context:
             ranges=ranges,
             until=self.held_out_from.get(key),
             shards=self.shards.get(ds.get("unit") or key),
+            on_disk=(
+                None
+                if self.nowcast_cache is None
+                else self.nowcast_cache / (ds.get("unit") or key)
+            ),
         )
 
 
@@ -1206,7 +1219,7 @@ def nowcasts_section(
             built, ctx.runs, ctx.references, sizes, ctx.excluded
         )
         days, ranges, default = nowcasts.horizons(ds)
-        first = built["series"][built["locs"][0]]
+        first = nowcasts.location(built, built["locs"][0])["series"]
         for m in meta:
             m["count"] = max(
                 (
@@ -1216,10 +1229,7 @@ def nowcasts_section(
                 ),
                 default=0,
             )
-        for loc in built["series"].values():
-            for by_target in loc.values():
-                for by_source in by_target.values():
-                    sources |= set(by_source)
+        sources |= set(built["sources"])
         datasets.append(
             {
                 "key": ds["key"],
@@ -1653,10 +1663,12 @@ def selector_data(
 ) -> str:
     """Return the shared run and reference selector's data.
 
-    Other reference models and each checkpoint's variants are listed
-    after the configured references, off until picked. A reference at
-    another Chronos-3 size (`nowcasts.sized`) is listed too, on where the
-    reference it is a size of is.
+    Other reference models and each run's variants are listed after the
+    configured references, off until picked. A run's variant is one
+    entry (`nowcasts.variant_group`), drawn at the run's chosen
+    checkpoints, with each checkpoint's own series in its `fold`. A
+    reference at another Chronos-3 size (`nowcasts.sized`) is listed
+    too, on where the reference it is a size of is.
     """
     refs = [
         {
@@ -1675,15 +1687,23 @@ def selector_data(
         )
         for m in extra:
             s = m["id"]
-            other = (
-                s.startswith("model:")
-                or nowcasts.variant_of(s)
-                or nowcasts.SIZED in s
-            )
+            one = {"key": s, "label": m["label"], "color": m["color"]}
+            if nowcasts.variant_of(s):
+                group = next((r for r in refs if r["key"] == m["group"]), None)
+                if group is None:
+                    group = {
+                        "key": m["group"],
+                        "label": m["group_label"],
+                        "color": m["color"],
+                        "fold": [],
+                    }
+                    refs.append(group)
+                if not any(f["key"] == s for f in group["fold"]):
+                    group["fold"].append(one)
+                continue
+            other = s.startswith("model:") or nowcasts.SIZED in s
             if other and not any(r["key"] == s for r in refs):
-                refs.append(
-                    {"key": s, "label": m["label"], "color": m["color"]}
-                )
+                refs.append(one)
     shown = [r.key for r in ctx.runs] + [
         r.key for r in ctx.references if r.role in ("start", "baseline")
     ]
@@ -1822,8 +1842,14 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         for r, s, _, _ in states
         if s.step is not None
     }
+    flow = (
+        [("workflow", "Workflow", progress.section(ctx.snakemake_logs), True)]
+        if ctx.snakemake_logs is not None
+        else []
+    )
     parts = [
         ("status", "Status", block, True),
+        *flow,
         (
             "loss",
             "Loss",
@@ -1919,7 +1945,8 @@ def render(ctx: Context) -> tuple[str, dict[str, str]]:
         f"<script>{_asset('player.js')}\n{_asset('sel.js')}</script></head>"
         f"<body>{body}<script>{_asset('mode.js')}\n{_asset('nav.js')}\n"
         f"{_asset('tabs.js')}\n"
-        f"{_asset('expand.js')}\n{'' if ctx.once else _asset('live.js')}"
+        f"{_asset('expand.js')}\n{_asset('keep.js')}\n"
+        f"{'' if ctx.once else _asset('live.js')}"
         "</script></body></html>"
     )
     return page, updates
