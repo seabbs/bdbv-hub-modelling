@@ -3,7 +3,8 @@
     dashboard.py [--run NAME ...] [--ref SPEC ...] [--while-pid PID]
                  [--every SECONDS]
     dashboard.py --once FILE [--run NAME ...]
-    dashboard.py --snapshot DIR [--run NAME ...]
+    dashboard.py --snapshot DIR [--run NAME ...] [--every SECONDS]
+                 [--timeout SECONDS] [--alerts]
     dashboard.py --public DIR [--run NAME ...]
 
 The runs are the workflow's (`runs` in workflow/config.yaml), or those
@@ -24,7 +25,11 @@ every that many seconds, each swapped in whole, and the alerts posted as
 the served page does. A run writes it so on every backend
 (flowlib.dashboard.serve); `task workflow:dashboard` serves the folder,
 and any static server can (`python3 -m http.server -d DIR`). A single
-simulation's detail needs the live server.
+simulation's detail needs the live server. With `--every`, each build
+runs in a process of its own (`snapshot_loop`), ended after `--timeout`
+seconds; each is logged on standard output with its time and outcome,
+and `DIR/build.json` (`BUILD_STATUS`) holds the last one's, so a
+snapshot left by a failed build says it is stale.
 
 `--public DIR` writes the public copy once, as a snapshot: without the
 parts only the live dashboard shows, with each run's newest checkpoints,
@@ -38,14 +43,18 @@ import argparse
 import dataclasses
 import gzip
 import hashlib
+import json
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -74,6 +83,13 @@ CLIENT_GONE = (ConnectionError, TimeoutError)
 """How a client that left shows up: a closed tab, a reset, a timeout."""
 
 
+SNAPSHOT_TIMEOUT = 7200.0
+"""Seconds a snapshot build may take before it is ended (`--timeout`)."""
+
+BUILD_STATUS = "build.json"
+"""The last snapshot build's outcome, in the snapshot's folder."""
+
+
 def parser() -> argparse.ArgumentParser:
     """Return the command line's parser."""
     p = argparse.ArgumentParser(description=__doc__)
@@ -85,6 +101,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--every", type=float, metavar="SECONDS")
     p.add_argument("--snapshot", type=Path, metavar="DIR")
     p.add_argument("--public", type=Path, metavar="DIR")
+    p.add_argument(
+        "--timeout", type=float, default=SNAPSHOT_TIMEOUT, metavar="SECONDS"
+    )
+    p.add_argument("--alerts", action="store_true")
     return p
 
 
@@ -448,7 +468,7 @@ def write_once(ctx: page.Context, out: Path) -> None:
     """Write the page to `out`."""
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page.build(ctx))
-    print("wrote", out)
+    print("wrote", out, flush=True)
 
 
 def write_data(ctx: page.Context, out: Path) -> None:
@@ -495,7 +515,7 @@ def write_snapshot(
         body = index.encoded_data(source)
         if body is not None:
             (folder / "index" / f"{source}.json").write_bytes(body)
-    print("wrote", folder)
+    print("wrote", folder, flush=True)
 
 
 def swap_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
@@ -521,6 +541,121 @@ def swap_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
         # Another writer swapped its own in meanwhile: theirs stands.
         shutil.rmtree(new, ignore_errors=True)
     shutil.rmtree(old, ignore_errors=True)
+
+
+def snapshot_command(a: argparse.Namespace) -> list[str]:
+    """Return the command line of one snapshot build of `a`'s loop.
+
+    The same snapshot, runs, references and config, once (no `--every`),
+    posting the alerts (`--alerts`, `post_alerts`), ending with the
+    process the loop ends with (`--while-pid`).
+    """
+    argv = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--snapshot",
+        str(a.snapshot),
+        "--config",
+        str(a.config),
+        *(x for run in a.run for x in ("--run", run)),
+        *(x for ref in a.ref for x in ("--ref", ref)),
+        "--alerts",
+    ]
+    if a.while_pid:
+        argv += ["--while-pid", str(a.while_pid)]
+    return argv
+
+
+def outcome(code: int | None, timeout: float) -> str:
+    """Describe how a snapshot build ended: its exit code, None if ended."""
+    if code is None:
+        return f"ended after the {timeout:.0f} s timeout"
+    if code < 0:
+        try:
+            name = signal.Signals(-code).name
+        except ValueError:
+            name = f"signal {-code}"
+        hint = (
+            ", most often the job's memory limit (out of memory)"
+            if -code == signal.SIGKILL
+            else ""
+        )
+        return f"failed: killed by {name}{hint}"
+    return f"failed with exit {code}; its error is above"
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _record(out: Path, ok: bool, took: float, said: str) -> None:
+    """Write the build's outcome in the snapshot, keeping its last success."""
+    path = out / BUILD_STATUS
+    try:
+        last = json.loads(path.read_text()).get("last_ok")
+    except (OSError, ValueError, AttributeError):
+        last = None
+    at = _now()
+    status = {
+        "ok": ok,
+        "at": at,
+        "seconds": round(took, 1),
+        "outcome": said,
+        "last_ok": at if ok else last,
+    }
+    if out.is_dir():
+        path.write_text(json.dumps(status, indent=1) + "\n")
+
+
+def snapshot_loop(
+    argv: Sequence[str],
+    out: Path,
+    every: float,
+    timeout: float = SNAPSHOT_TIMEOUT,
+    rounds: int | None = None,
+    log: Callable[[str], None] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Build the snapshot `out` every `every` seconds, each in its own process.
+
+    `argv` is one build (`snapshot_command`). Each is logged with its
+    time and outcome; one that fails (an error, or killed, as by the
+    job's memory limit) or runs past `timeout` seconds (then ended) leaves
+    the last snapshot in place, marked stale in its `BUILD_STATUS`, and
+    the loop carries on. A build's memory is freed when it ends.
+    `rounds` stops after that many builds (tests).
+    """
+    say = log or (lambda line: print(line, flush=True))
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    done = 0
+    while rounds is None or done < rounds:
+        start = time.monotonic()
+        say(f"{_now()} snapshot: building {out}")
+        build = subprocess.Popen(list(argv), env=env, stdin=subprocess.DEVNULL)
+        try:
+            code: int | None = build.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            build.kill()
+            build.wait()
+            code = None
+        took = time.monotonic() - start
+        if code == 0:
+            said = f"built in {took:.0f} s"
+            if every and took > every:
+                said += f", longer than the {every:.0f} s between builds"
+        else:
+            said = f"{outcome(code, timeout)} after {took:.0f} s"
+            # The build's own half-written folders (`swap_snapshot`).
+            for gone in (".new", ".old"):
+                shutil.rmtree(
+                    out.with_name(f"{out.name}{gone}-{build.pid}"),
+                    ignore_errors=True,
+                )
+        say(f"{_now()} snapshot: {said}")
+        _record(out, code == 0, took, said)
+        done += 1
+        if rounds is None or done < rounds:
+            sleep(every)
 
 
 def listen(
@@ -640,6 +775,14 @@ def main() -> None:
         shutil.rmtree(a.public, ignore_errors=True)
         write_snapshot(ctx, index, a.public, static=True)
         return
+    if a.snapshot and a.every:
+        # Each build in a process of its own (`snapshot_loop`), so this
+        # one holds no build's memory; a new run under ROOT shows in the
+        # next one.
+        if a.while_pid:
+            end_with(a.while_pid)
+        snapshot_loop(snapshot_command(a), a.snapshot, a.every, a.timeout)
+        return
     once = bool(a.once or a.snapshot)
     ctx = context.build(config, local, runs=a.run, refs=a.ref, once=once)
     if a.once:
@@ -648,22 +791,13 @@ def main() -> None:
     if a.snapshot:
         if a.while_pid:
             end_with(a.while_pid)
-        index = sims_index(config, local)
-        while True:
-            if not a.run:
-                # A new run under ROOT shows in the next snapshot; the last
-                # one's logs and nowcasts are kept.
-                fresh = context.build(config, local, refs=a.ref, once=True)
-                fresh.keep_from(ctx)
-                ctx = fresh
-            swap_snapshot(ctx, index, a.snapshot)
-            if not a.every:
-                return
+        swap_snapshot(ctx, sims_index(config, local), a.snapshot)
+        if a.alerts:
             try:
                 post_alerts(ctx.runs, local)
             except Exception:
                 traceback.print_exc(file=sys.stderr)
-            time.sleep(a.every)
+        return
     # The page and nowcasts are rebuilt in the background, so no request
     # waits on a build.
     if a.while_pid:

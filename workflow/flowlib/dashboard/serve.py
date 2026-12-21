@@ -219,7 +219,8 @@ def command(
 
     At the lowest priority (`nice -n 19`) it writes both dashboards as
     files every `SNAPSHOT_EVERY` seconds (`snapshot_dir`), on every
-    backend, which `task workflow:dashboard` serves.
+    backend, which `task workflow:dashboard` serves. Each build is logged
+    in the `serve.log` beside the pid file (`pidfile`).
     """
     return [
         "nice", "-n", "19",

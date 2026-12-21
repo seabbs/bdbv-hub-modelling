@@ -356,6 +356,36 @@ def test_the_dashboard_copy_is_the_snapshot_alone(tmp_path):
     assert got[-2] == "hpc:/r/reports/dashboard-snapshot/"
 
 
+def test_the_controller_has_room_for_the_dashboard_snapshot():
+    # The snapshot's builds run in the controller's job, beside it:
+    # Snakemake's 4 GB and a build's peak (under 1 GB), with room to
+    # spare, but not a node's worth.
+    mem = next(x for x in hpc.CONTROLLER if x.startswith("--mem="))
+    assert mem.endswith("G")
+    assert 8 <= int(mem[6:-1]) < 16
+
+
+def test_a_stale_snapshot_is_named(tmp_path):
+    import json
+
+    assert hpc.snapshot_note(tmp_path) is None
+    (tmp_path / "build.json").write_text(
+        json.dumps(
+            {
+                "ok": False,
+                "at": "2026-01-02T10:00:00+00:00",
+                "outcome": "failed: killed by SIGKILL after 90 s",
+                "last_ok": "2026-01-02T08:00:00+00:00",
+            }
+        )
+    )
+    note = hpc.snapshot_note(tmp_path)
+    assert "SIGKILL" in note
+    assert "08:00" in note
+    (tmp_path / "build.json").write_text(json.dumps({"ok": True}))
+    assert hpc.snapshot_note(tmp_path) is None
+
+
 def test_the_dashboard_copies_as_often_as_a_run_writes():
     from flowlib.dashboard import serve
 

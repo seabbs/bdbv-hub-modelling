@@ -117,3 +117,64 @@ def test_the_panel_draws_layers_not_a_band():
     assert "<polygon" not in js
     assert "min to max" not in js
     assert "each layer, mean over heads" in js
+
+
+def _vector_safetensors(path, tensors):
+    """Write 1-D float32 tensors (one value a layer) as safetensors."""
+    import struct
+
+    header, data = {}, b""
+    for name, values in tensors.items():
+        raw = struct.pack(f"<{len(values)}f", *values)
+        header[name] = {
+            "dtype": "F32",
+            "shape": [len(values)],
+            "data_offsets": [len(data), len(data) + len(raw)],
+        }
+        data += raw
+    head = json.dumps(header).encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(len(head).to_bytes(8, "little") + head + data)
+
+
+def _shared_run(tmp_path):
+    """A run whose bias is one value a layer, shared by its heads."""
+    folder = tmp_path / "shared"
+    d = folder / "train" / "n250"
+    _vector_safetensors(
+        d / "finetuned-ckpt" / "adapter_model.safetensors",
+        {"base_model.model.series_bias.delays": [1.0, 2.0, 3.0]},
+    )
+    (d / "settings.json").write_text(
+        json.dumps({"steps": 250, "n_outbreaks": 250, "series_bias": {}})
+    )
+    (folder / "train" / "history.json").write_text(
+        json.dumps(
+            [
+                {
+                    "step": 100,
+                    "bias": {
+                        "delays": {
+                            "mean": 0.5,
+                            "min": 0.0,
+                            "max": 1.0,
+                            "values": [0.0, 0.5, 1.0],
+                        }
+                    },
+                }
+            ]
+        )
+    )
+    return runs.make_run("s", folder)
+
+
+def test_a_bias_shared_by_heads_gives_each_layer_its_line(tmp_path):
+    got = bias.payload([_shared_run(tmp_path)], live_step=None)
+    run = got["runs"][0]
+    assert run["layers"]["delays"] == [
+        [100, [0.0, 0.5, 1.0]],
+        [250, [1.0, 2.0, 3.0]],
+    ]
+    assert run["pts"]["delays"][0][1:] == [0.5, 0.0, 1.0]
+    # The latest is each layer's one value, as a column of the matrix.
+    assert run["latest"]["delays"] == [[1.0], [2.0], [3.0]]

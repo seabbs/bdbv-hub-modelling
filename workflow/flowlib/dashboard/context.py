@@ -88,15 +88,24 @@ def workflow_runs(
     return spec.load_runs([(n, root / "runs" / n) for n in chosen])
 
 
+def _mtime(path: Path) -> float:
+    """Return when `path` itself last changed, 0 if it has gone."""
+    try:
+        return path.lstat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def active_runs(known: Sequence[str], root: Path) -> list[str]:
     """Return the runs of `known` that have trained under `root`.
 
-    The most recently active first, by the newest file in its `train/`.
+    The most recently active first, by the newest entry in its `train/`
+    (a link by its own time, so one whose target is gone still counts).
     """
 
     def last(name: str) -> float:
         train = root / "runs" / name / "train"
-        return max((p.stat().st_mtime for p in train.iterdir()), default=0.0)
+        return max((_mtime(p) for p in train.iterdir()), default=0.0)
 
     found = [n for n in known if (root / "runs" / n / "train").is_dir()]
     return sorted(found, key=last, reverse=True)
@@ -182,6 +191,7 @@ def build(
         },
         excluded=excluded,
         shards=partial.shard_counts(config, local),
+        nowcast_cache=nowcast_cache(local),
         snakemake_logs=SNAKEMAKE_LOGS,
     )
 
@@ -218,6 +228,21 @@ def older_checkpoints(run_list: Sequence[spec.Run], keep: int) -> set[str]:
         ]
         out |= set(hashes[:-keep])
     return out
+
+
+NOWCAST_CACHE = "dashboard/nowcasts"
+"""Each forecast file's digest, kept across builds, under DASHBOARD_ROOT."""
+
+
+def nowcast_cache(local: Mapping[str, str]) -> Path:
+    """Return where the nowcasts' digests are kept (`NOWCAST_CACHE`).
+
+    Under the ROOT whose runs the dashboard shows, beside the
+    simulations' cache, so each build, a process of its own, reads only
+    the forecast files that are new or changed.
+    """
+    root = Path(local.get("DASHBOARD_ROOT") or local.get("ROOT") or ".")
+    return root.expanduser() / NOWCAST_CACHE
 
 
 RUN_SHADES = labels.RUN_SHADES
