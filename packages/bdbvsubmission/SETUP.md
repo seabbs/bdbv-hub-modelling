@@ -16,7 +16,7 @@ It is safe to install as is, because `DRY_RUN` is on until you turn it off.
 | `gate` | Walks the chain and rules out failing candidates. |
 | `submit` | Opens or updates the PR. A dry run prints the body instead. |
 | `record` | Live runs only. Writes the outcome to the `submission-ledger` branch. |
-| `release` | Releases each finished round as `round-<date>`, with its run's artefacts. |
+| `release` | Releases each finished round as `round-<date>`, with its run's artefacts and each hub model the ledger records as submitted. |
 | `outcome` | Fails the run if the round was skipped, a job broke or the candidates were not archived, so you are notified. |
 
 <details><summary>Each job in detail</summary>
@@ -43,6 +43,7 @@ It is safe to install as is, because `DRY_RUN` is on until you turn it off.
   It attaches `round-<date>-run-<id>.tar.gz`: every candidate's hub file, checks and run record, the gates' provenance and validation logs, and the round's inputs (`packages/bdbvsubmission/steps/round_assets.sh`).
   So the models a round did not submit are kept.
   The Round assets workflow (`round-assets.yml`, dispatched with run ids) backfills past rounds while their artefacts last.
+  A model submitted outside CI is on the ledger through `steps/record_local.sh` or `task submission:reconcile`, and `task submission:release -- --update` adds it to a round already released ([Submissions outside CI](../../docs/submission/workflow.md#submissions-outside-ci)).
 
 </details>
 
