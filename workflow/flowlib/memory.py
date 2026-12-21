@@ -82,7 +82,7 @@ CLUSTER_FLOOR_MB = {
     "ft_check_forecast_shard": 32_768,
     "ft_check_forecast": 8_192,
     "ebola_reference": 16_384,
-    "ebola_run_skill": 16_384,
+    "ebola_run_skill": 4_096,
     "ebola_run_forecast_shard": 32_768,
     "score_germany_shard": 16_384,
     "score_run_germany_shard": 16_384,
@@ -95,8 +95,10 @@ measured: estimates, twice the largest request each ran out of memory at
 on the LSHTM cluster (a smoke run), where each peaked at its request. A
 BDBV check shard ran out at 7.5 GB (a zero-shot model) and at 15 GB (a
 baseline's peaked under 1 GB and takes no floor, `cluster_floor`), its
-join at 4 GB, the Ebola reference unit at 8 GB, a run's Ebola skill at
-8 GB and a run's Ebola forecast shard at 16 GB. A German shard ended
+join at 4 GB, the Ebola reference unit at 8 GB and a run's Ebola
+forecast shard at 16 GB. A run's Ebola skill scores only its
+checkpoint's forecasts and peaked at 2.1 GB on a laptop: it takes about
+twice that. A German shard ended
 near its 7.7 GB request where another peaked at 10.1 GB: 16 GB gives
 that peak headroom. A run's German gather ran out at 2 GB and finished
 at 4 GB; the reference's gather runs the same code. A run's German

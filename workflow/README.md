@@ -619,7 +619,8 @@ No round is held out: the paper's prospective rounds, from `ebola.prospective_fr
 - `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-3 on the reporting triangle and complete counts), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
   Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.
 - `ebola_reference_skill`: their pairwise relative CRPS and log CRPS, scaled to `ebola_dev.reference`, overall and by level (`<SCORE_CACHE>/ebola-skill/reference.csv`).
-- A trained run of another Chronos-3 size gets references of its own at that size, `reference-<size>` (`<SCORE_CACHE>/ebola-hub/reference-<size>/`, `<SCORE_CACHE>/ebola-skill/reference-<size>.csv`), its zero-shot models' forecasts in `<model>-<size>@<code key>`; randomwalknowcast's are shared.
+  Their complete-week scores are kept beside it (`<SCORE_CACHE>/ebola-scores/reference.csv.gz`, `bdbvhub.devskill`), so the references are scored once a size.
+- A trained run of another Chronos-3 size gets references of its own at that size, `reference-<size>` (`<SCORE_CACHE>/ebola-hub/reference-<size>/`, `<SCORE_CACHE>/ebola-skill/reference-<size>.csv`, `<SCORE_CACHE>/ebola-scores/reference-<size>.csv.gz`), its zero-shot models' forecasts in `<model>-<size>@<code key>`; randomwalknowcast's are shared.
   Its checkpoints' skill and BDBV check pages are against them.
 - `ebola_run_forecast`: a run's saved checkpoint n<N> on every development release, from its own segment folder in the layout it trained on, on the CPU (`<run>/scores/ebola-forecasts/n<N>/`).
   It keeps only the hub's places and weeks (`--hub-only`), all its unit and skill read.
@@ -627,6 +628,7 @@ No round is held out: the paper's prospective rounds, from `ebola.prospective_fr
   The release folders are the folder's only copy of its forecasts (`bdbvhub.ftcheck.read` stacks them).
 - `ebola_run_unit`: its quantile files for the dashboard (`<run>/scores/ebola-hub/n<N>/`).
 - `ebola_run_skill`: its pairwise relative skill with the reference models on the forecasts they share (`<run>/scores/ebola-skill/n<N>.csv`), shown in the dashboard's tables.
+  It scores only the checkpoint's forecasts and stacks their scores with the references' kept scores at its run's size, which gives the table scoring them all together gives.
 
 </details>
 
