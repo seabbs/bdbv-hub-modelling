@@ -292,3 +292,13 @@ test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_trai
 "nowcastfoundation.finetune.evaluate:scaled" = ["", "32ee757806ffa846"]
 "nowcastfoundation.finetune.evaluate:score" = ["3d1cc7ace0e58e52", "43e907495124c647"]
 "nowcastfoundation.finetune.stream:backfill" = ["c36f770eab9ae767", "c36f770eab9ae767"]
+
+# A foundation model's lag series stop at a truth delay given to it
+# (`truth_delay`, `stop_lags`): the hub forecasts give none, so each of
+# their blocks keeps every lag and every forecast is as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_lag_stop_at_truth.py::test_a_forecast_with_no_t_lays_out_every_lag_as_it_was"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:FoundationModel" = ["99d5434888d2f287", "a7644c31ebc61cec"]
+"nowcastfoundation.forecaster:stop_lags" = ["", "188ef8f495f936a1"]
