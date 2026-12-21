@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import claims, compute, doctor, memory, runs, scoring
+from flowlib import claims, compute, doctor, localconfig, memory, runs, scoring
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm"
@@ -989,3 +989,26 @@ def test_a_checkpoint_s_gpu_job_outranks_every_zero_shot_job(plans):
     assert base
     for job in base:
         assert float(job["priority"]) > compute.CHECKPOINT_PRIORITY
+
+
+def test_a_smaller_card_runs_fewer_german_workers(tmp_path):
+    # Eight workers, each holding the model and a pass, filled a 40 GB
+    # A100 (Unicorn), so a machine sets fewer (`GPU_UNIT_WORKERS`).
+    assert compute.GPU_UNIT_WORKERS == 8
+    out, _blocks = _dry(tmp_path, "SLURM_SCORING=gpu\nGPU_UNIT_WORKERS=3\n")
+    german = [
+        j
+        for j in _scoring(_jobs(out))
+        if j["rule"] in ("score_germany_shard", "score_run_germany_shard")
+    ]
+    assert german
+    for job in german:
+        # Its workers are its threads (which the dry run caps at its one
+        # core, as every dry run here), and its memory is for three of
+        # them, not the default eight.
+        threads = re.search(r" SCORE_WORKERS=(\d+) ", job["shell"])[1]
+        assert f"CUDA_SCORE_WORKERS={threads} " in job["shell"], job["rule"]
+        floor = 3 * scoring.GPU_WORKER_MB + scoring.COORDINATOR_MB
+        assert int(_res(job)["mem_mb"]) == floor, job["rule"]
+    # A machine's own setting, with no default, like SCORE_WORKERS.
+    assert "GPU_UNIT_WORKERS" in localconfig.OPTIONAL
