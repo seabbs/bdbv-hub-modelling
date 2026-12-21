@@ -111,17 +111,17 @@ def test_runs_off_main_are_superseded_and_main_keeps_its_running_run(path):
     assert group["cancel-in-progress"].strip() == keep
 
 
-def test_integration_runs_the_tests_of_no_package_in_15_minutes():
+def test_integration_runs_the_tests_of_no_package_in_25_minutes():
     # The workflow and repo tests (those no package owns) and the
-    # workflow lint, with Snakemake (the paper group); the paper's tests
-    # in a job beside it, each within 15 minutes on the runner's two
-    # cores. The packages' tests run in their own CI jobs, so Tests has
-    # no fast tier.
+    # workflow lint, with Snakemake (the paper group), within 25 minutes
+    # on the runner's two cores; the paper's tests in a job beside it,
+    # within 15 minutes. The packages' tests run in their own CI jobs, so
+    # Tests has no fast tier.
     assert not (WORKFLOWS / "workflow.yml").exists()
     assert not (WORKFLOWS / "paper-tests.yml").exists()
     assert "test" not in _workflow("tests.yml")["jobs"]
     job = _workflow("tests.yml")["jobs"]["integration"]
-    assert job["timeout-minutes"] <= 15
+    assert job["timeout-minutes"] == 25
     runs = " ".join(s.get("run", "") for s in job["steps"])
     (tests,) = [s for s in job["steps"] if s.get("name") == "Tests"]
     # The repo and workflow tests.
