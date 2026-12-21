@@ -252,6 +252,85 @@ test = "packages/nowcastfoundation/tests/test_finetune_view_cost.py::test_the_vi
 "nowcastfoundation.finetune.chronos:outbreak_blocks" = ["237e7faa7bec51de", "e7b1e28b50c25f76"]
 "nowcastfoundation.finetune:training_block" = ["0e955231c571887c", "77755850327e83e9"]
 
+# A pool's workers share one card's memory, each pass holding its share
+# while it runs (`nowcastutils.workers.CardShare`,
+# `nowcastfoundation.backends.runtime.shared_pass`): each pass is the
+# same pass, so every forecast is as it was. The German models' stages,
+# which reach the pool too; listed first, as the next two entries' parts
+# are among its.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_passes.py::test_a_worker_s_passes_share_the_card_with_the_pool_s"
+
+[equivalence.parts]
+"nowcastfoundation.backends.runtime:_SEEN" = ["", "61a68686808b643d"]
+"nowcastfoundation.backends.runtime:_predict" = ["90e77bbd62c9bece", "ad79af4188d346b4"]
+"nowcastfoundation.backends.runtime:card_peak" = ["", "4943bd80f8963f45"]
+"nowcastfoundation.backends.runtime:card_reserved" = ["", "f3e4d14a001b767d"]
+"nowcastfoundation.backends.runtime:pass_estimate" = ["", "1d3c3267d3b4264d"]
+"nowcastfoundation.backends.runtime:pass_kind" = ["", "a4b041d02eabae15"]
+"nowcastfoundation.backends.runtime:reset_card_peak" = ["", "99c20e9561e33040"]
+"nowcastfoundation.backends.runtime:shared_pass" = ["", "220241dc2c179f92"]
+"nowcastfoundation.memory:Cost" = ["", "6f7c82d295075461"]
+"nowcastfoundation.memory:FORECAST" = ["", "ba61e320c0ef7954"]
+"nowcastfoundation.memory:MARGIN" = ["", "8ef5f4c4fdc2a5db"]
+"nowcastfoundation.memory:SCALES" = ["", "338dd993fbfa7978"]
+"nowcastfoundation.memory:UPSAMPLING" = ["", "ee8b2131aaf58453"]
+"nowcastfoundation.memory:WEIGHTS" = ["", "16da83b5d41b0f1f"]
+"nowcastfoundation.memory:_WIDTH_DEPTH" = ["", "5d60b3f2f6328e29"]
+"nowcastfoundation.memory:pass_budget" = ["", "9b7357ada8b43697"]
+"nowcastfoundation.memory:pass_cost" = ["", "c92d219e1682f7ec"]
+"nowcastfoundation.memory:pass_need" = ["", "2ddcb7ab8a969241"]
+"nowcastfoundation.memory:room" = ["", "107be7b9d1ead7d4"]
+"nowcastfoundation.memory:scaled" = ["", "2f2032529c445da2"]
+"nowcastutils.workers:CardShare" = ["", "dba6b565e7b865ed"]
+"nowcastutils.workers:_CARD" = ["", "756a5e5fe0b62591"]
+"nowcastutils.workers:_start" = ["", "63a6c4b56e3ed5e4"]
+"nowcastutils.workers:card_share" = ["", "0d6dae4cb9c470c4"]
+"nowcastutils.workers:pooled" = ["613a88869993a5fb", "ca8ebc10f53c06e7"]
+
+# The same passes sharing a card, for the stages that reach the passes
+# but not the pool (chronos-quantiles, bdbv-check, validation).
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_passes.py::test_a_worker_s_passes_share_the_card_with_the_pool_s"
+
+[equivalence.parts]
+"nowcastfoundation.backends.runtime:_SEEN" = ["", "61a68686808b643d"]
+"nowcastfoundation.backends.runtime:_predict" = ["90e77bbd62c9bece", "ad79af4188d346b4"]
+"nowcastfoundation.backends.runtime:card_peak" = ["", "4943bd80f8963f45"]
+"nowcastfoundation.backends.runtime:card_reserved" = ["", "f3e4d14a001b767d"]
+"nowcastfoundation.backends.runtime:pass_estimate" = ["", "1d3c3267d3b4264d"]
+"nowcastfoundation.backends.runtime:pass_kind" = ["", "a4b041d02eabae15"]
+"nowcastfoundation.backends.runtime:reset_card_peak" = ["", "99c20e9561e33040"]
+"nowcastfoundation.backends.runtime:shared_pass" = ["", "220241dc2c179f92"]
+"nowcastfoundation.memory:Cost" = ["", "6f7c82d295075461"]
+"nowcastfoundation.memory:FORECAST" = ["", "ba61e320c0ef7954"]
+"nowcastfoundation.memory:MARGIN" = ["", "8ef5f4c4fdc2a5db"]
+"nowcastfoundation.memory:SCALES" = ["", "338dd993fbfa7978"]
+"nowcastfoundation.memory:UPSAMPLING" = ["", "ee8b2131aaf58453"]
+"nowcastfoundation.memory:WEIGHTS" = ["", "16da83b5d41b0f1f"]
+"nowcastfoundation.memory:_WIDTH_DEPTH" = ["", "5d60b3f2f6328e29"]
+"nowcastfoundation.memory:pass_budget" = ["", "9b7357ada8b43697"]
+"nowcastfoundation.memory:pass_cost" = ["", "c92d219e1682f7ec"]
+"nowcastfoundation.memory:pass_need" = ["", "2ddcb7ab8a969241"]
+"nowcastfoundation.memory:room" = ["", "107be7b9d1ead7d4"]
+"nowcastfoundation.memory:scaled" = ["", "2f2032529c445da2"]
+"nowcastutils.workers:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastutils.workers:CardShare" = ["", "dba6b565e7b865ed"]
+"nowcastutils.workers:START_METHOD" = ["", "81d94b73727d1a1e"]
+"nowcastutils.workers:_CARD" = ["", "756a5e5fe0b62591"]
+"nowcastutils.workers:card_share" = ["", "0d6dae4cb9c470c4"]
+
+# The same pool, its workers given the card share, for the stages that
+# reach the pool but not the passes (trainer, evaluator).
+[[equivalence]]
+test = "packages/nowcastutils/tests/test_workers.py::test_pooled_tasks_return_their_results_with_a_share_of_threads"
+
+[equivalence.parts]
+"nowcastutils.workers:CardShare" = ["", "dba6b565e7b865ed"]
+"nowcastutils.workers:_CARD" = ["", "756a5e5fe0b62591"]
+"nowcastutils.workers:_start" = ["", "63a6c4b56e3ed5e4"]
+"nowcastutils.workers:pooled" = ["613a88869993a5fb", "ca8ebc10f53c06e7"]
+
 # A German unit can forecast its models that need no GPU alone
 # (SCORE_MODELS=cpu), on CPUs before its GPU pass: unset, it forecasts
 # and records every model as it did, and the two passes give the rows

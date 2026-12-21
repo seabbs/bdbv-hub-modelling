@@ -558,6 +558,7 @@ Each unit caches one file per date and resumes from it.
 - On CPUs a German unit's dates are forecast in `score.germany_shards` jobs (`score_germany_shard`, `score_run_germany_shard`; `GERMANY_SHARDS` overrides it), each filling the unit's per-date cache, then the unit itself checks every date is done and stamps itself (`score_germany`, `score_run_germany`).
   On a GPU of its own (`SLURM_SCORING=gpu`, or one machine) every scoring unit runs whole, in one job (`flowlib.compute.whole_units`), and a stopped unit resumes from its per-date cache.
   A German unit there splits its dates over 8 worker processes, a core each and about 9 GB each (its measured peak with a margin), which each prepare their dates and call the model on the card, so the card is fed while the others prepare (`GPU_UNIT_WORKERS`, `CUDA_SCORE_WORKERS`).
+  Their passes share the card's memory: a pass waits until it fits beside the others' passes, or runs alone (`nowcastfoundation.backends.runtime.shared_pass`).
   It samples its card while it runs and writes a row a chunk to `gpu.csv` beside its dates: the card's mean and most utilisation, its most memory in use, and the workers' torch memory (`nowcastutils.gpulog`).
   Each row also gives the card's SM and memory clocks, power draw against its enforced limit, top temperature, the share of samples with a clocks-throttle reason set and the reasons seen, its PCIe link generation and width, its PCI bus id and the host, so a slow node shows why.
   A field the card does not give stays empty.

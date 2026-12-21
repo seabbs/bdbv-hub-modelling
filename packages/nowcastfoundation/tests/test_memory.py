@@ -209,3 +209,30 @@ def test_the_model_is_above_the_measured_training_peaks(
     size, rows, tokens, peak
 ):
     assert _step_need(rows, tokens, size) + memory.WEIGHTS[size] >= peak
+
+
+def test_the_german_block_s_upsampled_mask_is_the_one_that_ran_out():
+    # Job 8216318, reference-tiny: one German block of 4,998 rows over
+    # 19 tokens, upsampled, asked 3.54 GiB for one group mask in bf16.
+    one = memory.mask_bytes(4998, 19 * memory.UPSAMPLING, "bf16")
+    one //= memory.MASKS_ALIVE
+    assert one / GIB == pytest.approx(3.54, abs=0.01)
+    need = memory.pass_need(4998, 19, "tiny", True, "bf16")
+    assert need > memory.MASKS_ALIVE * one
+
+
+def test_a_pool_s_passes_on_one_card_fit_it():
+    # Eight workers on an A40 (44.42 GiB), each holding its context and
+    # weights: the passes share what is left within the margin.
+    card, held, n = int(44.42 * GIB), 100 * 2**20, 8
+    budget = memory.pass_budget(card, held, n)
+    assert budget == int(
+        card * (1 - memory.MARGIN) - n * (memory.CONTEXT_BYTES + held)
+    )
+    need = memory.pass_need(4998, 20, "tiny", True, "bf16")
+    at_once = max(1, budget // need)
+    assert at_once * need + n * (memory.CONTEXT_BYTES + held) <= card
+    # Each worker sizing its pass to the whole card, as before, did not.
+    assert n * need > card
+    # A card too small for the workers' weights leaves the passes nothing.
+    assert memory.pass_budget(GIB, held, n) == 0
