@@ -184,13 +184,13 @@
       ],
       "models": {
         "seabbs-foundation": {
-          "archive": "archive/2026-12-05/46754540011/chronos",
+          "archive": "",
           "code_commit": "e9b0f10d9042946d9adce8a053071e94e15b3c3d",
-          "pr_url": "",
-          "produced_by": "",
-          "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/46754540011",
-          "status": "failed",
-          "updated": "2026-12-01T22:42:58.798331+00:00"
+          "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/175",
+          "produced_by": "fine-tuned Chronos-2",
+          "run": "",
+          "status": "submitted",
+          "updated": "2026-12-21T19:11:33.105777+00:00"
         },
         "seabbs-renewal": {
           "archive": "archive/2026-12-05/46754540011",
@@ -235,13 +235,13 @@
       ],
       "models": {
         "seabbs-foundation": {
-          "archive": "archive/2026-12-12/48160510228/chronos",
+          "archive": "",
           "code_commit": "38c48423a3eb8630bfc17a48764b5c250a2a884e",
-          "pr_url": "",
-          "produced_by": "",
-          "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/48160510228",
-          "status": "failed",
-          "updated": "2026-12-08T21:51:16.900198+00:00"
+          "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/193",
+          "produced_by": "fine-tuned Chronos-2",
+          "run": "",
+          "status": "submitted",
+          "updated": "2026-12-21T19:11:33.106090+00:00"
         },
         "seabbs-renewal": {
           "archive": "archive/2026-12-12/48160510228",
