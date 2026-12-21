@@ -86,10 +86,12 @@ def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
     assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
 
 
-def test_a_run_s_ebola_skill_asks_for_what_the_reference_s_does():
-    # On the LSHTM cluster (a smoke run) a run's ebola_run_skill ran out
-    # of memory at 4 GB and at 8 GB, as the reference's skill did at 8 GB.
-    assert memory.cluster_mb("ebola_run_skill") >= 16_384
+def test_a_run_s_ebola_skill_asks_for_its_own_scoring_only():
+    # A checkpoint's skill scores only its own forecasts (the references'
+    # scores are kept): on a laptop it peaked at 2.1 GB, where scoring the
+    # references with it peaked at 13.6 GB.
+    got = memory.cluster_mb("ebola_run_skill")
+    assert memory.padded(2_139) <= got <= 4_096
     rules = (Path(__file__).parents[1] / "rules" / "ebola.smk").read_text()
     block = rules.split("rule ebola_run_skill:", 1)[1].split("\nrule ", 1)[0]
     assert 'cluster=cluster_rule("ebola_run_skill")' in block
