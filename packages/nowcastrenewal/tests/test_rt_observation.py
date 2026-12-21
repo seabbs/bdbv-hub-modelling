@@ -137,7 +137,7 @@ def test_a_group_of_one_place_takes_that_place_rt():
     )
     group, _, _ = obs.log_group_rt(rt, infections, 0, jnp.array([0.9, 0.1]))
     expected = (4 * 1.0 + 3 * 4.0) / (4 * 1.0 / 0.5 + 3 * 4.0 / 1.5)
-    assert float(group[0]) == pytest.approx(math.log(expected), rel=1e-6)
+    assert float(group[0]) == pytest.approx(math.log(expected), abs=1e-6)
 
 
 def test_pooling_differing_growth_falls_below_the_infection_weighted_mean():
@@ -171,10 +171,13 @@ def test_pooling_differing_growth_falls_below_the_infection_weighted_mean():
         -1, 7
     ).sum(1)
     np.testing.assert_allclose(np.exp(group), by_week[weeks], rtol=1e-5)
-    # Weighting each zone's Rt by its infections runs higher.
+    # Weighting each zone's Rt by its infections runs higher, most while
+    # the zones are of a similar size.
     weekly = infections[n_init:].reshape(-1, 7, 2).sum(1)[weeks]
     weighted = (weekly * rt[0]).sum(1) / weekly.sum(1)
-    assert bool((np.exp(np.asarray(group)) < weighted - 0.01).all())
+    pooled = np.exp(np.asarray(group))
+    assert bool((pooled < weighted).all())
+    assert weighted[0] - pooled[0] > 0.1
 
 
 def test_a_term_with_no_infections_is_masked_out():
