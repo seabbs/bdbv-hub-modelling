@@ -268,7 +268,10 @@ def named_runs(
     their name in `names` (`run_label`), else `<name> - <identifier>`
     (their grid, else their key), in shades of the model's colour
     (`RUN_SHADES`). A run's own label or colour is not shown, so the
-    toggles and every panel name runs alike.
+    toggles and every panel name runs alike. Each run but the main one
+    carries what tells it apart (`Run.variant`): its configured variant,
+    else its identifier (its grid, or its key if it has none or is named
+    without a variant).
     """
     names = names or {}
     name = paperstyle.model_label(RUN_MODEL)
@@ -288,12 +291,16 @@ def named_runs(
     shade = iter(RUN_SHADES * (1 + len(run_list) // len(RUN_SHADES)))
     for r in run_list:
         if r.key == main:
-            r = dataclasses.replace(r, label=name, colour=colour)
+            r = dataclasses.replace(r, label=name, colour=colour, variant="")
         else:
-            label = run_label(names.get(r.key) or {})
+            entry = names.get(r.key) or {}
+            label = run_label(entry)
+            variant = entry.get("variant") or r.key
             if label is None:
-                suffix = r.key if ids[r.key] in dup else ids[r.key]
-                label = f"{name} - {suffix}"
-            r = dataclasses.replace(r, label=label, colour=next(shade))
+                variant = r.key if ids[r.key] in dup else ids[r.key]
+                label = f"{name} - {variant}"
+            r = dataclasses.replace(
+                r, label=label, colour=next(shade), variant=variant
+            )
         out.append(r)
     return out
