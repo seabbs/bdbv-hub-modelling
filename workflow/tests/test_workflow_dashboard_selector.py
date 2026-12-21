@@ -67,7 +67,9 @@ def test_checkpoint_entries_are_only_in_the_fold(tmp_path):
     data = _selector(tmp_path)
     top = {r["key"] for r in data["refs"]}
     assert not any(nowcasts.variant_of(k) for k in top)
-    folded = {f["key"]: f["label"] for r in data["refs"] for f in r["fold"]}
+    folded = {
+        f["key"]: f["label"] for r in data["refs"] for f in r.get("fold", [])
+    }
     assert folded == {
         f"{VARIANT}:aaaaaa": "Fine-tuned (baselinenowcast) n200",
         f"{VARIANT}:a2a2a2": "Fine-tuned (baselinenowcast) n400",
