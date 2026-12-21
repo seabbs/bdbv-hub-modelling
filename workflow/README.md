@@ -651,10 +651,13 @@ With several training at once, the top bar has a tab for each and one for all.
 The loss panels draw every training run alike, each with its checkpoint marks and zoom: "all runs" overlays them, and a run's tab shows that run.
 `--run NAME` shows only the named runs, and `--ref` adds references.
 A single simulation's detail on the simulations page needs the live server (`workflow/scripts/dashboard.py` with no `--snapshot`).
+Each build of a run's snapshot runs in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 2 hours (`--timeout`).
+A failed build keeps the last snapshot and marks it stale in its `build.json`.
 
 <details><summary>What the pages show and where their settings live</summary>
 
-The fine-tuning page has sections for status, workflow, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
+The fine-tuning page has sections for status, workflow, loss, attention bias, LoRA update, performance on real data, nowcasts, recent activity and tables.
+The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`).
 One line gives its steps done of the total, its jobs running, queued and failed, and when the log was last written.
 Below it are the rules with jobs failed or running.
@@ -667,6 +670,7 @@ The loss section also shows each checkpoint's and base Chronos-3's forecasts of 
 A checkpoint's scores are made in shard jobs, then joined.
 Until the join, the page shows what the finished shards have written, marked partial with the shards done (`flowlib.dashboard.partial`).
 The German and Ebola nowcast panels read each date or release as it is written, and their means are over the dates every model shown has.
+Each file's digest is kept in `<DASHBOARD_ROOT>/dashboard/nowcasts/`, so a build reads only new or changed files, and a build holds one file and one location at a time (`flowlib.dashboard.nowcasts.Spill`).
 A partial validation loss is over the finished shards' blocks, relative to step 0 on the same blocks.
 A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot of the run's own Chronos-3 size on the same outbreaks.
 Every size forecasts the same outbreaks, so the run's zero-shot is found by its key (`flowlib.runs.zero_shot_key`, as the workflow names its folder).

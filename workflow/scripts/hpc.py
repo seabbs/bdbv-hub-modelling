@@ -105,8 +105,10 @@ sys.path.insert(0, str(CHECKOUT / "workflow"))
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
 from flowlib.dashboard import serve  # noqa: E402
 
-CONTROLLER = ("--cpus-per-task=1", "--mem=4G", "--time=7-00:00:00")
-"""The controller job's request: it only plans and submits jobs."""
+CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
+"""The controller job's request: it plans and submits jobs (4 GB), and
+builds the dashboard snapshot beside them
+(`flowlib.dashboard.serve.command`), each build under 1 GB."""
 
 JOB_PREFIX = "bdbv"
 """The prefix of every Slurm job of the workflow (the profile's
@@ -119,10 +121,11 @@ REMADE = (
     "blocks",
     "jax-cache",
     "dashboard/sims",
+    "dashboard/nowcasts",
 )
 """What `clean` removes under ROOT: simulations, trainer state, cut
-blocks, compile caches and simulation summaries, all remade from the
-code and seeds."""
+blocks, compile caches, simulation summaries and the nowcast panels'
+digests, all remade from the code, seeds and scores."""
 
 LEFT = (
     "runs/*/sims",
@@ -130,9 +133,11 @@ LEFT = (
     "blocks",
     "jax-cache",
     "dashboard/sims",
+    "dashboard/nowcasts",
 )
 """What `results` leaves on the cluster, under ROOT: trainer state, cut
-blocks, compile caches and simulation summaries. The rounds' simulations
+blocks, compile caches, simulation summaries and the nowcast panels'
+digests (each keyed by its file's path there). The rounds' simulations
 come home, as the paper's simulation figures, the round summaries and the
 validation forecasts' inputs read them; the test round's never do
 (`config_test_round`). The runs' links to their rounds' batches come
@@ -979,6 +984,25 @@ def release(o: argparse.Namespace) -> int:
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
+def snapshot_note(local: Path) -> str | None:
+    """Return a note on a snapshot whose last build failed.
+
+    From its `build.json` (workflow/scripts/dashboard.py); None when the
+    last build succeeded or the snapshot has no record.
+    """
+    try:
+        status = json.loads((local / "build.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(status, dict) or status.get("ok", True):
+        return None
+    return (
+        f"the run's last dashboard build ({status.get('at')}) "
+        f"{status.get('outcome')}; the snapshot is from "
+        f"{status.get('last_ok') or 'an earlier build'}"
+    )
+
+
 SNAPSHOT_COPY = "output/dashboard-snapshot"
 """Where `dashboard` copies the snapshot to, in this checkout, when the
 run lives on another host."""
@@ -1062,6 +1086,9 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     try:
         while True:
             step()
+            note = snapshot_note(folder)
+            if note:
+                print(note, flush=True)
             time.sleep(every)
     finally:
         server.terminate()
