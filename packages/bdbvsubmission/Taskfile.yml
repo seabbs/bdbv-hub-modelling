@@ -53,7 +53,10 @@ tasks:
     dir: ../..
     desc: "Release closed rounds from the ledger, as the submit workflow's release job does (task submission:release -- --update --round 2026-12-05 also updates a released round's notes); a dry run unless DRY_RUN=false"
     cmds:
-      - DRY_RUN={{.DRY_RUN | default "true"}} packages/bdbvsubmission/steps/release.sh {{.CLI_ARGS}}
+      - >-
+        DRY_RUN={{.DRY_RUN | default "true"}}
+        GITHUB_REPOSITORY=${GITHUB_REPOSITORY:-seabbs/bdbv-hub-modelling}
+        packages/bdbvsubmission/steps/release.sh {{.CLI_ARGS}}
 
 
   foundation-dry:
