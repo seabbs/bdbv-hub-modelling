@@ -292,3 +292,26 @@ test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_trai
 "nowcastfoundation.finetune.evaluate:scaled" = ["", "32ee757806ffa846"]
 "nowcastfoundation.finetune.evaluate:score" = ["3d1cc7ace0e58e52", "43e907495124c647"]
 "nowcastfoundation.finetune.stream:backfill" = ["c36f770eab9ae767", "c36f770eab9ae767"]
+
+# The card's log of a German unit on CUDA (`nowcastutils.gpulog`) also
+# samples clocks, power, temperature, throttling, the PCIe link, the card
+# and the host: it only reads the card and writes gpu.csv, so every row,
+# record and timing is as it was.
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_checkpoint.py::test_a_unit_s_card_log_leaves_its_rows_as_they_were"
+
+[equivalence.parts]
+"nowcastutils.gpulog:COLUMNS" = ["4c46cb70bf281e0b", "a87c441681c63607"]
+"nowcastutils.gpulog:FIELDS" = ["", "7f52bf9f2c0ab2ea"]
+"nowcastutils.gpulog:GpuLog" = ["e23b7727f40337d5", "1b32440bc74bf91d"]
+"nowcastutils.gpulog:IDLE" = ["", "6066955d66a4cd49"]
+"nowcastutils.gpulog:QUERIES" = ["", "8d00ad78f63d44e3"]
+"nowcastutils.gpulog:REASONS" = ["", "508d9958f3153b4a"]
+"nowcastutils.gpulog:Sample" = ["c35f5f964f265b72", "71a2574152b241cf"]
+"nowcastutils.gpulog:_number" = ["", "4da218e832450afc"]
+"nowcastutils.gpulog:_query" = ["", "0be1a1ee12dc31fa"]
+"nowcastutils.gpulog:_smi" = ["", "10f4c93be6b31505"]
+"nowcastutils.gpulog:_widen" = ["", "202a43a66d52d9ac"]
+"nowcastutils.gpulog:append" = ["ad661d2381318022", "fc6df34406c8afec"]
+"nowcastutils.gpulog:parse_smi" = ["30887a5a66e400b1", "d5d284f4e6e1869c"]
+"nowcastutils.gpulog:read_card" = ["6353681a57e5a903", "b3883108fc4051a3"]

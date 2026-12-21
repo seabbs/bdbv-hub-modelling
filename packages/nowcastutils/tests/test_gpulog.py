@@ -151,7 +151,9 @@ def test_a_row_summarises_clocks_power_and_throttling():
             .replace("280.5", "299.5")
             .replace("0x0000000000000004", "0x0000000000000024"),
             FULL.replace("0x0000000000000004", "0x0000000000000001"),
-            FULL.replace(", 4, 16,", ", 1, 8,").replace("71", "65"),
+            FULL.replace(", 4, 16,", ", 1, 8,")
+            .replace("71", "65")
+            .replace("0x0000000000000004", "0x0000000000000000"),
         ]
     )
     log = gpulog.GpuLog(read=lambda: gpulog.parse_smi(next(lines)), every=0)

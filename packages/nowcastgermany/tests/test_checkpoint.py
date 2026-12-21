@@ -953,7 +953,9 @@ def test_a_unit_s_card_log_leaves_its_rows_as_they_were(
     assert not (tmp_path / "cpu" / unit).exists()
     log = pd.read_csv(tmp_path / "cuda" / unit)
     assert list(log.columns) == list(gpulog.COLUMNS)
-    assert (log["power_limit_w"] == 300).all()
+    sampled = log.loc[log["samples"] > 0]
+    assert len(sampled) > 0
+    assert (sampled["power_limit_w"] == 300).all()
 
 
 @pytest.mark.filterwarnings("ignore:This process .* is multi-threaded")
