@@ -43,7 +43,7 @@ flowchart LR
 
 Simulation and fine-tuning run locally, not on CI, and stage each checkpoint locally; a run's final checkpoint is released by hand as `checkpoint-<run>`.
 A round's simulations are made on a CPU host (`task workflow:simulate`) and trained on a GPU (`task workflow:finetune`) by the Snakemake workflow in [`workflow/`](../workflow/README.md).
-After an HPC run, `task workflow:results` brings its checkpoints, scores and the rounds' simulations into the laptop's ROOT, and `task paper` then builds the development target from them without simulating or training again.
+After an HPC run, `task workflow:results` brings its checkpoints, scores and the rounds' simulations into the laptop's ROOT, and `task paper` then builds the development target from them without simulating, training or scoring again.
 Everything from forecasting on runs in this workflow, locally or on CI.
 
 <details>

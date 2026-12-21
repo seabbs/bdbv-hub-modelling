@@ -88,16 +88,20 @@ CLUSTER_FLOOR_MB = {
     "score_run_germany_shard": 16_384,
     "score_germany": 4_096,
     "score_run_germany": 4_096,
+    "german_report": 4_096,
 }
 """The least (MB) a rule asks for on a cluster, where its peak is not
 measured: estimates, twice the largest request each ran out of memory at
 on the LSHTM cluster (a smoke run), where each peaked at its request. A
-BDBV check shard ran out at 7.5 GB (a zero-shot model) and at 15 GB, its
+BDBV check shard ran out at 7.5 GB (a zero-shot model) and at 15 GB (a
+baseline's peaked under 1 GB and takes no floor, `cluster_floor`), its
 join at 4 GB, the Ebola reference unit at 8 GB, a run's Ebola skill at
 8 GB and a run's Ebola forecast shard at 16 GB. A German shard ended
 near its 7.7 GB request where another peaked at 10.1 GB: 16 GB gives
 that peak headroom. A run's German gather ran out at 2 GB and finished
-at 4 GB; the reference's gather runs the same code. A measured peak,
+at 4 GB; the reference's gather runs the same code. A run's German
+report was killed at 2 GB on Unicorn and reached 2.2 GB in 16 GB before
+another error stopped it, so its 4 GB is an estimate. A measured peak,
 with `MARGIN`, replaces an estimate once it is larger."""
 
 NODE_MB: int | None = None
@@ -136,6 +140,28 @@ def cluster_mb(rule: str, threads: int = 1) -> int:
 def cluster_rules() -> list[str]:
     """Return the rules with a least request on a cluster (`cluster_mb`)."""
     return list(dict.fromkeys([*CLUSTER_PEAK_MB, *CLUSTER_FLOOR_MB]))
+
+
+Cluster = str | None | Callable[[Any], str | None]
+"""A rule's cluster floor (`from_benchmark`): the rule whose `cluster_mb`
+its jobs ask for at least, None for none, or a job's own (`cluster_floor`)."""
+
+
+def cluster_floor(
+    rule: str | None, applies: Callable[[Any], bool]
+) -> Callable[[Any], str | None]:
+    """Return a cluster floor that holds only for the jobs `applies` takes.
+
+    `rule` (None off a cluster) for a job whose wildcards `applies`
+    accepts, else None: so a rule whose jobs differ (a baseline beside a
+    Chronos-3 model) asks for its measured floor only where it was
+    measured, and the rest ask for their own peak.
+    """
+
+    def floor(wildcards: Any) -> str | None:
+        return rule if rule and applies(wildcards) else None
+
+    return floor
 
 
 def grown(base: int, attempt: int) -> int:
@@ -196,7 +222,7 @@ def from_benchmark(
     pattern: str,
     minimum: int,
     like: Iterable[str] | Iterable[Iterable[str]] = (),
-    cluster: str | None = None,
+    cluster: Cluster = None,
 ) -> Callable[..., int]:
     """Return a rule's `mem_mb`: its job's last peak, or the rule's.
 
@@ -210,9 +236,10 @@ def from_benchmark(
         The wildcards a job's peak may be taken across before it has its
         own (another checkpoint, another code key); several sets are
         tried in order, the first with a peak taken.
-    cluster : str, optional
+    cluster : str or callable, optional
         On a cluster, the rule whose measured peak (`cluster_mb`, at the
-        job's threads) is the least it asks for.
+        job's threads) is the least it asks for; or a function of the
+        job's wildcards giving it, or None (`cluster_floor`).
 
     Returns
     -------
@@ -240,7 +267,8 @@ def from_benchmark(
                 for p in glob.glob(pattern.format(**starred))  # noqa: PTH207
             )
             peaks = [p for p in found if p is not None]
-        floor = cluster_mb(cluster, threads) if cluster else 0
+        rule = cluster(wildcards) if callable(cluster) else cluster
+        floor = cluster_mb(rule, threads) if rule else 0
         base = max([minimum, floor, *(padded(p) for p in peaks)])
         return grown(base, attempt)
 

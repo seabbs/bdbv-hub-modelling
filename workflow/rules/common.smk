@@ -49,6 +49,11 @@ ON_CLUSTER = (LOCAL.get("COMPUTE") or "single") not in compute.MODES
 memory.NODE_MB = (
     compute.node_mem_mb(LOCAL.get("SLURM_PARTITIONS")) if ON_CLUSTER else None
 )
+# A run on this machine holds its jobs together to its memory budget
+# when the command line gives none (flowlib.machine.pool_mem_mb), so a
+# bare `snakemake` call, such as a paper build's, never runs jobs past it.
+if (_pool_mb := machine.pool_mem_mb(LOCAL, workflow.global_resources)) is not None:
+    workflow.register_resource("mem_mb", _pool_mb)
 
 
 def cluster_rule(rule):
@@ -139,7 +144,7 @@ if LOCAL["VARIANT"] or LOCAL["RUNS"]:
 # The German triangle at packages/nowcastgermany/config/germany.toml's commit
 # (`germany_triangle`),
 # which the German scoring units and the real-data blocks read.
-GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
+GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/{scoring.GERMANY_TRIANGLE}"
 # The Sierra Leone Ebola line list, committed in data/sierra-leone-ebola/
 # (`[realdata_sierra_leone]` in packages/nowcastfoundation/config/
 # finetune.toml), which the real-data blocks and the delay reference read.
@@ -558,6 +563,12 @@ VALIDATION_SHARDS = SCORING.validation_shards
 # The shards the synthetic references' nowcasts are fitted in, on CPUs.
 SYNTHETIC_NOWCAST_SHARDS = SCORING.synthetic_nowcast_shard_count
 VALIDATION_MEMORY = memory.padded(3264)
+# A shard's worker processes, each a runner process, on a GPU of its own
+# (flowlib.compute.GPU_SYNTHETIC_WORKERS); its threads, one a worker at
+# least, and its least memory, one runner process a worker.
+SYNTHETIC_WORKERS = SCORING.synthetic_workers
+SYNTHETIC_THREADS = SCORING.synthetic_threads
+SYNTHETIC_MEMORY = VALIDATION_MEMORY * SYNTHETIC_WORKERS
 # Their join streams the shards' rows: one small process.
 VALIDATION_GATHER_MEMORY = slurm_grows(1024)
 # Zero-shot Chronos-3 on the validation simulations is the same for

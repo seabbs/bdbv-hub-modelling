@@ -881,6 +881,15 @@ card, so the card is fed while the others prepare
 card's memory (`nowcastfoundation.backends.runtime.shared_pass`)."""
 
 
+GPU_SYNTHETIC_WORKERS = 4
+"""The worker processes of a synthetic validation shard on a GPU of its
+own (`whole_units`), each a share of its outbreaks
+(paper/scripts/run_synthetic.py `--workers`): its forecast passes are
+small, so one process keeps the card about 10% busy while it prepares
+the next. A mini checkpoint's process peaked at 6.9 GB of the card and
+7.9 GB of memory, so four fit an A40 and the German unit's memory."""
+
+
 def whole_units(cfg: Mapping[str, str], gpu: bool) -> bool:
     """Whether a scoring unit on a GPU (`gpu`) runs whole, in one process.
 

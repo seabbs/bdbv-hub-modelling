@@ -201,7 +201,7 @@ def test_fresh_refuses_while_the_run_s_trainer_is_queued(monkeypatch, tmp_path):
     _login(
         monkeypatch,
         tmp_path,
-        [("101", "rule_train_segment_wildcards_run=tiny,n=200")],
+        [("101", "rule_train_segment_wildcards_tiny_200")],
     )
     monkeypatch.setenv("FRESH", "tiny")
     assert hpc.login_submit("finetune") == 1
@@ -213,7 +213,7 @@ def test_fresh_leaves_a_run_whose_trainer_is_another_s(monkeypatch, tmp_path):
     _login(
         monkeypatch,
         tmp_path,
-        [("101", "rule_train_segment_wildcards_run=tiny-big,n=200")],
+        [("101", "rule_train_segment_wildcards_tiny-big_200")],
     )
     monkeypatch.setenv("FRESH", "tiny")
     assert hpc.login_submit("finetune") == 0

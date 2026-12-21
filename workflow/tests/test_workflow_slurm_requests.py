@@ -151,6 +151,24 @@ def test_the_validation_score_table_asks_for_more_than_it_was_killed_at():
     assert [mem({}, attempt=k) for k in (1, 2, 3)] == [16_384, 32_768, 65_536]
 
 
+def test_the_german_report_asks_for_more_than_it_was_killed_at():
+    # On Unicorn german_report was killed at the 2 GB default, and at 2 GB
+    # again on each retry; with 16 GB it reached 2.2 GB before another
+    # error stopped it, so its true peak is unknown.
+    assert memory.cluster_mb("german_report") == 4_096
+    (block,) = re.findall(
+        r"\nrule german_report:\n(.*?)\n    shell:",
+        (RULES / "report.smk").read_text(),
+        flags=re.S,
+    )
+    # Sized by from_benchmark, which doubles the request at each retry.
+    assert "benchmark:" in block
+    assert "mem_mb=memory.from_benchmark(" in block
+    assert 'cluster=cluster_rule("german_report")' in block
+    mem = memory.from_benchmark("none.tsv", 2_048, cluster="german_report")
+    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [4_096, 8_192, 16_384]
+
+
 def test_the_profile_leaves_memory_to_the_measured_table():
     # One place for the numbers: the profile would override them.
     sized = _set("set-resources")
@@ -298,8 +316,14 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         "ebola_reference",
         "ebola_reference_skill",
         "validation_scores",
+        "german_report",
     ):
         assert asked[rule] == {memory.cluster_mb(rule)}, rule
+    # A baseline's BDBV check shard asks for its own peak; a Chronos-3
+    # model's for at least the rule's floor (`memory.cluster_floor`).
+    check = asked.pop("ft_check_forecast_shard")
+    assert min(check) < memory.cluster_mb("ft_check_forecast_shard")
+    assert max(check) >= memory.cluster_mb("ft_check_forecast_shard")
     for rule, got in asked.items():
         assert min(got) >= memory.cluster_mb(rule), rule
 

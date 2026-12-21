@@ -562,9 +562,11 @@ Each unit caches one file per date and resumes from it.
   A German unit there splits its dates over 8 worker processes, a core each and about 9 GB each (its measured peak with a margin), which each prepare their dates and call the model on the card, so the card is fed while the others prepare (`GPU_UNIT_WORKERS`, `CUDA_SCORE_WORKERS`).
   Their passes share the card's memory: a pass waits until it fits beside the others' passes, or runs alone (`nowcastfoundation.backends.runtime.shared_pass`).
   It samples its card while it runs and writes a row a chunk to `gpu.csv` beside its dates: the card's mean and most utilisation, its most memory in use, and the workers' torch memory (`nowcastutils.gpulog`).
+  A synthetic validation shard there splits its outbreaks over 4 worker processes, each a shard of its own, then gathers them into what one process writes (`GPU_SYNTHETIC_WORKERS`, `run_synthetic.py --workers`): one process keeps the card about 10% busy.
   Every GPU scoring job also runs under `nowcastutils.gpulog wrap`, which samples its card and adds a row a job to `scores/gpu-jobs.csv`: its wildcards, seconds, and the card's mean and most utilisation and most memory in use.
   GPU jobs grow their card memory in segments (`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`). Each shard splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many shards and workers run, up to float rounding.
 - Before any German shard forecasts, `germany_nowcasts_shard` fits its dates' nowcasts for the baselinenowcast models (randomwalknowcast's daily and 7-day nowcasts, and the daily port for zones) on the CPU into the score cache's `baselinenowcast` folder, over `score.nowcast_workers` worker processes (`NOWCAST_WORKERS` overrides it). The nowcasts do not depend on a checkpoint, so every unit only reads them. A unit that has to fit one logs a warning.
+  The shards rerun when the code the nowcasts' cache keys hash moves (`flowlib.scoring.nowcast_code_key`), not on an edit elsewhere in the forecaster, which would find every nowcast cached.
   A reference's randomwalknowcast needs no GPU either: `score_germany_cpu_shard` forecasts it on the CPU in as many shards (`SCORE_MODELS=cpu`, `nowcastgermany.checkpoint.cpu_models`), and the reference's GPU shard finds its rows done and forecasts Chronos-3 alone.
   The synthetic baselinenowcast reference's nowcasts are fitted the same way, in `score.validation.shards` CPU jobs (`validation_synthetic_nowcasts_shard`, `paper/scripts/prime_synthetic.py`), before its GPU shard forecasts.
   A nowcast that cannot be made is kept as such (`<key>.unavailable`), so no later job fits it again.
@@ -835,13 +837,17 @@ The set-up, each run's commands, the settings and troubleshooting are on the doc
 After an HPC run, `task workflow:results` brings it home; the paper and releases then build from it.
 It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out, with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
 That includes the rounds' simulations (`rounds/r<N>/sims/`: counts, settings and latent paths, about 75 MB a round), which the round summaries, the simulation figures and the validation forecasts' inputs read; the test round's never come home.
-The runs' links to their batches, trainer state, blocks and caches stay behind (`hpc.LEFT`).
+Trainer state, blocks and caches stay behind (`hpc.LEFT`).
+The code keys' files and the runs' links to their batches come over last with the HPC's times, even where the laptop made its own first (`hpc.rsync_stamps`): one dated on the laptop would make the HPC's outputs from it run again.
 Files keep the HPC's times, so `task paper` rebuilds the development target on the laptop without simulating, training or scoring again.
 Committed data a rule reads (the Sierra Leone line list, `paper/data/reference-values.csv`) is keyed by its content (`data_key`), so a checkout's newer copy reruns nothing made from it on the HPC, and other content reruns it.
 A checkpoint's units and validation forecasts, made whole on the HPC's GPUs in one shard, stay done on the laptop, which shards them 8 ways.
 While runs still train, the paper reads the checkpoints they have saved and leaves pending what waits on others: a run's validation scores wait on its first checkpoint and the block combinations on their run's final one.
 A machine with `finetune` in `TARGETS` (the default) asks for every checkpoint within reach and trains them, so on a laptop set `TARGETS=score` in `config/local.env`, or run `TARGETS=score task paper`.
-It never overwrites a newer file on the laptop and deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
+There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a run's German tables and its validation scores are read once the HPC has made them, and are pending until then.
+Until the reference unit is made, the German study runs on dummy data, as its randomwalknowcast is the German baseline.
+A run on one machine holds its jobs to the machine's memory budget when the command line gives none (`flowlib.machine.pool_mem_mb`), so German scoring shards that each want most of it run one at a time.
+It never overwrites a newer file on the laptop but a key's or a link, deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
