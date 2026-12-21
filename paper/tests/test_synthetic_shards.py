@@ -135,6 +135,51 @@ def test_a_shard_over_workers_writes_what_one_process_does(
     )
 
 
+def test_workers_on_a_gpu_ask_one_model_server(tmp_path, monkeypatch):
+    # On a GPU the shard's workers hold no model: each starts with the
+    # address of one model server (`nowcastfoundation.backends.served`),
+    # which holds it and stops once they are gathered.
+    import contextlib
+    import subprocess
+
+    from nowcastfoundation.backends import served
+
+    events: list = []
+
+    @contextlib.contextmanager
+    def serve(_loader=None):
+        events.append("serve")
+        monkeypatch.setenv(served.SERVER_ENV, "the-server")
+        try:
+            yield
+        finally:
+            monkeypatch.delenv(served.SERVER_ENV)
+            events.append("stop")
+
+    real = subprocess.Popen
+
+    def popen(argv, env, **kwargs):
+        events.append(env.get(served.SERVER_ENV))
+        # The cheap model asks no server, and runs on the CPU here.
+        env = {**env, "DEVICE": "cpu"}
+        env.pop(served.SERVER_ENV, None)
+        return real(argv, env=env, **kwargs)
+
+    monkeypatch.setattr(served, "serve", serve)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setenv("DEVICE", "cuda")
+    sims = _sims(tmp_path / "sims")
+    out = tmp_path / "pooled" / "table.csv.gz"
+    _run(monkeypatch, sims, out, "--workers", "2")
+    assert events == ["serve", "the-server", "the-server", "stop"]
+    assert out.exists()
+    # On the CPU each worker holds its own.
+    events.clear()
+    monkeypatch.setenv("DEVICE", "cpu")
+    _run(monkeypatch, sims, tmp_path / "cpu.csv.gz", "--workers", "2")
+    assert events == [None, None]
+
+
 def test_a_failed_worker_fails_the_shard(tmp_path, monkeypatch):
     sims = _sims(tmp_path / "sims")
     with pytest.raises(SystemExit) as err:

@@ -229,18 +229,19 @@ def test_german_unit_workers_come_from_the_config_or_machine(tmp_path):
     )
 
 
-def test_a_german_unit_on_a_gpu_of_its_own_holds_each_worker_s_memory(
+def test_a_german_unit_on_a_gpu_of_its_own_holds_one_model_server(
     tmp_path,
 ):
-    # On a GPU of its own the unit's workers each feed the card, each
-    # holding what one process scoring a unit does.
+    # On a GPU of its own one model server holds the model for the unit's
+    # workers, which hold no model: the server's memory once, and a CPU
+    # worker's each.
     import dataclasses
 
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
     s.germany_forecast = dataclasses.replace(s.germany_forecast, device="cuda")
     assert s.whole(s.germany_forecast.gpu)
     assert s.unit_memory_floor() == (
-        3 * scoring.GPU_WORKER_MB + scoring.COORDINATOR_MB
+        scoring.GPU_SERVER_MB + 3 * scoring.WORKER_MB + scoring.COORDINATOR_MB
     )
 
 

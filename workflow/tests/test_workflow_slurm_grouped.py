@@ -423,13 +423,17 @@ def test_a_whole_german_unit_feeds_its_gpu_from_worker_processes(plans):
         block = rules.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
         assert "threads: SCORE_WORKERS" in block, rule
     for job in german:
-        # Its workers, one a thread, each prepare dates and call the model
-        # on the card.
+        # Its workers, one a thread, each prepare dates and ask the model
+        # server for their passes on the card.
         threads = re.search(r" SCORE_WORKERS=(\d+) ", job["shell"])[1]
         assert f"CUDA_SCORE_WORKERS={threads} " in job["shell"], job["rule"]
-        # Each worker's measured peak with a margin, not the table's
-        # floor for one process alone.
-        floor = workers * scoring.GPU_WORKER_MB + scoring.COORDINATOR_MB
+        # The model server's memory once and a CPU worker's each, not the
+        # table's floor for one process alone.
+        floor = (
+            scoring.GPU_SERVER_MB
+            + workers * scoring.WORKER_MB
+            + scoring.COORDINATOR_MB
+        )
         assert int(_res(job)["mem_mb"]) == floor, job["rule"]
     for job in _scoring(plans["gpu"]):
         on_gpu = _res(job)["gpu"] == "1"
