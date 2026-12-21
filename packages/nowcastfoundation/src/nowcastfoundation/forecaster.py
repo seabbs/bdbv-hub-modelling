@@ -137,6 +137,7 @@ __all__ = [
     "round_checkpoint",
     "staged_name",
     "step_days",
+    "stop_lags",
 ]
 
 SOURCES: Final = ("weekly", "daily", "3day")
@@ -1227,6 +1228,47 @@ def lag_count(
         if np.quantile(first[use], quantile, method="higher") + 1 <= lags:
             return lags
     return history
+
+
+def stop_lags(tri: HubTriangle, truth_delay: int, days: int) -> HubTriangle:
+    """Return `tri` with its lags past the truth delay $T$ held at $T$.
+
+    A step's count at a lag past $T$ is its count as reported $T$ days
+    after it ends, the rolling target (`finetune.rolling_counts`): the
+    latest release at a lag up to $T$, so a lag no release fell on takes
+    the count of the lag before. The lag rows then carry nothing past
+    the target. A step of $k$ days (`days`) is at lag $d$ in a release at
+    most $kd$ days after its last day, so its stop is the last lag
+    reported by $T$ days on, $T / k$ rounded down. A cell no release fell
+    on stays missing, and so does every lag past the stop of a step with
+    no release by its stop. Lags up to the stop are kept.
+
+    Parameters
+    ----------
+    tri : HubTriangle
+        The triangle.
+    truth_delay : int
+        $T$, in days.
+    days : int
+        Days per step of `tri` (`step_days`).
+
+    Returns
+    -------
+    HubTriangle
+        `tri` itself when it has no lag past the stop.
+    """
+    stop = int(truth_delay) // int(days)
+    if stop + 1 >= tri.partial.shape[2]:
+        return tri
+    partial = tri.partial.copy()
+    held = partial[:, :, 0].copy()
+    for d in range(1, stop + 1):
+        held = np.where(np.isnan(partial[:, :, d]), held, partial[:, :, d])
+    past = partial[:, :, stop + 1 :]
+    partial[:, :, stop + 1 :] = np.where(
+        np.isnan(past), np.nan, held[:, :, None]
+    )
+    return replace(tri, partial=partial)
 
 
 def finetuned_adapter(checkpoint: Checkpoint) -> Path:
@@ -2695,6 +2737,12 @@ class FoundationModel:
         totals and 7-day rolling sums, 3 gives 3-day totals or 3-day
         rolling sums, as the task's target end dates fall. Other lengths
         need the daily source and are not taken by baselinenowcast.
+    truth_delay : int or None
+        The study's truth delay $T$ in days, where known, as for the
+        synthetic outbreaks. Lag series past it repeat each step's count
+        $T$ days on (`stop_lags`), as the training blocks lay them out.
+        None (the default) keeps every lag. Not in the repr, so the
+        stored fits of models without it keep their keys.
     """
 
     name: str
@@ -2723,6 +2771,7 @@ class FoundationModel:
     active_zone_recent_weeks: int = 4
     window_days: int = 7
     size: str = field(default_factory=backend3.size_setting)
+    truth_delay: int | None = field(default=None, repr=False)
     reads_zones: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -2969,8 +3018,9 @@ class FoundationModel:
             # zero-case places' lag rows included; only the weights differ.
             # A block over the block limit is cut into views.
             views = self._views(places, tri)
+            laid = self._stopped(tri)
             groups = [
-                layout_block(_sub(tri, places, view), self.layout, view, start)
+                layout_block(_sub(laid, places, view), self.layout, view, start)
                 for view, _ in views
             ]
             whole = len(views) == 1
@@ -3156,6 +3206,12 @@ class FoundationModel:
         daily = hub_triangle(rows, "daily", places, last_time, k * lags)
         return self._binned(daily, lags)
 
+    def _stopped(self, tri: HubTriangle) -> HubTriangle:
+        """Return `tri` with its lags past `truth_delay` held, if known."""
+        if self.truth_delay is None:
+            return tri
+        return stop_lags(tri, self.truth_delay, step_days(self.source))
+
     def _views(
         self, places: Sequence[str], tri: HubTriangle
     ) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
@@ -3281,7 +3337,9 @@ class FoundationModel:
                 mine = sub.loc[sub["location"].isin(places), "onset_date"]
                 if (cut - as_date(str(mine.min()))).days < width - 1:
                     continue
-            earlier = self._grid(sub, places, end.isoformat(), lags)
+            earlier = self._stopped(
+                self._grid(sub, places, end.isoformat(), lags)
+            )
             first = earlier.last - offset
             if first < 2 or first + horizon != len(earlier.times):
                 continue

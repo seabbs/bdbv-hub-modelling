@@ -510,3 +510,15 @@ def test_the_kept_quantiles_give_one_outbreak_s_forecasts_and_couplings(
     assert rerun_fits == want_fits
     pd.testing.assert_frame_equal(rerun, want)
     forecaster.clear_quantiles()
+
+
+def test_foundation_models_take_the_outbreaks_truth_delay():
+    from nowcastfoundation.finetune import truth_delay_days
+    from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
+
+    counts = _counts(("P01", "P02"))
+    chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
+    got = synthetic.outbreak_model(chronos, counts)
+    assert got.truth_delay == truth_delay_days(counts)
+    walk = _Constant("walk")
+    assert synthetic.outbreak_model(walk, counts) is walk

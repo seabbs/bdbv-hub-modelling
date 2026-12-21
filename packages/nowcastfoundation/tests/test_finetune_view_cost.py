@@ -93,4 +93,4 @@ def test_a_system_s_releases_are_read_once_for_all_its_views(monkeypatch):
 def test_the_views_are_as_they_were_bit_for_bit(monkeypatch):
     blocks = _cut(monkeypatch, 40)
     assert sum(b["view"]["kind"] != "whole" for b in blocks) > 4
-    assert _digest(blocks) == "30af4172aeba05c7"
+    assert _digest(blocks) == "1d98f91d283670cd"

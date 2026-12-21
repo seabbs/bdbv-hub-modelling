@@ -51,7 +51,8 @@ LAG_RULE: Final = (
     "one lag count a block: the largest of its places' truncation-aware "
     "98% delays from the steps complete at the cut-off, at most the "
     "history before it (nowcastfoundation.forecaster.lag_count, as "
-    "forecasts use)"
+    "forecasts use); lags past T repeat each step's count T days on "
+    "(nowcastfoundation.forecaster.stop_lags)"
 )
 """How a block's release lags are set (`training_block`)."""
 

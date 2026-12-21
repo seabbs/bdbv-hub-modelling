@@ -129,6 +129,14 @@ $D$ is capped only by the history, keeping two steps of context before the longe
 Training blocks use the same rule, reading the simulation's releases up to the cut-off.
 In 10% of training blocks we scale $D$ by a factor drawn from Normal(1, 0.05), so the model can handle $D$ set slightly differently.
 The rule is the same for the zero-shot and fine-tuned models.
+
+**Lags past $T$.**
+In the simulated training and validation blocks, a lagged series at a delay past the truth delay $T$ (*Loss*) repeats its reference date's count in the latest release on or before $t + T$, its target.
+The lagged series then carry nothing past the target, and the model learns that delays past $T$ add no information.
+A step of $k$ days is at lag $d$ in a release at most $kd$ days after its last day, so weekly and 3-day series stop at lag $\lfloor T/k \rfloor$, the last reported by $T$ days on.
+A delay on which no release fell stays missing, and delays up to $T$ are unchanged.
+The forecasts of the held-out simulations stop their lagged series at each simulation's $T$ in the same way.
+In the case studies $D$ is set to $T$, so no lagged series is past it.
 <!-- TODO: compare with baselinenowcast's quantile delay rule, truncate_to_quantile, and cite @Johnson2025. -->
 
 **Setting $D$ by hand.**
@@ -527,6 +535,7 @@ The sample test date was the report date, so a release held the cases tested by 
 Its strata were laid out as the simulation grid lays out a simulated system, with Sierra Leone as the country: the chiefdoms nested in the 14 districts, as places in regions; the districts by age group (0 to 14, 15 to 29, 30 to 44, 45 to 59, 60 and over, and unknown), as places by ages, with each district's and each age group's total; and the sexes (female, male and unknown), as flat places.
 Blocks were cut from each system as from a simulation, at every day from the first test with daily releases and at every seventh day with weekly releases, to the last date whose four weeks ahead had their truth, 7 July 2015.
 Each block's layout was drawn at the grid's shares from those its cadence takes, its lags followed the forecasts' rule, a system over the block limit was cut into views as a simulated one is, and each step's target was its count as reported 40 days after it.
+Its lagged series stopped at 40 days, as the simulated blocks' stop at $T$ (*Lag count*).
 The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
