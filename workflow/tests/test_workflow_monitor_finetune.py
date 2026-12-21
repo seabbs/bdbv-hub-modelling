@@ -135,3 +135,11 @@ def test_the_workflow_starts_the_monitor_with_a_run():
     snakefile = (ROOT / "workflow" / "Snakefile").read_text()
     assert "serve.ensure_monitor(LOCAL)" in snakefile
     assert sys.executable
+
+
+def test_a_slurm_run_starts_no_monitor(tmp_path):
+    script = tmp_path / "fake_monitor.py"
+    script.write_text("raise SystemExit(1)\n")
+    local = {"ROOT": str(tmp_path), "COMPUTE": "slurm"}
+    assert serve.ensure_monitor(local, script=script) == 0
+    assert not serve.monitor_pidfile(local).exists()

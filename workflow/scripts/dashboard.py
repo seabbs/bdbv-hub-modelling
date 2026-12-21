@@ -19,10 +19,11 @@ ends when that process does: a workflow run serves it so
 them: `DIR/index.html`, the fine-tuning page, with each location's
 nowcasts in `DIR/data/`, and `DIR/sims/`, the
 simulations page with its sources and indexes; with `--every`, again
-every that many seconds, each swapped in whole. Serve the folder with any
-static server (`python3 -m http.server -d DIR`, or
-`task workflow:dashboard` from a laptop); a single simulation's
-detail needs the live server.
+every that many seconds, each swapped in whole, and the alerts posted as
+the served page does. A run writes it so on every backend
+(flowlib.dashboard.serve); `task workflow:dashboard` serves the folder,
+and any static server can (`python3 -m http.server -d DIR`). A single
+simulation's detail needs the live server.
 """
 
 from __future__ import annotations
@@ -490,17 +491,24 @@ def swap_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
     """Write the snapshot beside `out`, then swap it in whole.
 
     A copy taken meanwhile (rsync) sees the old snapshot or the new one.
+    The folders beside it are this process's own, so two writers (a
+    run's and `task workflow:dashboard`'s) never remove each other's.
     """
+    tag = os.getpid()
     new, old = (
-        out.with_name(out.name + ".new"),
-        out.with_name(out.name + ".old"),
+        out.with_name(f"{out.name}.new-{tag}"),
+        out.with_name(f"{out.name}.old-{tag}"),
     )
     for gone in (new, old):
         shutil.rmtree(gone, ignore_errors=True)
     write_snapshot(ctx, index, new)
-    if out.exists():
-        out.rename(old)
-    new.rename(out)
+    try:
+        if out.exists():
+            out.rename(old)
+        new.rename(out)
+    except OSError:
+        # Another writer swapped its own in meanwhile: theirs stands.
+        shutil.rmtree(new, ignore_errors=True)
     shutil.rmtree(old, ignore_errors=True)
 
 
@@ -564,25 +572,27 @@ def simulations(
     return index, index.layer_of
 
 
-def watch_alerts(pages: Pages, local: dict[str, str], every: float) -> None:
-    """Post new alerts on the runs shown and the ticks, every `every` s.
+def post_alerts(shown: Sequence[Run], local: dict[str, str]) -> None:
+    """Post new alerts on the runs `shown` and the ticks.
 
     `flowlib.dashboard.alerts`; the alerts holding now are kept in
     `<ROOT>/status/alerts-<host>.txt`.
     """
     root = serve.root(local)
     seen = root / "status" / f"alerts-{runstatus.host(local)}.txt"
+    found = [
+        a for run in shown if run.folder for a in alerts.run_alerts(run.folder)
+    ]
+    alerts.post_new(found + alerts.host_alerts(root), local, seen)
+
+
+def watch_alerts(pages: Pages, local: dict[str, str], every: float) -> None:
+    """Post new alerts on the runs shown, every `every` s (`post_alerts`)."""
 
     def loop() -> None:
         while True:
             try:
-                found = [
-                    a
-                    for run in pages.ctx.runs
-                    if run.folder
-                    for a in alerts.run_alerts(run.folder)
-                ]
-                alerts.post_new(found + alerts.host_alerts(root), local, seen)
+                post_alerts(pages.ctx.runs, local)
             except Exception:
                 traceback.print_exc(file=sys.stderr)
             time.sleep(every)
@@ -626,6 +636,10 @@ def main() -> None:
             swap_snapshot(ctx, index, a.snapshot)
             if not a.every:
                 return
+            try:
+                post_alerts(ctx.runs, local)
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
             time.sleep(a.every)
     # The page and nowcasts are rebuilt in the background, so no request
     # waits on a build.
