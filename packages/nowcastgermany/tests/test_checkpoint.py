@@ -908,6 +908,54 @@ def _unit_files(root: Path) -> dict[str, pd.DataFrame]:
     return {p.name: pd.read_csv(p) for p in sorted(root.glob("*.csv.gz"))}
 
 
+def test_a_unit_s_card_log_leaves_its_rows_as_they_were(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The card's log (`nowcastutils.gpulog`) only reads the card and
+    # writes gpu.csv: a unit sampling every field nvidia-smi gives writes
+    # the rows, records and timings of a unit that logs no card.
+    from nowcastutils import gpulog
+
+    full = {
+        "util": 90.0,
+        "mb": 30000.0,
+        "sm_mhz": 1740.0,
+        "mem_mhz": 7250.0,
+        "power_w": 280.0,
+        "power_limit_w": 300.0,
+        "temp_c": 71.0,
+        "throttle": 4,
+        "pcie_gen": 4.0,
+        "pcie_width": 16.0,
+        "gpu": "00000000:41:00.0",
+    }
+    monkeypatch.setattr(gpulog, "read_card", lambda: full)
+    _unit_stubs(monkeypatch, [])
+    monkeypatch.setattr(ck, "score_dates", lambda: 3)
+    monkeypatch.setenv(ck.WORKERS_ENV, "1")
+    out = {}
+    for device in ("cpu", "cuda"):
+        monkeypatch.setenv("DEVICE", device)
+        root = tmp_path / device / ck.GERMANY_UNIT / "n100"
+        ck.germany_unit(tmp_path / device, "n100")
+        timings = pd.read_csv(root / "timings.csv").drop(
+            columns="seconds", errors="ignore"
+        )
+        out[device] = (_unit_files(root), ck.written(root), timings)
+    cpu, cuda = out["cpu"], out["cuda"]
+    assert cpu[0].keys() == cuda[0].keys()
+    for name, rows in cpu[0].items():
+        pd.testing.assert_frame_equal(rows, cuda[0][name])
+    assert cpu[1] == cuda[1]
+    pd.testing.assert_frame_equal(cpu[2], cuda[2])
+    # Only the CUDA unit logs its card, with its clocks and power.
+    unit = Path(ck.GERMANY_UNIT) / "n100" / ck.GPU_LOG
+    assert not (tmp_path / "cpu" / unit).exists()
+    log = pd.read_csv(tmp_path / "cuda" / unit)
+    assert list(log.columns) == list(gpulog.COLUMNS)
+    assert (log["power_limit_w"] == 300).all()
+
+
 @pytest.mark.filterwarnings("ignore:This process .* is multi-threaded")
 @pytest.mark.parametrize("step", [1, 3])
 def test_a_unit_split_over_workers_writes_what_one_process_does(
