@@ -80,7 +80,7 @@ def test_pseudo_observation_density_is_analytic():
     )
     with numpyro.handlers.trace() as tr:
         obs.sample(rt, inf, 14)
-    national = jnp.log((1.2 + 3 * 0.8) / 4)
+    national = jnp.log((1 + 3) / (1 / 1.2 + 3 / 0.8))
     model = jnp.array([national, jnp.log(0.8) - national])
     expect = norm.logpdf(
         jnp.array([0.1, -0.3]), model, 2.0 * jnp.array([0.2, 0.25])
@@ -151,9 +151,10 @@ def test_the_bvd_term_compares_rt_after_depletion(
     assert not np.allclose(adjusted, raw)
 
 
-def test_group_rt_weights_by_counts_not_per_resident():
+def test_group_rt_sums_counts_not_per_resident():
     # Province 0 is ten times larger, so with equal infections per
-    # resident it has ten times the onsets and dominates national Rt.
+    # resident it has ten times the infections and pressure and
+    # dominates national Rt.
     rt = jnp.ones((70, 2)).at[:, 1].set(2.0)
     per_resident = jnp.ones((70, 2))
     obs = RtPseudoObservation(
@@ -162,9 +163,9 @@ def test_group_rt_weights_by_counts_not_per_resident():
     group, national, _ = obs.log_group_rt(
         rt, per_resident, 14, jnp.array([10 / 11, 1 / 11])
     )
-    expect = jnp.log((10 * 1.0 + 1 * 2.0) / 11)
-    assert float(group[0]) == pytest.approx(float(expect), rel=1e-6)
-    assert float(national[0]) == pytest.approx(float(expect), rel=1e-6)
+    expect = jnp.log((10 + 1) / (10 / 1.0 + 1 / 2.0))
+    assert float(group[0]) == pytest.approx(float(expect), rel=1e-5)
+    assert float(national[0]) == pytest.approx(float(expect), rel=1e-5)
 
 
 def test_fit_axis_reaches_the_last_bvd_week(tables, table, release):

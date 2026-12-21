@@ -5,7 +5,7 @@ import numpy as np
 import numpyro
 import pytest
 
-from nowcastrenewal.model.rt_observation import RtPseudoObservation
+from nowcastrenewal.model.rt_observation import RtPseudoObservation, group_rt
 
 ARGS = {
     "weeks": [1, 1],
@@ -92,11 +92,92 @@ def test_each_term_takes_the_rt_of_its_own_week():
     assert bool(valid.all())
 
 
-def test_a_week_rt_is_the_geometric_mean_of_its_days():
+def test_a_week_rt_is_its_infections_over_its_pressure():
+    # Pressure is infections over the effective Rt: 3 / 4 + 4 / 1.
     rt = jnp.ones((7, 1)).at[:3].set(4.0)
     obs = RtPseudoObservation("bvd", 1.0, [0], [[True]], [0.0], [0.1], [0])
     group, _, _ = obs.log_group_rt(rt, jnp.ones((7, 1)), 0)
-    assert float(group[0]) == pytest.approx(3 / 7 * math.log(4.0), rel=1e-6)
+    assert float(group[0]) == pytest.approx(math.log(7 / 4.75), rel=1e-6)
+
+
+def test_pooled_rt_is_summed_infections_over_summed_pressure():
+    # Three places on 14 days; the terms read week 0, after 7 seeding
+    # days. Infections are per resident, so both sums are in counts.
+    rng = np.random.default_rng(1)
+    rt = jnp.asarray(rng.uniform(0.5, 1.5, (14, 3)))
+    infections = jnp.asarray(rng.uniform(0.1, 2.0, (14, 3)))
+    fractions = jnp.array([0.5, 0.3, 0.2])
+    obs = RtPseudoObservation(
+        "bvd",
+        1.0,
+        [0, 0],
+        [[True, True, True], [True, False, True]],
+        [0.0, 0.0],
+        [0.1, 0.1],
+        [0, 1],
+    )
+    group, national, valid = obs.log_group_rt(rt, infections, 7, fractions)
+    counts = np.asarray(infections[7:]) * np.asarray(fractions)
+    pressure = counts / np.asarray(rt[7:])
+    members = np.array([[1.0, 1.0, 1.0], [1.0, 0.0, 1.0]])
+    expected = group_rt(counts.sum(0), pressure.sum(0), members)
+    np.testing.assert_allclose(np.exp(group), expected, rtol=1e-5)
+    np.testing.assert_allclose(np.exp(national), expected[0], rtol=1e-5)
+    assert bool(valid.all())
+
+
+def test_a_group_of_one_place_takes_that_place_rt():
+    # Place 1 alone: its week's infections over its pressure, whatever
+    # place 0 does. Its days alternate Rt 0.5 with 1 infection and Rt 1.5
+    # with 4, on four and three days of week 0.
+    rt = jnp.array([[2.0, 0.5], [1.0, 1.5]] * 4)[:7]
+    infections = jnp.array([[3.0, 1.0], [1.0, 4.0]] * 4)[:7]
+    obs = RtPseudoObservation(
+        "bvd", 1.0, [0], [[False, True]], [0.0], [0.1], [1]
+    )
+    group, _, _ = obs.log_group_rt(rt, infections, 0, jnp.array([0.9, 0.1]))
+    expected = (4 * 1.0 + 3 * 4.0) / (4 * 1.0 / 0.5 + 3 * 4.0 / 1.5)
+    assert float(group[0]) == pytest.approx(math.log(expected), abs=1e-6)
+
+
+def test_pooling_differing_growth_falls_below_the_infection_weighted_mean():
+    # A small zone growing and a large one shrinking, from a renewal
+    # with no depletion or mixing, so infections over the effective Rt
+    # are each zone's infection pressure.
+    gt = np.array([0.2, 0.5, 0.3])
+    n_init, days = 7, 42
+    rt = np.tile([1.4, 0.7], (days, 1))
+    infections = _renewal(rt, np.tile([1.0, 50.0], (n_init, 1)), gt)
+    weeks = list(range(1, (days - n_init) // 7))
+    obs = RtPseudoObservation(
+        "bvd",
+        1.0,
+        weeks,
+        [[True, True]] * len(weeks),
+        [0.0] * len(weeks),
+        [0.1] * len(weeks),
+        [0] * len(weeks),
+    )
+    group, _, _ = obs.log_group_rt(
+        jnp.asarray(rt), jnp.asarray(infections), n_init
+    )
+    # BVDOutbreakSize's national Rt: the renewal ratio of the summed
+    # infections.
+    total = infections.sum(axis=1)
+    pressure = np.array(
+        [gt @ total[t - 1 : t - 1 - gt.size : -1] for t in range(n_init, days)]
+    )
+    by_week = total[n_init:].reshape(-1, 7).sum(1) / pressure.reshape(
+        -1, 7
+    ).sum(1)
+    np.testing.assert_allclose(np.exp(group), by_week[weeks], rtol=1e-5)
+    # Weighting each zone's Rt by its infections runs higher, most while
+    # the zones are of a similar size.
+    weekly = infections[n_init:].reshape(-1, 7, 2).sum(1)[weeks]
+    weighted = (weekly * rt[0]).sum(1) / weekly.sum(1)
+    pooled = np.exp(np.asarray(group))
+    assert bool((pooled < weighted).all())
+    assert weighted[0] - pooled[0] > 0.1
 
 
 def test_a_term_with_no_infections_is_masked_out():

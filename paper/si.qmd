@@ -758,14 +758,14 @@ BVDOutbreakSize fits a larger joint model to more data streams than the hub publ
 - Early releases give only the growth rate $r$, which we turn into $R = (1 + r\theta)^a$ with the shape $a$ and scale $\theta$ of the generation interval [@Wallinga2007].
 - Both models date Rt by infection, so the release's daily Rt series is aligned to our weeks up to its data cut-off $t_b$.
   The fit axis extends to the end of the week of $t_b$ where that week is after the data.
-- For the country and each patch $k$, and each week $w$ of the series, our Rt is the zone Rt before depletion weighted by infections over that week,
+- For the country and each patch $k$, and each week $w$ of the series, our Rt is the Rt of the summed infections of the fitted zones $\mathcal{G}$ of the patch's provinces, as BVDOutbreakSize defines its national Rt,
   $$
-  R_{\mathcal{G}}(w) = \frac{\sum_{z \in \mathcal{G}} \Omega_z(w)\, R_z(w)}{\sum_{z \in \mathcal{G}} \Omega_z(w)}, \qquad \Omega_z(w) = N_z \sum_{t \in w} x_z(t),
+  R_{\mathcal{G}}(w) = \frac{\sum_{z \in \mathcal{G}} \sum_{t \in w} N_z x_z(t)}{\sum_{z \in \mathcal{G}} \sum_{t \in w} N_z x_z(t) / R^{\mathrm{eff}}_z(t)}, \qquad R^{\mathrm{eff}}_z(t) = R_z(t) S_z(t) / \nu.
   $$
-  over the fitted zones $\mathcal{G}$ of the patch's provinces, with $R_z(w)$ the geometric mean of the zone's daily effective Rt, $R_z(t) S_z(t) / \nu$, over the week.
+  The denominator is the infection pressure that each zone's daily effective Rt acted on, so $R_{\mathcal{G}}(w)$ is the pressure-weighted mean of the zones' daily effective Rt.
   BVDOutbreakSize fits cases with no susceptible pool, so its Rt is an effective Rt and is compared after depletion.
   A week in which a group has no infections, before any of its zones is seeded, adds no term.
-- Each week, our infection-weighted national log Rt has the prior
+- Each week, our national log Rt has the prior
   $$
   \log R_\mathrm{CD}(w) \sim \mathcal{N}\big(\tilde\mu_\mathrm{CD}(w),\ \kappa^2 \tilde\sigma_\mathrm{CD}(w)^2\big).
   $$
@@ -775,6 +775,7 @@ BVDOutbreakSize fits a larger joint model to more data streams than the hub publ
   $$
   $\tilde\mu$ and $\tilde\sigma$ are the log median and the SD from the 90% interval of each daily estimate, averaged over the days of the week.
 - Each fitted zone with a zone estimate in the release has the same prior on its deviation, in the week of $t_b$ only, as the release has zone estimates at $t_b$ alone.
+  Its Rt is the same ratio over the zone's own infections, $R_{\{z\}}(w)$.
   Its reference is the mean of the release's national log Rt draws.
 - Releases with no Rt series give one term per group in the week of $t_b$, the national one from the mean and SD of the release's draws.
 - $\kappa = 1.5$ inflates the release's SDs, a power prior with tempering $1 / \kappa^2 \approx 0.44$ [@Ibrahim2000].
