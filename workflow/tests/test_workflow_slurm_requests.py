@@ -86,10 +86,10 @@ def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
     assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
 
 
-def test_a_run_s_ebola_skill_asks_for_what_the_reference_s_does():
-    # On the LSHTM cluster (a smoke run) a run's ebola_run_skill ran out
-    # of memory at 4 GB and at 8 GB, as the reference's skill did at 8 GB.
-    assert memory.cluster_mb("ebola_run_skill") >= 16_384
+def test_a_run_s_ebola_skill_asks_above_its_measured_peak():
+    # On Unicorn each of a run's 9 checkpoints peaked at 16.5 to 17.4 GB
+    # (sacct MaxRSS), and each failed first at 16 GB.
+    assert memory.cluster_mb("ebola_run_skill") >= 1.3 * 17_358
     rules = (Path(__file__).parents[1] / "rules" / "ebola.smk").read_text()
     block = rules.split("rule ebola_run_skill:", 1)[1].split("\nrule ", 1)[0]
     assert 'cluster=cluster_rule("ebola_run_skill")' in block
@@ -138,7 +138,9 @@ def test_a_retry_after_running_out_asks_for_more():
 def test_the_validation_score_table_asks_for_more_than_it_was_killed_at():
     # On Unicorn validation_scores was killed at the 2 GB default, and at
     # 2 GB again on each retry.
-    assert memory.cluster_mb("validation_scores") == 16_384
+    # Its peak was 2.0 GB; it asks for twice that, as a run with more
+    # checkpoints scores more.
+    assert memory.cluster_mb("validation_scores") == 4_096
     (block,) = re.findall(
         r"\nrule validation_scores:\n(.*?)\n    shell:",
         (RULES / "evaluate.smk").read_text(),
@@ -148,7 +150,7 @@ def test_the_validation_score_table_asks_for_more_than_it_was_killed_at():
     assert "mem_mb=memory.from_benchmark(" in block
     assert 'cluster=cluster_rule("validation_scores")' in block
     mem = memory.from_benchmark("none.tsv", 2_048, cluster="validation_scores")
-    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [16_384, 32_768, 65_536]
+    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [4_096, 8_192, 16_384]
 
 
 def test_the_german_report_asks_for_more_than_it_was_killed_at():
@@ -167,6 +169,37 @@ def test_the_german_report_asks_for_more_than_it_was_killed_at():
     assert 'cluster=cluster_rule("german_report")' in block
     mem = memory.from_benchmark("none.tsv", 2_048, cluster="german_report")
     assert [mem({}, attempt=k) for k in (1, 2, 3)] == [4_096, 8_192, 16_384]
+
+
+MEASURED_PEAK_MB = {
+    "ebola_run_skill": 17_358,
+    "validation_scores": 2_028,
+    "score_germany": 1_910,
+    "score_run_germany": 1_910,
+    "german_report": 2_242,
+}
+"""Peaks (sacct MaxRSS, MB) measured on Unicorn and the LSHTM cluster,
+the larger of the two: the scoring of a full run's checkpoints. The
+German report's is a lower bound."""
+
+
+@pytest.mark.parametrize("rule", sorted(MEASURED_PEAK_MB))
+def test_a_scoring_step_starts_above_its_measured_peak(rule):
+    peak = MEASURED_PEAK_MB[rule]
+    # The first attempt covers the peak with headroom, so it does not run
+    # out once and rerun at double.
+    first = memory.cluster_mb(rule)
+    assert first >= 1.3 * peak, rule
+    # Whole GB, and no more than three times the peak.
+    assert first % 1024 == 0, rule
+    assert first <= 3 * peak, rule
+    # Each retry doubles it.
+    mem = memory.from_benchmark("none.tsv", 1_024, cluster=rule)
+    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [
+        first,
+        2 * first,
+        4 * first,
+    ], rule
 
 
 def test_the_profile_leaves_memory_to_the_measured_table():
