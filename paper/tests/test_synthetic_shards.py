@@ -114,6 +114,43 @@ def test_sharded_runs_gather_to_the_whole_run(tmp_path, monkeypatch, shards):
         assert _text(mine) == _text(theirs), mine.name
 
 
+@pytest.mark.parametrize(("shard", "shards"), [(0, 1), (1, 2)])
+def test_a_shard_over_workers_writes_what_one_process_does(
+    tmp_path, monkeypatch, shard, shards
+):
+    # A shard's outbreaks split over worker processes (`--workers`), each
+    # a shard of its own, then gathered, are the shard as one process
+    # forecasts it; four workers of a two-outbreak shard leave two empty.
+    sims = _sims(tmp_path / "sims")
+    flags = ("--shard", str(shard), "--shards", str(shards))
+    alone = tmp_path / "alone" / "table.csv.gz"
+    _run(monkeypatch, sims, alone, *flags)
+    pooled = tmp_path / "pooled" / "table.csv.gz"
+    _run(monkeypatch, sims, pooled, *flags, "--workers", "4")
+    for mine, theirs in zip(outputs(pooled), outputs(alone), strict=True):
+        assert _text(mine) == _text(theirs), mine.name
+    # The workers' own files are gone.
+    assert sorted(p.name for p in pooled.parent.iterdir()) == sorted(
+        p.name for p in alone.parent.iterdir()
+    )
+
+
+def test_a_failed_worker_fails_the_shard(tmp_path, monkeypatch):
+    sims = _sims(tmp_path / "sims")
+    with pytest.raises(SystemExit) as err:
+        _run(
+            monkeypatch,
+            sims,
+            tmp_path / "x.csv.gz",
+            "--workers",
+            "2",
+            "--models",
+            "no_such_model",
+        )
+    assert err.value.code
+    assert not (tmp_path / "x.csv.gz").exists()
+
+
 def test_a_shard_must_be_one_of_the_shards(tmp_path, monkeypatch):
     sims = _sims(tmp_path / "sims")
     with pytest.raises(SystemExit):

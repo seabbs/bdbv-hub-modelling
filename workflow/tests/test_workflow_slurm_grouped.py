@@ -445,6 +445,37 @@ def test_a_whole_german_unit_feeds_its_gpu_from_worker_processes(plans):
         assert (wrapped in job["shell"]) == on_gpu, job["rule"]
 
 
+SYNTHETIC_RULES = (
+    "validation_synthetic_shard",
+    "validation_synthetic_base_shard",
+    "validation_synthetic_reference_shard",
+)
+"""The synthetic validation's forecasting shards: a checkpoint's,
+zero-shot's and each further zero-shot model's."""
+
+
+def test_a_whole_synthetic_shard_feeds_its_gpu_from_worker_processes(plans):
+    workers = compute.GPU_SYNTHETIC_WORKERS
+    assert workers > 1
+    # Its rules take a thread a worker at least (`Scoring.synthetic_
+    # threads`), which the dry run caps at its one core.
+    rules = (ROOT / "workflow" / "rules" / "evaluate.smk").read_text()
+    for rule in SYNTHETIC_RULES:
+        block = rules.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
+        assert "threads: SYNTHETIC_THREADS" in block, rule
+        assert "--workers {params.workers}" in block, rule
+    for mode, want in (("gpu", workers), ("gpu-shards", 1)):
+        jobs = [j for j in plans[mode] if j["rule"] in SYNTHETIC_RULES]
+        assert {j["rule"] for j in jobs} >= {"validation_synthetic_shard"}
+        for job in jobs:
+            # On a GPU of its own its outbreaks go over the workers; a
+            # shard of a split unit runs in one process.
+            assert f" --workers {want} " in job["shell"], (mode, job["rule"])
+            # Each worker holds what one process does.
+            least = want * memory.padded(3264)
+            assert int(_res(job)["mem_mb"]) >= least, (mode, job["rule"])
+
+
 def test_the_german_nowcasts_start_at_the_top_of_the_run(plans):
     # On CPUs, wanted from the start whatever German unit waits for them,
     # and ranked just below the trainer's next batches: no size's
