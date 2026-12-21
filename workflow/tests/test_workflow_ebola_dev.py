@@ -91,6 +91,23 @@ def test_a_checkpoint_forecasts_from_its_own_segment(tmp_path):
     assert f"--label n250={run}/scores/ebola-forecasts/n250 " in skill
 
 
+def test_a_checkpoint_s_skill_reads_the_references_scores(tmp_path):
+    # The references are scored once, by their skill table; a
+    # checkpoint's skill scores only its own forecasts.
+    from test_workflow_dryrun import _checkpoint
+
+    config = _ft()
+    _checkpoint(tmp_path, 250)
+    cache = tmp_path / "scores"
+    (ref,) = _blocks(tmp_path, config, "ebola_reference_skill")
+    assert f"--save-scores {cache}/ebola-scores/reference.csv.gz " in ref
+    (skill,) = [
+        b for b in _blocks(tmp_path, config, "ebola_run_skill") if "n250" in b
+    ]
+    assert f"--scores {cache}/ebola-scores/reference.csv.gz " in skill
+    assert "/hub/ft-check/forecasts/" not in skill
+
+
 def test_a_complete_layout_checkpoint_runs_the_complete_model(tmp_path):
     from test_workflow_dryrun import _checkpoint
 

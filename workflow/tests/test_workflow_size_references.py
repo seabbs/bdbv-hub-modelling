@@ -152,7 +152,8 @@ def test_each_size_has_its_own_ebola_references(tmp_path):
     skills = [j["shell"] for j in _jobs_of(out, "ebola_run_skill")]
     for s in skills:
         tiny_run = "/runs/tiny-finetuned/" in s
-        assert bool(re.search(r"foundation_zeroshot-tiny@", s)) == tiny_run
+        scores = re.search(r"--scores \S+/ebola-scores/(\S+)\.csv\.gz ", s)[1]
+        assert scores == ("reference-tiny" if tiny_run else "reference")
 
 
 def test_the_runs_train_in_speed_order_then_the_other_fine_tunes():
