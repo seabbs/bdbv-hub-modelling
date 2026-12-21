@@ -147,6 +147,19 @@ def variant_id(model: str, run_hash: str) -> str:
     return f"{model}:{run_hash}"
 
 
+def run_tags(run_list: Sequence[Run]) -> dict[str, str]:
+    """Return what tells each run apart in its variant series' labels.
+
+    Its `Run.variant` ("" for the main run), else its key where another
+    run shares it.
+    """
+    got = [r.variant for r in run_list]
+    return {
+        r.key: r.key if got.count(r.variant) > 1 else r.variant
+        for r in run_list
+    }
+
+
 def variant_of(series: str) -> tuple[str, str] | None:
     """Return a variant series' (model, checkpoint hash), else None."""
     model, sep, run_hash = series.partition(":")
@@ -948,6 +961,7 @@ def meta(
     which = Classifier(run_list, references, excluded)
     refs = {r.key: r for r in references}
     by_key = {r.key: r for r in run_list}
+    tags = run_tags(run_list)
     sets = set(built["sets"])
     zero = zero_shot_reference(references)
 
@@ -993,8 +1007,10 @@ def meta(
             if run is None:
                 continue
             n = sizes.get(key)
-            # The run is named only when there are several.
-            name = f", {by_key[run].label}" if len(run_list) > 1 else ""
+            # The run is named, by what tells it apart, only when there
+            # are several.
+            tag = tags[run]
+            name = f", {tag}" if tag and len(run_list) > 1 else ""
             out.append(
                 {
                     "id": s,

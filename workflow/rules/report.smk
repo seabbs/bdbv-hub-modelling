@@ -199,8 +199,19 @@ rule german_report:
         f"{RUN}/reports/german/index.html",
     log:
         f"{RUN}/logs/german-report.log",
+    benchmark:
+        f"{RUN}/benchmarks/german_report.tsv"
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/benchmarks/german_report.tsv",
+            machine.DEFAULT_MB,
+            like=("run",),
+            cluster=cluster_rule("german_report"),
+        ),
     params:
         units=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}",
         out=lambda wc, output: Path(output[0]).parent,

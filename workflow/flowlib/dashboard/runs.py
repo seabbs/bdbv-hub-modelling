@@ -54,6 +54,10 @@ class Run:
     zero_shot: str = ""
     """The key of zero-shot's forecasts of its validation simulations at
     its size (`flowlib.runs.zero_shot_key`), "" if unknown."""
+    variant: str = ""
+    """What tells it apart from the other runs, as its checkpoints'
+    variant series name it: its configured variant (`run_label`), else
+    its identifier; "" for the main run."""
 
 
 @dataclass(frozen=True)
