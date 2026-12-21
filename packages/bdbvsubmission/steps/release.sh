@@ -8,6 +8,9 @@
 #   DRY_RUN        true to print what would be released (default true)
 #   LEDGER_BRANCH  default submission-ledger
 #   GH_TOKEN       a token that can write releases here and read the hub
+# Arguments go to bdbvsubmission.release_rounds: `--update` also updates
+# released rounds the ledger now changes, and `--round DATE` limits the
+# rounds.
 # Sets the step output released=<number of releases made>.
 # shellcheck source=packages/bdbvsubmission/steps/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -26,7 +29,7 @@ git show FETCH_HEAD:state.json > "$ledger/state.json"
 flags=()
 [ "${DRY_RUN:-true}" = false ] || flags+=(--dry-run)
 sci python -m bdbvsubmission.release_rounds \
-  --state "$ledger/state.json" --repo "$REPO" "${flags[@]}"
+  --state "$ledger/state.json" --repo "$REPO" "${flags[@]}" "$@"
 
 # Each released round's run artefacts, every candidate's files and the
 # gates' provenance, attached while the run still holds them

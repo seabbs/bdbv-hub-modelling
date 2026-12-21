@@ -42,6 +42,20 @@ tasks:
       - packages/bdbvsubmission/run_dry.sh {{.CLI_ARGS}}
 
 
+  reconcile:
+    dir: ../..
+    desc: "Record on the ledger each hub model whose merged hub PR it lacks, for the rounds given (task submission:reconcile -- --round 2026-12-05); a dry run unless DRY_RUN=false"
+    cmds:
+      - DRY_RUN={{.DRY_RUN | default "true"}} packages/bdbvsubmission/steps/reconcile.sh {{.CLI_ARGS}}
+
+
+  release:
+    dir: ../..
+    desc: "Release closed rounds from the ledger, as the submit workflow's release job does (task submission:release -- --update --round 2026-12-05 also updates a released round's notes); a dry run unless DRY_RUN=false"
+    cmds:
+      - DRY_RUN={{.DRY_RUN | default "true"}} packages/bdbvsubmission/steps/release.sh {{.CLI_ARGS}}
+
+
   foundation-dry:
     dir: ../..
     desc: "Dry run of the fine-tuned Chronos-3 hub track on the open round, as the submit workflow's chronos job runs it, without setting submit = true: the checkpoint pinned (HASH, else finetune.toml's), the plausibility gate and the hub validation; never pushes (output/foundation-dry/)"

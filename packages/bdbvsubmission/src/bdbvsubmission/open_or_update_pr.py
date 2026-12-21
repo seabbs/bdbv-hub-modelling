@@ -364,6 +364,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--allow-resubmit", action="store_true")
     s.add_argument("--ignore-window", action="store_true")
+    s.add_argument(
+        "--outcome",
+        type=Path,
+        default=None,
+        help="Write the outcome here as JSON (steps/record_local.sh).",
+    )
     args = p.parse_args(argv)
     if args.cmd == "publish-plot":
         url = publish_plot(
@@ -391,6 +397,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ignore_window=args.ignore_window,
     )
     set_outputs(asdict(outcome))
+    if args.outcome:
+        args.outcome.parent.mkdir(parents=True, exist_ok=True)
+        args.outcome.write_text(json.dumps(asdict(outcome), indent=2) + "\n")
     line = f"Hub PR: {outcome.action}. {outcome.message} {outcome.pr_url}"
     append_summary(f"### {line.strip()}")
     if args.dry_run:

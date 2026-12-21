@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import FakeRunner
@@ -158,8 +159,8 @@ LOCAL = {
 }
 
 
-def with_local() -> dict[str, object]:
-    state = json.loads(json.dumps(STATE))
+def with_local() -> dict[str, Any]:
+    state: dict[str, Any] = json.loads(json.dumps(STATE))
     state["rounds"][REF]["models"]["seabbs-foundation"] = LOCAL
     return state
 

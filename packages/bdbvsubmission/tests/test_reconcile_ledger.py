@@ -135,8 +135,9 @@ def test_a_failed_model_with_a_merged_pr_is_recorded_as_submitted() -> None:
         ("seabbs-renewal", "already submitted"),
     ]
     # The renewal record is left as it was.
-    assert new["rounds"][REF]["models"]["seabbs-renewal"] == (
-        ledger()["rounds"][REF]["models"]["seabbs-renewal"]
+    assert (
+        new["rounds"][REF]["models"]["seabbs-renewal"]
+        == (ledger()["rounds"][REF]["models"]["seabbs-renewal"])
     )
 
 

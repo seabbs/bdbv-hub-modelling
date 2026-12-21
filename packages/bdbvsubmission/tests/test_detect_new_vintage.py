@@ -289,7 +289,9 @@ def test_cli_writes_outputs(
 def test_a_later_failed_run_keeps_a_model_s_submission() -> None:
     # A model submitted outside CI is recorded first; the run that could
     # not submit it records after, and the submission stands.
-    s = record(empty_state(), REF, data_commit="a", as_of="x", status="submitted")
+    s = record(
+        empty_state(), REF, data_commit="a", as_of="x", status="submitted"
+    )
     s = record_model(
         s, REF, "seabbs-foundation", status="submitted", archive="",
         pr_url="https://h/pull/193", produced_by="fine-tuned Chronos-2",
@@ -304,7 +306,9 @@ def test_a_later_failed_run_keeps_a_model_s_submission() -> None:
 
 
 def test_a_new_submission_replaces_the_model_s_record() -> None:
-    s = record(empty_state(), REF, data_commit="a", as_of="x", status="submitted")
+    s = record(
+        empty_state(), REF, data_commit="a", as_of="x", status="submitted"
+    )
     for pr in ("1", "2"):
         s = record_model(
             s, REF, "m", status="submitted", archive="",

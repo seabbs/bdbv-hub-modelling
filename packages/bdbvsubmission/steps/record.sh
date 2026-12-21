@@ -65,26 +65,9 @@ write_record() {
     "${CHRONOS_PRODUCED_BY:-}" "${CHRONOS_SKIPPED:-}" "$chronos_archive"
   # Each round's submitted model and chain start per hub id, from the
   # records and archived gates above (bdbvsubmission.submissions).
-  sci submissions-table --state "$ledger/state.json" --ledger "$ledger" \
-    --policy "$POLICY" --hub-config "${HUB_TOML:-$CI_DIR/../../packages/bdbvhub/config/hub.toml}" \
-    --out "$ledger/submissions.csv"
+  submissions_table "$ledger"
 }
 
-# The gate's small files: provenance, PR body, the selected file and plot.
-archive_gate() {
-  local gate=$1 dest=$2 f
-  [ -d "$gate" ] || return 0
-  mkdir -p "$dest"
-  for f in provenance.json provenance.md pr-body.md; do
-    [ -f "$gate/$f" ] && cp "$gate/$f" "$dest/"
-  done
-  if [ -d "$gate/selected" ]; then
-    for f in run.json checks.json fit-summary.json nowcast.png; do
-      [ -f "$gate/selected/$f" ] && cp "$gate/selected/$f" "$dest/"
-    done
-    find "$gate/selected/submission" -name '*.csv' -exec cp {} "$dest/" \;
-  fi
-}
 # Each hub model that ran, under its id: status, PR and files.
 #   record_model ID ACTION PR_URL PRODUCED_BY SKIPPED ARCHIVE
 record_model() {

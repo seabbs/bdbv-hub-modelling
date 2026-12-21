@@ -94,9 +94,7 @@ def test_a_local_submission_is_recorded_with_its_pr(tmp_path: Path) -> None:
     origin = _origin(tmp_path)
     run = _run(tmp_path, "created")
     assert run.returncode == 0, run.stdout + run.stderr
-    state = json.loads(
-        _git("show", "submission-ledger:state.json", cwd=origin)
-    )
+    state = json.loads(_git("show", "submission-ledger:state.json", cwd=origin))
     rec = state["rounds"][REF]["models"]["seabbs-foundation"]
     assert rec["status"] == "submitted"
     assert rec["pr_url"] == PR

@@ -129,6 +129,34 @@ ledger_worktree() {
   fi
 }
 
+# Copy a gate's small files to the ledger archive folder $2: provenance,
+# PR body, the selected file and plot.
+#   archive_gate GATE DEST
+archive_gate() {
+  local gate=$1 dest=$2 f
+  [ -d "$gate" ] || return 0
+  mkdir -p "$dest"
+  for f in provenance.json provenance.md pr-body.md; do
+    [ -f "$gate/$f" ] && cp "$gate/$f" "$dest/"
+  done
+  if [ -d "$gate/selected" ]; then
+    for f in run.json checks.json fit-summary.json nowcast.png; do
+      [ -f "$gate/selected/$f" ] && cp "$gate/selected/$f" "$dest/"
+    done
+    find "$gate/selected/submission" -name '*.csv' -exec cp {} "$dest/" \;
+  fi
+}
+
+# Rewrite submissions.csv in the ledger checkout $1 from its state.json:
+# each round's submitted model and chain start per hub id
+# (bdbvsubmission.submissions).
+submissions_table() {
+  sci submissions-table --state "$1/state.json" --ledger "$1" \
+    --policy "$POLICY" \
+    --hub-config "${HUB_TOML:-$CI_DIR/../../packages/bdbvhub/config/hub.toml}" \
+    --out "$1/submissions.csv"
+}
+
 # Write the ledger worktree $1 with the command after $2 (WRITER ARGS...),
 # then commit it with message $2 and push it. A rejected push (the
 # branch moved) fetches the branch, resets the worktree to it and runs

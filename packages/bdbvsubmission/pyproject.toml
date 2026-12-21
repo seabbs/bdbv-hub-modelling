@@ -19,6 +19,7 @@ build-pr-body = "bdbvsubmission.build_pr_body:main"
 open-or-update-pr = "bdbvsubmission.open_or_update_pr:main"
 submission-preflight = "bdbvsubmission.preflight:main"
 submissions-table = "bdbvsubmission.submissions:main"
+reconcile-ledger = "bdbvsubmission.reconcile_ledger:main"
 
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]

@@ -6,6 +6,9 @@
 #   HUB_REF, DATA_COMMIT, AS_OF, REFERENCE_DATE
 #   METADATA        model metadata YAML to include in the PR (optional)
 #   SOURCE_SHA      commit of this repo that produced the submission
+# A live submission outside GitHub Actions records itself on the ledger
+# branch (record_local.sh), as CI's record job does for a run's
+# submissions. RECORD_LEDGER=false skips that.
 # shellcheck source=packages/bdbvsubmission/steps/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -44,7 +47,8 @@ sci build-pr-body "${body[@]}"
 
 args=(submit --submission "$sub" --model-id "$MODEL_ID"
   --reference-date "$REFERENCE_DATE" --title "$(cat "$gate/pr-title.txt")"
-  --body-file "$gate/pr-body.md" --fork "$FORK" --hub "$HUB")
+  --body-file "$gate/pr-body.md" --fork "$FORK" --hub "$HUB"
+  --outcome "$gate/pr-outcome.json")
 if [ -n "${METADATA:-}" ]; then
   args+=(--metadata "$METADATA")
 fi
@@ -52,3 +56,7 @@ if [ "$DRY_RUN" = "true" ]; then
   args+=(--dry-run)
 fi
 sci open-or-update-pr "${args[@]}" | tee "$gate/pr-outcome.txt"
+if [ "$DRY_RUN" != "true" ] && [ "${GITHUB_ACTIONS:-}" != "true" ] &&
+  [ "${RECORD_LEDGER:-true}" != false ]; then
+  "$(dirname "$0")/record_local.sh" "$gate/pr-outcome.json"
+fi
