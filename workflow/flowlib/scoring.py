@@ -396,7 +396,8 @@ GPULOG = "packages/nowcastutils/src/nowcastutils/gpulog.py"
 GPU_JOBS = "gpu-jobs.csv"
 """The score cache's log of each GPU job's card use, a row a job
 (`nowcastutils.gpulog.wrap`): its wildcards, seconds, and the card's
-mean and most utilisation and most memory in use."""
+mean and most utilisation and most memory in use, clocks, power against
+its limit, temperature, throttle reasons, PCIe link, card and host."""
 
 GPU_WORKER_MB = 9_216
 """The memory (MB) of each worker of a German unit on a GPU of its own
