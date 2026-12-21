@@ -47,6 +47,9 @@ rule ebola_reference:
 
 
 rule ebola_reference_skill:
+    # The reference models scored once at each size: their skill table
+    # and their complete-week scores, which each checkpoint's skill at
+    # that size reads rather than scoring them again.
     input:
         data=rules.hub_data.output,
         folders=lambda wc: [
@@ -54,6 +57,7 @@ rule ebola_reference_skill:
         ],
     output:
         f"{CACHE}/ebola-skill/{{ref}}.csv",
+        scores=f"{CACHE}/ebola-scores/{{ref}}.csv.gz",
     log:
         f"{CACHE}/log/ebola-skill-{{ref}}.log",
     benchmark:
@@ -80,7 +84,8 @@ rule ebola_reference_skill:
         reference=EBOLA["reference"],
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "
-        "--data {params.data} --out {output} "
+        "--data {params.data} --out {output[0]} "
+        "--save-scores {output.scores} "
         "--reference {params.reference} "
         "{params.folders} > {log} 2>&1"
 
@@ -206,13 +211,15 @@ rule ebola_run_unit:
 rule ebola_run_skill:
     # The checkpoint scored with the reference models at its run's size
     # on the forecasts they share, so its skill does not move as the run
-    # saves more.
+    # saves more. Only its own forecasts are scored; the references'
+    # scores are their skill table's (`ebola_reference_skill`).
     input:
         f"{RUN}/scores/ebola-forecasts/n{{n}}.done",
         data=rules.hub_data.output,
-        folders=lambda wc: [
-            f"{f}.done" for f in ebola_reference_folders(RUNS[wc.run].size)
-        ],
+        scores=lambda wc: (
+            f"{CACHE}/ebola-scores/"
+            f"{scoring.sized('reference', RUNS[wc.run].size)}.csv.gz"
+        ),
     output:
         f"{RUN}/scores/ebola-skill/n{{n}}.csv",
     log:
@@ -238,10 +245,10 @@ rule ebola_run_skill:
         label=lambda wc: shlex.quote(
             f"n{wc.n}={run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}"
         ),
-        folders=lambda wc: " ".join(ebola_reference_folders(RUNS[wc.run].size)),
         reference=EBOLA["reference"],
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "
         "--data {params.data} --out {output} "
         "--reference {params.reference} "
-        "--label {params.label} {params.folders} > {log} 2>&1"
+        "--scores {input.scores} "
+        "--label {params.label} > {log} 2>&1"

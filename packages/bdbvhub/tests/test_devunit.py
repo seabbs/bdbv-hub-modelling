@@ -524,11 +524,11 @@ def test_cached_reference_scores_give_the_same_skill_row_for_row(
 ):
     # A checkpoint's skill from the references' cached scores is the one
     # scoring them all together gives.
-    from bdbvhub import devunit
+    from bdbvhub import devskill, devunit
 
     refs, checkpoints, config = scored
     path = tmp_path / "reference-scores.csv.gz"
-    stored = devunit.reference_scores(refs, FIXTURE_DATA, path, config=config)
+    stored = devskill.reference_scores(refs, FIXTURE_DATA, path, config=config)
     assert path.exists()
     assert set(stored["model"]) == {
         "randomwalknowcast",
@@ -543,13 +543,8 @@ def test_cached_reference_scores_give_the_same_skill_row_for_row(
             before=before,
             config=config,
         )
-        new = devunit.skill(
-            [],
-            {name: folder},
-            FIXTURE_DATA,
-            before=before,
-            config=config,
-            stored=path,
+        new = devskill.skill(
+            path, {name: folder}, FIXTURE_DATA, before=before, config=config
         )
         assert set(old["model"]) == {*stored["model"], name}
         assert old.loc[old["model"] == name, "rel_crps"].notna().all()
@@ -560,20 +555,37 @@ def test_cached_reference_scores_give_the_same_skill_row_for_row(
 def test_the_references_skill_is_unchanged_by_saving_their_scores(
     scored, tmp_path
 ):
-    from bdbvhub import devunit
+    from bdbvhub import devskill, devunit
 
     refs, _, config = scored
     old = devunit.skill(refs, {}, FIXTURE_DATA, config=config)
-    new = devunit.skill(
-        [],
-        {},
-        FIXTURE_DATA,
-        config=config,
-        stored=devunit.reference_scores(
-            refs, FIXTURE_DATA, tmp_path / "s.csv.gz", config=config
-        ),
+    stored = devskill.reference_scores(
+        refs, FIXTURE_DATA, tmp_path / "s.csv.gz", config=config
     )
+    new = devskill.skill(stored, {}, FIXTURE_DATA, config=config)
     pd.testing.assert_frame_equal(new, old, check_exact=True)
+
+
+def test_saved_scores_read_back_bit_for_bit(tmp_path):
+    from bdbvhub.devskill import SCORED, read_scores, write_scores
+
+    rng = np.random.default_rng(5)
+    n = 1000
+    scores = pd.DataFrame(
+        {
+            "model": "randomwalknowcast",
+            "origin": "2026-10-24",
+            "target": "complete",
+            "truth_vintage": "2026-12-12",
+            "location": "CD-IT",
+            "target_end_date": "2026-10-10",
+            "crps": rng.lognormal(0, 3, n),
+            "log_crps": rng.uniform(0, 1, n) / 3,
+        }
+    )
+    got = read_scores(write_scores(scores, tmp_path / "s.csv.gz"))
+    assert list(got.columns) == list(SCORED)
+    pd.testing.assert_frame_equal(got, scores[list(SCORED)], check_exact=True)
 
 
 def test_the_check_s_cli_saves_and_reads_reference_scores():

@@ -753,6 +753,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="skill: a checkpoint's NAME=FOLDER, repeatable.",
     )
     ftc.add_argument(
+        "--save-scores",
+        default=None,
+        help="skill: also write the folders' complete-week scores here, "
+        "for a later skill's --scores (bdbvhub.devskill.reference_scores).",
+    )
+    ftc.add_argument(
+        "--scores",
+        default=None,
+        help="skill: reference scores a skill saved (--save-scores), in "
+        "place of their folders; only the checkpoints are scored.",
+    )
+    ftc.add_argument(
         "parts",
         nargs="*",
         help="report, unit, skill: the models' forecast folders.",
@@ -2406,14 +2418,39 @@ def _ft_check(args: argparse.Namespace) -> int:
             print(f"Wrote {len(files)} releases to {args.out}.")
             return 0
         labels = dict(lb.split("=", 1) for lb in args.label)
-        table = devunit.skill(
-            args.parts,
-            labels,
-            args.data,
-            args.reference,
-            args.before,
-            args.config,
-        )
+        if args.scores and (args.save_scores or args.parts):
+            print(
+                "ERROR: --scores stands for the folders and --save-scores.",
+                file=sys.stderr,
+            )
+            return 1
+        if args.save_scores or args.scores:
+            from bdbvhub import devskill
+
+            stored = args.scores or devskill.reference_scores(
+                args.parts,
+                args.data,
+                args.save_scores,
+                args.before,
+                args.config,
+            )
+            table = devskill.skill(
+                stored,
+                labels,
+                args.data,
+                args.reference,
+                args.before,
+                args.config,
+            )
+        else:
+            table = devunit.skill(
+                args.parts,
+                labels,
+                args.data,
+                args.reference,
+                args.before,
+                args.config,
+            )
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         table.round(4).to_csv(args.out, index=False)
         print(f"Wrote {args.out}.")
