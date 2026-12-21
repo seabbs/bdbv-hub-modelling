@@ -8,6 +8,7 @@ later.
 """
 
 import gzip
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -438,3 +439,181 @@ def test_the_unit_keeps_only_the_hub_s_places():
     )
     rows = unit_rows(pd.concat([samples, zone]), _truth())
     assert set(rows["location"]) == {"CD", "CD-IT"}
+
+
+FIXTURE_DATA = (
+    Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "data"
+)
+CONFIG = (
+    Path(__file__).resolve().parents[3]
+    / "packages"
+    / "nowcastbdbv"
+    / "config"
+    / "backtest.toml"
+)
+
+
+def _fixture_folder(tmp_path, name, models, seed):
+    """Draws of `models` from each of the fixture's releases, on the
+    country and two provinces, for every week the hub forecasts."""
+    from bdbvhub.devunit import round_of
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    rng = np.random.default_rng(seed)
+    rows = []
+    for model in models:
+        for origin in ("2026-10-17", "2026-10-24", "2026-11-01", "2026-11-08"):
+            ref = pd.Timestamp(round_of(origin))
+            for h in range(-5, 5):
+                week = f"{ref + pd.Timedelta(weeks=h):%Y-%m-%d}"
+                for loc in ("CD", "CD-IT", "CD-NK"):
+                    values = rng.poisson(rng.uniform(1, 30), size=20)
+                    rows += [
+                        {
+                            "location": loc,
+                            "target_end_date": week,
+                            "sample": s + 1,
+                            "value": float(v),
+                            "model": model,
+                            "origin": origin,
+                        }
+                        for s, v in enumerate(values)
+                    ]
+    samples = pd.DataFrame(rows)
+    out = tmp_path / name
+    ReleaseForecasts(
+        runs=samples[["origin", "model"]]
+        .drop_duplicates()
+        .assign(status="forecast", reason=""),
+        samples=samples,
+        delays=pd.DataFrame(columns=["model", "origin"]),
+        fits=pd.DataFrame(columns=["model", "origin"]),
+    ).write(out)
+    return out
+
+
+@pytest.fixture
+def scored(tmp_path, monkeypatch):
+    """The fixture data, a backtest config whose truth is 14 days on (so
+    most of the fixture's weeks are scored), two reference folders and
+    two checkpoints."""
+    monkeypatch.setenv("BDBV_DATA_DIR", str(FIXTURE_DATA))
+    text = CONFIG.read_text().replace("truth_delay = 42", "truth_delay = 14")
+    assert "truth_delay = 14" in text
+    config = tmp_path / "backtest.toml"
+    config.write_text(text)
+    refs = [
+        _fixture_folder(tmp_path, "walk", ("randomwalknowcast",), 1),
+        _fixture_folder(
+            tmp_path,
+            "zeroshot",
+            ("foundation_zeroshot", "foundation_zeroshot_complete"),
+            2,
+        ),
+    ]
+    checkpoints = {
+        "n100": _fixture_folder(tmp_path, "n100", ("foundation",), 3),
+        "n200": _fixture_folder(tmp_path, "n200", ("foundation",), 4),
+    }
+    return refs, checkpoints, config
+
+
+@pytest.mark.parametrize("before", [None, "2026-11-07"])
+def test_cached_reference_scores_give_the_same_skill_row_for_row(
+    scored, tmp_path, before
+):
+    # A checkpoint's skill from the references' cached scores is the one
+    # scoring them all together gives.
+    from bdbvhub import devskill, devunit
+
+    refs, checkpoints, config = scored
+    path = tmp_path / "reference-scores.csv.gz"
+    stored = devskill.reference_scores(refs, FIXTURE_DATA, path, config=config)
+    assert path.exists()
+    assert set(stored["model"]) == {
+        "randomwalknowcast",
+        "foundation_zeroshot",
+        "foundation_zeroshot_complete",
+    }
+    for name, folder in checkpoints.items():
+        old = devunit.skill(
+            refs,
+            {name: folder},
+            FIXTURE_DATA,
+            before=before,
+            config=config,
+        )
+        new = devskill.skill(
+            path, {name: folder}, FIXTURE_DATA, before=before, config=config
+        )
+        assert set(old["model"]) == {*stored["model"], name}
+        assert old.loc[old["model"] == name, "rel_crps"].notna().all()
+        assert set(old["level"]) == {"all", "national", "provinces"}
+        pd.testing.assert_frame_equal(new, old, check_exact=True)
+
+
+def test_the_references_skill_is_unchanged_by_saving_their_scores(
+    scored, tmp_path
+):
+    from bdbvhub import devskill, devunit
+
+    refs, _, config = scored
+    old = devunit.skill(refs, {}, FIXTURE_DATA, config=config)
+    stored = devskill.reference_scores(
+        refs, FIXTURE_DATA, tmp_path / "s.csv.gz", config=config
+    )
+    new = devskill.skill(stored, {}, FIXTURE_DATA, config=config)
+    pd.testing.assert_frame_equal(new, old, check_exact=True)
+
+
+def test_saved_scores_read_back_bit_for_bit(tmp_path):
+    from bdbvhub.devskill import SCORED, read_scores, write_scores
+
+    rng = np.random.default_rng(5)
+    n = 1000
+    scores = pd.DataFrame(
+        {
+            "model": "randomwalknowcast",
+            "origin": "2026-10-24",
+            "target": "complete",
+            "truth_vintage": "2026-12-12",
+            "location": "CD-IT",
+            "target_end_date": "2026-10-10",
+            "crps": rng.lognormal(0, 3, n),
+            "log_crps": rng.uniform(0, 1, n) / 3,
+        }
+    )
+    got = read_scores(write_scores(scores, tmp_path / "s.csv.gz"))
+    assert list(got.columns) == list(SCORED)
+    pd.testing.assert_frame_equal(got, scores[list(SCORED)], check_exact=True)
+
+
+def test_the_check_s_cli_saves_and_reads_reference_scores():
+    from bdbvhub.cli import build_parser
+
+    args = build_parser().parse_args(
+        [
+            "ft-check",
+            "skill",
+            "--out",
+            "o.csv",
+            "--save-scores",
+            "s.csv.gz",
+            "a",
+            "b",
+        ]
+    )
+    assert (args.save_scores, args.scores) == ("s.csv.gz", None)
+    args = build_parser().parse_args(
+        [
+            "ft-check",
+            "skill",
+            "--out",
+            "o.csv",
+            "--scores",
+            "s.csv.gz",
+            "--label",
+            "n100=x",
+        ]
+    )
+    assert (args.scores, args.parts, args.label) == ("s.csv.gz", [], ["n100=x"])
