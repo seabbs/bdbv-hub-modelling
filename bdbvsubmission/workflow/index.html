@@ -488,6 +488,7 @@ Fit candidates (<a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/
 That command is the package's only link to the rest of the repository.
 <code>select_candidate</code> then walks the chain, <code>build_pr_body</code> writes the pull request and <code>open_or_update_pr</code> opens it on the hub.
 <code>release_rounds</code> makes a GitHub release of each submitted round, and <code>submissions</code> writes the table of what each round submitted, which the evaluation and the paper read.
+<code>reconcile_ledger</code> records on the ledger a model submitted outside CI from its merged hub pull request, and <code>release_rounds --update</code> adds it to the round's release.
 <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/packages/bdbvsubmission/INTEGRATION.md">INTEGRATION.md</a> describes the weekly run step by step, and <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/packages/bdbvsubmission/SETUP.md">SETUP.md</a> how to set it up on a fork.</p>
 
 
