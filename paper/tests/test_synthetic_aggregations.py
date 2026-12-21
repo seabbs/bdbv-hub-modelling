@@ -520,5 +520,5 @@ def test_foundation_models_take_the_outbreaks_truth_delay():
     chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
     got = synthetic.outbreak_model(chronos, counts)
     assert got.truth_delay == truth_delay_days(counts)
-    walk = _Constant()
+    walk = _Constant("walk")
     assert synthetic.outbreak_model(walk, counts) is walk

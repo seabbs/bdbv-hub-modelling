@@ -677,7 +677,9 @@ def training_block(
     the horizon by the rolling truth (`rolling_counts`): each step's
     count as reported $T$ days after it ends, as the evaluations score
     it. A step summing several days (a 3-day bin) is its days as reported
-    $T$ days after its last.
+    $T$ days after its last. Each step's lag series past $T$ repeat that
+    count (`forecaster.stop_lags`), so they carry nothing past its
+    target.
 
     Parameters
     ----------
@@ -858,6 +860,8 @@ def training_block(
             )
         )
         ahead = truth(source, tri.times[tri.n_context :])
+    # Lags past T repeat each step's count T days on, its target.
+    tri = forecaster.stop_lags(tri, truth_delay, forecaster.step_days(source))
     start = tri.n_context
     horizon = len(tri.times) - start
     group = layout_block(tri, "ragged", places, start)

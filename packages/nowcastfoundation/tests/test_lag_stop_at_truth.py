@@ -2,8 +2,8 @@
 
 A step's lag series past lag $T$ repeat its count as reported $T$ days
 after it ends, its rolling target, so they carry nothing past it. In a
-source of $k$-day steps the stop is lag $\\lfloor T / k \\rfloor$, the
-last lag reported by $T$ days on. Training blocks and forecasts with a
+source of $k$-day steps the stop is lag $T / k$ rounded down, the last
+lag reported by $T$ days on. Training blocks and forecasts with a
 known $T$ lay out the same rows.
 """
 
@@ -13,6 +13,7 @@ from dataclasses import replace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from nowcastfoundation import forecaster
 from nowcastfoundation.finetune import (
@@ -186,6 +187,8 @@ def test_the_stop_leaves_a_triangle_with_no_lag_past_t() -> None:
 def _task(cutoffs: list[str]) -> ForecastTask:
     rows = releases(_late(), "daily", cutoffs)
     rows.insert(0, "kind", "simulated")
+    weekly = releases(_late(), "weekly", cutoffs)
+    weekly.insert(0, "kind", "simulated")
     cut = cutoffs[-1]
     ref = epiweek_end(cut)
     return ForecastTask(
@@ -198,19 +201,17 @@ def _task(cutoffs: list[str]) -> ForecastTask:
         locations=("A", "B"),
         target_end_dates=(ref.isoformat(),),
         n_samples=2,
+        target_history=weekly,
         daily_history=rows,
     )
 
 
 def _laid(model: FoundationModel, task: ForecastTask) -> list[dict]:
+    """The groups the model would predict for `task`."""
     seen: list = []
-
-    def sample(groups, horizon, n, _seed):
-        seen.extend(groups)
-        return [np.zeros((n, len(PLACES), horizon))]
-
-    replace(model, sample=sample, coupling=False).forecast_both(task)
-    return seen
+    with pytest.raises(forecaster._CollectedError):
+        replace(model, collect=seen, coupling=False).forecast_both(task)
+    return [group for group, _ in seen]
 
 
 def test_a_forecast_with_a_known_t_stops_its_lag_rows_there() -> None:
@@ -236,7 +237,21 @@ def test_a_forecast_with_a_known_t_stops_its_lag_rows_there() -> None:
     np.testing.assert_array_equal(_lags(block, 1)[:, :start], laid)
 
 
-def test_a_forecast_with_no_t_is_unchanged() -> None:
-    model = FoundationModel("x", "daily", "ragged", lags=10)
-    assert model.truth_delay is None
-    assert "truth_delay" not in repr(model)
+def test_a_forecast_with_no_t_lays_out_every_lag_as_it_was() -> None:
+    # The hub forecasts set no T: each block is the triangle's own layout,
+    # every lag kept, and the model's repr (its stored fits' key) is as
+    # it was.
+    task = _task(DAILY)
+    for source in ("daily", "weekly", "3day"):
+        model = FoundationModel("x", source, "ragged", lags=10)
+        assert model.truth_delay is None
+        assert "truth_delay" not in repr(model)
+        (got,) = _laid(model, task)
+        rows, places, weeks = model._rows(task)
+        tri = model._triangle(rows, places, weeks[-1])
+        want = forecaster.layout_block(tri, "ragged", places, tri.n_context)
+        assert list(got["past_covariates"]) == list(want["past_covariates"])
+        for part in ("past_covariates", "future_covariates"):
+            for name, values in want[part].items():
+                np.testing.assert_array_equal(got[part][name], values)
+        np.testing.assert_array_equal(got["target"], want["target"])

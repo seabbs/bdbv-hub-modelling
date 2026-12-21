@@ -18,7 +18,9 @@ cut-off's week and three forecast weeks. The table gives each horizon in
 days from the origin, as `paper/schema.md` asks. The tasks set no
 `max_delay`, so each model keeps its own release lag $D$: the foundation
 models take theirs from each block's data
-(`nowcastfoundation.forecaster.lag_count`), as the fine-tune's blocks do.
+(`nowcastfoundation.forecaster.lag_count`), as the fine-tune's blocks do,
+and their lag series stop at the outbreak's truth delay $T$
+(`outbreak_model`).
 
 The truth is the final simulated count of each place and week, with the
 country the sum of the places. `evaluate` runs the models and returns
@@ -57,6 +59,7 @@ from nowcastfoundation.finetune import (
     releases,
     simulations,
     truth_delay_days,
+    truth_delay_defined,
     weekly_cutoffs,
 )
 from nowcastfoundation.forecaster import FoundationModel
@@ -95,6 +98,7 @@ __all__ = [
     "models_by_name",
     "observation_table",
     "origin_cutoffs",
+    "outbreak_model",
     "outbreak_tasks",
     "release_cutoffs",
     "sample_table",
@@ -790,6 +794,22 @@ def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:
     return model
 
 
+def outbreak_model(model: ForecastModel, counts: pd.DataFrame) -> ForecastModel:
+    """Return the model with the outbreak's truth delay $T$, if it takes one.
+
+    A foundation model's lag series past $T$, the outbreak's 98%
+    reporting delay (`truth_delay_days`), repeat each step's count $T$
+    days on, as its training blocks lay them out
+    (`nowcastfoundation.forecaster.stop_lags`). Other models, and an
+    outbreak with no truth delay, are unchanged.
+    """
+    if not isinstance(model, FoundationModel) or not truth_delay_defined(
+        counts
+    ):
+        return model
+    return dataclasses.replace(model, truth_delay=truth_delay_days(counts))
+
+
 def _daily_quantiles(
     model: ForecastModel, tasks: Sequence[ForecastTask]
 ) -> pd.DataFrame:
@@ -849,7 +869,7 @@ def evaluate(
     )
     frames = []
     for model in models:
-        mine = aggregation_model(model, aggregation)
+        mine = outbreak_model(aggregation_model(model, aggregation), counts)
         own = [model_task(mine, t) for t in tasks]
         if agg.quantiles:
             frames.append(_daily_quantiles(mine, own))
