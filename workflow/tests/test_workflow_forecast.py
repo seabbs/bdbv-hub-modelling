@@ -185,7 +185,9 @@ def test_the_validation_forecasts_run_in_shards_then_a_gather():
         text = _rule_text(name)
         assert "--shard {wildcards.shard}" in text, name
         assert "--shards {params.shards}" in text, name
-        assert "VALIDATION_MEMORY" in text, name
+        # One runner process's memory a worker (`SYNTHETIC_MEMORY`).
+        assert "SYNTHETIC_MEMORY" in text, name
+        assert "--workers {params.workers}" in text, name
         assert "benchmark:" in text, name
     for name in VALIDATION_GATHER_RULES:
         text = _rule_text(name)
@@ -221,7 +223,13 @@ def test_evaluation_never_pauses_training():
             else "evaluation_priority"
         )
         assert f"priority: {priority}" in text, name
-        assert "threads: EVALUATION_THREADS" in text, name
+        # A synthetic shard takes a thread a worker at least.
+        threads = (
+            "SYNTHETIC_THREADS"
+            if name in VALIDATION_SHARD_RULES
+            else "EVALUATION_THREADS"
+        )
+        assert f"threads: {threads}" in text, name
         assert "BOUNDARY" not in text, name
 
 
