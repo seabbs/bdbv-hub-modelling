@@ -65,15 +65,20 @@ def test_a_failed_build_marks_the_last_snapshot_stale(tmp_path):
     out = tmp_path / "snap"
     _loop(_ok_child(out), out)
     good = json.loads((out / dashboard.BUILD_STATUS).read_text())
-    out.with_name("snap.new").mkdir()
-    _loop(_child("raise SystemExit(1)"), out)
+    # A build that fails part way leaves its own folder beside the snapshot.
+    half = (
+        "import os,pathlib,sys;"
+        "pathlib.Path(sys.argv[1]+'.new-'+str(os.getpid())).mkdir();"
+        "raise SystemExit(1)"
+    )
+    _loop([*_child(half), str(out)], out)
     status = json.loads((out / dashboard.BUILD_STATUS).read_text())
     assert status["ok"] is False
     assert "exit 1" in status["outcome"]
     assert status["last_ok"] == good["at"]
     # The old snapshot is kept whole and the half-written one removed.
     assert (out / "index.html").read_text() == "x"
-    assert not out.with_name("snap.new").exists()
+    assert list(tmp_path.glob("snap.new-*")) == []
 
 
 def test_the_build_command_is_one_snapshot_without_the_loop():
@@ -84,6 +89,8 @@ def test_the_build_command_is_one_snapshot_without_the_loop():
     assert "--every" not in argv
     assert argv[argv.index("--snapshot") + 1] == "/s"
     assert argv[argv.index("--run") + 1] == "r"
+    # Each build posts the alerts, as the served page does.
+    assert "--alerts" in argv
     # A build ends with the run it is for.
     assert argv[argv.index("--while-pid") + 1] == "9"
 

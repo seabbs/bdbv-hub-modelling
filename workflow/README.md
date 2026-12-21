@@ -64,17 +64,15 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-zenodo WHAT=sims` | Deposit a Zenodo record: `sims`, `checkpoints` or `outputs`. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
-| `task workflow:dashboard` | Serve the HPC run's dashboards here, copied every 5 minutes; `LOCAL=1` serves this machine's. |
-| `task workflow:dashboard-static` | Write the dashboard as one static page. |
-| `task workflow:dashboard-snapshot` | Write both dashboards once as files. |
+| `task workflow:dashboard` | Serve the run's dashboards here, kept current every 5 minutes, wherever the run lives. |
+| `task workflow:dashboard-write` | Write both dashboards once as files, where the run lives. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
-| `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
-| `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, on the HPC (`CLUSTER`) from a laptop: the checkout to this pushed commit, the doctor, the controller on two GPUs. `LOCAL=1` trains here. Any other name is an error. |
+| `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, where the run lives (see [Where the run lives](#where-the-run-lives)). Any other name is an error. |
 | `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
-| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the HPC run; `LOCAL=1` for a run here. |
-| `task workflow:hpc-setup` | Set up the cluster's checkout from a laptop. |
-| `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
+| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the run, where it lives. |
+| `task workflow:setup` | Ready the checkout the run lives in. |
+| `task workflow:clean` | Remove what can be remade under the run's ROOT, where it lives. |
 | `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
 | `task workflow:monitor` | Serve the job monitor. |
 | `task workflow:dag -- NAME=TARGET` | Build a target's graphs for the monitor's `/dag/` page. |
@@ -560,9 +558,13 @@ Each unit caches one file per date and resumes from it.
 - On CPUs a German unit's dates are forecast in `score.germany_shards` jobs (`score_germany_shard`, `score_run_germany_shard`; `GERMANY_SHARDS` overrides it), each filling the unit's per-date cache, then the unit itself checks every date is done and stamps itself (`score_germany`, `score_run_germany`).
   On a GPU of its own (`SLURM_SCORING=gpu`, or one machine) every scoring unit runs whole, in one job (`flowlib.compute.whole_units`), and a stopped unit resumes from its per-date cache.
   A German unit there splits its dates over 8 worker processes, a core each and about 9 GB each (its measured peak with a margin), which each prepare their dates and call the model on the card, so the card is fed while the others prepare (`GPU_UNIT_WORKERS`, `CUDA_SCORE_WORKERS`).
+  Their passes share the card's memory: a pass waits until it fits beside the others' passes, or runs alone (`nowcastfoundation.backends.runtime.shared_pass`).
   It samples its card while it runs and writes a row a chunk to `gpu.csv` beside its dates: the card's mean and most utilisation, its most memory in use, and the workers' torch memory (`nowcastutils.gpulog`).
+  Each row also gives the card's SM and memory clocks, power draw against its enforced limit, top temperature, the share of samples with a clocks-throttle reason set and the reasons seen, its PCIe link generation and width, its PCI bus id and the host, so a slow node shows why.
+  A field the card does not give stays empty.
   A synthetic validation shard there splits its outbreaks over 4 worker processes, each a shard of its own, then gathers them into what one process writes (`GPU_SYNTHETIC_WORKERS`, `run_synthetic.py --workers`): one process keeps the card about 10% busy.
-  Every GPU scoring job also runs under `nowcastutils.gpulog wrap`, which samples its card and adds a row a job to `scores/gpu-jobs.csv`: its wildcards, seconds, and the card's mean and most utilisation and most memory in use.
+  Every GPU scoring job also runs under `nowcastutils.gpulog wrap`, which samples its card and adds a row a job to `scores/gpu-jobs.csv`: its wildcards, seconds, and the card's mean and most utilisation and most memory in use, then the same clocks, power, throttling, link, card and host.
+  New columns go at the end, and a log written before them gains them, empty, on its next row.
   GPU jobs grow their card memory in segments (`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`). Each shard splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many shards and workers run, up to float rounding.
 - Before any German shard forecasts, `germany_nowcasts_shard` fits its dates' nowcasts for the baselinenowcast models (randomwalknowcast's daily and 7-day nowcasts, and the daily port for zones) on the CPU into the score cache's `baselinenowcast` folder, over `score.nowcast_workers` worker processes (`NOWCAST_WORKERS` overrides it). The nowcasts do not depend on a checkpoint, so every unit only reads them. A unit that has to fit one logs a warning.
   The shards rerun when the code the nowcasts' cache keys hash moves (`flowlib.scoring.nowcast_code_key`), not on an edit elsewhere in the forecaster, which would find every nowcast cached.
@@ -632,11 +634,13 @@ No round is held out: the paper's prospective rounds, from `ebola.prospective_fr
 The dashboard shows a fine-tuning run's losses, scores and nowcasts, and the simulations.
 It is not a Snakemake job, so it never holds the workflow's lock.
 
-- **With a run.** `dashboard.serve: true` (the default) starts it when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`. It stops when the coordinator stops.
-- **Alone.** `task workflow:dashboard LOCAL=1`, from any checkout. Without `LOCAL=1` it serves the HPC run's.
+- **With a run.** `dashboard.serve: true` (the default) writes both dashboards as files when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`, on every backend alike. It writes `<DASHBOARD_ROOT>/reports/dashboard-snapshot/` every 5 minutes at the lowest priority, swapping each in whole, and stops when the coordinator stops.
+- **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
+- **Once.** `task workflow:dashboard-write` writes the snapshot once where the run lives (`RUN=` for one run).
+- **One file.** The rule `dashboard` renders the fine-tuning page as one file, `<ROOT>/reports/dashboard.html`, for a finished run or the record.
 
 ```sh
-LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard LOCAL=1 RUN=finetuned
+task workflow:dashboard RUN=finetuned
 ```
 
 It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active first.
@@ -646,14 +650,20 @@ The next checkpoint's ETA counts that share of the chunk.
 With several training at once, the top bar has a tab for each and one for all.
 The loss panels draw every training run alike, each with its checkpoint marks and zoom: "all runs" overlays them, and a run's tab shows that run.
 `--run NAME` shows only the named runs, and `--ref` adds references.
-`task workflow:dashboard-static` builds the rule `dashboard`, a static copy in `<ROOT>/reports/dashboard.html`.
-On a cluster the run writes the dashboards as files every 5 minutes (`<ROOT>/reports/dashboard-snapshot/`), each build in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 2 hours (`--timeout`).
+A single simulation's detail on the simulations page needs the live server (`workflow/scripts/dashboard.py` with no `--snapshot`).
+Each build of a run's snapshot runs in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 2 hours (`--timeout`).
 A failed build keeps the last snapshot and marks it stale in its `build.json`.
 
 <details><summary>What the pages show and where their settings live</summary>
 
-The fine-tuning page has sections for status, loss, attention bias, LoRA update, performance on real data, nowcasts, recent activity and tables.
+The fine-tuning page has sections for status, workflow, loss, attention bias, LoRA update, performance on real data, nowcasts, recent activity and tables.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
+The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`).
+One line gives its steps done of the total, its jobs running, queued and failed, and when the log was last written.
+Below it are the rules with jobs failed or running.
+Each rule's jobs done, running, queued and failed against the jobs it planned are in a fold, closed at first.
+The fold keeps its state across reloads and updates (`page/keep.js`).
+It reads the same log on one machine, an ssh pool and Slurm, and it is in the snapshot every run writes.
 Every chart has an info marker (`page/explain.json`).
 The loss section also shows each checkpoint's and base Chronos-3's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 
@@ -832,25 +842,47 @@ A tick may run `simulate`, `push`, `finetune`, `score`, `land` and `publish`.
 
 On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and paper every 6 hours and whenever `evidence/` changes on main.
 
+## Where the run lives
+
+The tasks that start and watch a run act where it lives, on any backend.
+`CLUSTER=<ssh host>:<checkout>` in `config/local.env` names another host, a Slurm cluster's login node or any machine running the workflow.
+Empty, the run is on this machine.
+Each task reads that checkout's own `config/local.env`, so its `ROOT` and `COMPUTE` decide what it does.
+
+| Task | With `COMPUTE=slurm` there | With `single` or `ssh` there |
+|---|---|---|
+| `task workflow:setup` | On another host, its checkout to this pushed commit first. Then `uv sync`, the data and Chronos-3, the doctor. | The same. |
+| `task workflow:train`, `task workflow:<run>` | On another host, its checkout to this pushed commit, then the controller of `TARGET` submitted as a Slurm job. On the login node, the submit. | On another host, its checkout to this pushed commit, then its coordinator (`task workflow:run TARGET=`) started detached. Here, `TARGET`'s task. |
+| `task workflow:status` | The controllers and jobs, then each run's checkpoint, step, speed and scoring. | Each run's checkpoint, step, speed and scoring. |
+| `task workflow:logs` | The newest controller log and the run's newest trainer log. | The same: the coordinator's log is its controller log. |
+| `task workflow:stop` | The controller and its scoring jobs; sims and trainers finish. | The coordinator, after its running tick. |
+| `task workflow:results`, `task workflow:release-checkpoint` | From another host, the run brought home first. | The same. |
+| `task workflow:dashboard`, `task workflow:dashboard-write` | The snapshot, copied from another host or served here. | The same. |
+| `task workflow:clean` | What can be remade under its `ROOT`. | The same. |
+
+`LOCAL=1` acts on this machine's run whatever `CLUSTER` says.
+
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
 The set-up, each run's commands, the settings and troubleshooting are on the docs site: [Run on a Slurm cluster](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/) (`docs/foundation/slurm.md`).
 
-After an HPC run, `task workflow:results` brings it home; the paper and releases then build from it.
-It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out, with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
+`task workflow:dashboard` serves the run's dashboards, copied every 5 minutes; its Workflow section shows the run's steps done and each rule's jobs done, running, queued and failed.
+
+After a run on another host, `task workflow:results` brings it home; the paper and releases then build from it.
+It copies what the run keeps into this machine's own ROOT, as the host lays it out, with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
 That includes the rounds' simulations (`rounds/r<N>/sims/`: counts, settings and latent paths, about 75 MB a round), which the round summaries, the simulation figures and the validation forecasts' inputs read; the test round's never come home.
 Trainer state, blocks and caches stay behind (`hpc.LEFT`).
-The code keys' files and the runs' links to their batches come over last with the HPC's times, even where the laptop made its own first (`hpc.rsync_stamps`): one dated on the laptop would make the HPC's outputs from it run again.
-Files keep the HPC's times, so `task paper` rebuilds the development target on the laptop without simulating, training or scoring again.
-Committed data a rule reads (the Sierra Leone line list, `paper/data/reference-values.csv`) is keyed by its content (`data_key`), so a checkout's newer copy reruns nothing made from it on the HPC, and other content reruns it.
+The code keys' files and the runs' links to their batches come over last with the host's times, even where this machine made its own first (`hpc.rsync_stamps`): one dated here would make the host's outputs from it run again.
+Files keep the host's times, so `task paper` rebuilds the development target here without simulating, training or scoring again.
+Committed data a rule reads (the Sierra Leone line list, `paper/data/reference-values.csv`) is keyed by its content (`data_key`), so a checkout's newer copy reruns nothing made from it on the host, and other content reruns it.
 A checkpoint's units and validation forecasts, made whole on the HPC's GPUs in one shard, stay done on the laptop, which shards them 8 ways.
 While runs still train, the paper reads the checkpoints they have saved and leaves pending what waits on others: a run's validation scores wait on its first checkpoint and the block combinations on their run's final one.
 A machine with `finetune` in `TARGETS` (the default) asks for every checkpoint within reach and trains them, so on a laptop set `TARGETS=score` in `config/local.env`, or run `TARGETS=score task paper`.
-There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a run's German tables and its validation scores are read once the HPC has made them, and are pending until then.
+There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a run's German tables and its validation scores are read once the host has made them, and are pending until then.
 Until the reference unit is made, the German study runs on dummy data, as its randomwalknowcast is the German baseline.
 A run on one machine holds its jobs to the machine's memory budget when the command line gives none (`flowlib.machine.pool_mem_mb`), so German scoring shards that each want most of it run one at a time.
-It never overwrites a newer file on the laptop but a key's or a link, deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
+It never overwrites a newer file here but a key's or a link, deletes nothing, and it stops, naming the run, where a run here has checkpoints of other settings than the host's.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
@@ -936,12 +968,15 @@ Each handed-back shard records the machine, device and precision that made it, s
 
 `task workflow:monitor` serves [Panoptes](https://github.com/panoptes-organization/panoptes), Snakemake's web monitor, showing every run's jobs and their state.
 A fine-tuning or simulating run starts it if none is serving, and it keeps serving after the run ends.
+On Slurm (`COMPUTE=slurm`) runs report to no monitor and start none.
+The controller runs on a compute node, where `MONITOR_URL` does not reach a monitor the laptop can see, and the plugin cannot send the ids of Slurm's group jobs.
+The dashboard's Workflow section shows a Slurm run's progress instead (see [Dashboard](#6-dashboard-workflowflowlibdashboard)).
 It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/sims/` and a DAG view at `/dag/`.
 
 | Key | What it sets | Default |
 |---|---|---|
 | `MONITOR_HOST`, `MONITOR_PORT` | Where it serves | `127.0.0.1`, `8795` |
-| `MONITOR_URL` | Where runs report. Empty switches reporting off | `http://$MONITOR_HOST:$MONITOR_PORT` |
+| `MONITOR_URL` | Where runs report. Empty switches reporting off, as does Slurm | `http://$MONITOR_HOST:$MONITOR_PORT` |
 | `MONITOR_DAG` | Targets drawn at `/dag/`, as `NAME=TARGET` | none |
 | `MONITOR_DAG_OPTIONS` | Snakemake options for those graphs | none |
 | `MONITOR_DAG_EVERY` | Seconds between rebuilds | 900 |

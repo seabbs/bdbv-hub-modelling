@@ -1,5 +1,4 @@
-"""The dashboards on a cluster: served light from the login node, or
-written once as files to copy back."""
+"""The dashboards a run writes as files, on every backend alike."""
 
 import json
 import socket
@@ -24,21 +23,24 @@ from test_workflow_dashboard_sims import (
 SCRIPT = Path("workflow/scripts/dashboard.py")
 
 
-def test_on_a_cluster_the_run_writes_snapshots_and_serves_nothing():
-    local = {"ROOT": "/r", "COMPUTE": "slurm"}
+@pytest.mark.parametrize("compute", [None, "single", "ssh", "slurm"])
+def test_every_run_writes_snapshots_and_serves_nothing(compute):
+    local = {"ROOT": "/r", **({"COMPUTE": compute} if compute else {})}
     argv = serve.command(local, SCRIPT, driver=7)
     assert argv[:3] == ["nice", "-n", "19"]
     every = argv[argv.index("--every") + 1]
-    assert float(every) >= serve.CLUSTER_EVERY
+    assert float(every) == serve.SNAPSHOT_EVERY == 300
     assert argv[argv.index("--while-pid") + 1] == "7"
     snap = argv[argv.index("--snapshot") + 1]
     assert snap == "/r/reports/dashboard-snapshot"
 
 
-def test_on_one_machine_the_server_runs_as_it_did():
-    argv = serve.command({"ROOT": "/r"}, SCRIPT, driver=7)
-    assert argv[0] == sys.executable
-    assert "--every" not in argv
+def test_a_run_s_own_snapshot_has_a_folder_of_its_own():
+    local = {"ROOT": "/r"}
+    assert serve.snapshot_dir(local) == Path("/r/reports/dashboard-snapshot")
+    assert serve.snapshot_dir(local, "tiny") == Path(
+        "/r/reports/dashboard-snapshot-tiny"
+    )
 
 
 def test_the_refresh_can_be_slowed_on_the_command_line():
@@ -70,8 +72,38 @@ def test_a_snapshot_is_swapped_in_whole(root, tmp_path):  # noqa: F811
     dashboard.swap_snapshot(ctx, index, out)
     assert (out / "index.html").is_file()
     assert not (out / "stale.txt").exists()
-    assert not out.with_name("snapshot.new").exists()
-    assert not out.with_name("snapshot.old").exists()
+    assert [p.name for p in tmp_path.glob("snapshot.*")] == []
+
+
+def test_two_writers_never_remove_each_other_s_work(root, tmp_path):  # noqa: F811
+    # A run's writer and `task workflow:dashboard` may write at once.
+    ctx = _machine(tmp_path)
+    index = sims.Index(root, tmp_path / "cache", LAYERS)
+    out = tmp_path / "snapshot"
+    other = out.with_name("snapshot.new-999999999")
+    other.mkdir()
+    dashboard.swap_snapshot(ctx, index, out)
+    assert other.is_dir()
+    assert (out / "index.html").is_file()
+
+
+def test_a_snapshot_posts_the_alerts_a_served_page_did(monkeypatch, tmp_path):
+    ctx = _machine(tmp_path)
+    posted = []
+    monkeypatch.setattr(
+        dashboard.alerts, "run_alerts", lambda _folder: ["stalled"]
+    )
+    monkeypatch.setattr(dashboard.alerts, "host_alerts", lambda _root: [])
+    monkeypatch.setattr(
+        dashboard.alerts,
+        "post_new",
+        lambda found, _local, seen: posted.append((found, seen)),
+    )
+    local = {"ROOT": str(tmp_path), "HOST_NAME": "h"}
+    dashboard.post_alerts(ctx.runs, local)
+    ((found, seen),) = posted
+    assert "stalled" in found
+    assert seen == tmp_path / "status" / "alerts-h.txt"
 
 
 def test_a_port_in_use_is_named_with_the_fix():

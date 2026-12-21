@@ -639,18 +639,19 @@ def check_dashboard(cfg: Mapping[str, str]) -> list[Check]:
             "set DASHBOARD_ROOT (or ROOT) to a folder you own",
         )
     ]
-    if _slurm(cfg):
-        # The run writes the dashboards as files; a laptop serves them.
-        snap = root / "reports" / "dashboard-snapshot" / "index.html"
-        seen = "written" if snap.is_file() else "not written yet"
-        out.append(
-            Check(
-                "dashboard snapshot",
-                OK,
-                f"{snap.parent} {seen}; view it from a laptop with "
-                "task workflow:dashboard",
-            )
+    # Every run writes the dashboards as files; `task workflow:dashboard`
+    # serves them, here or from a machine whose CLUSTER names this one.
+    snap = root / "reports" / "dashboard-snapshot" / "index.html"
+    seen = "written" if snap.is_file() else "not written yet"
+    out.append(
+        Check(
+            "dashboard snapshot",
+            OK,
+            f"{snap.parent} {seen}; view it with task workflow:dashboard",
         )
+    )
+    if _slurm(cfg):
+        # Served from another machine, not the login node.
         return out
     host = cfg.get("DASHBOARD_HOST") or "127.0.0.1"
     if host not in LOOPBACK:

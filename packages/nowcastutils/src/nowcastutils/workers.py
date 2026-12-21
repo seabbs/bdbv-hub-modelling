@@ -7,12 +7,15 @@ worker is a fresh interpreter (`START_METHOD`) with its share of the
 job's threads (`worker_threads`) and, on Linux, of its cores
 (`worker_cores`, `pin_worker`). A worker exits when its coordinator does
 (`watch_parent`), and a coordinator stopped by SIGTERM stops its workers.
+A pool's workers share one card's memory (`CardShare`, `card_share`).
 The German scoring units (`nowcastgermany.checkpoint`) and the validation-loss
 evaluation (`nowcastfoundation.finetune.evaluate`) run this way.
 """
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import os
 import signal
 import sys
@@ -25,6 +28,8 @@ __all__ = [
     "PARENT_POLL",
     "START_METHOD",
     "THREAD_VARS",
+    "CardShare",
+    "card_share",
     "pin_worker",
     "pooled",
     "watch_parent",
@@ -51,6 +56,69 @@ PARENT_POLL: Final = 1.0
 
 PR_SET_PDEATHSIG: Final = 1
 """Linux's `prctl` option to signal a process when its parent exits."""
+
+
+@dataclasses.dataclass(frozen=True)
+class CardShare:
+    """One card's memory, shared by a pool's worker processes (`pooled`).
+
+    A worker holds the bytes a pass on the card needs while it runs
+    (`hold`). A pass waits until its bytes fit the budget beside the
+    other workers' passes, or runs alone. Workers that each size a pass to
+    the whole card so never together ask more of it than it has.
+    """
+
+    workers: int
+    """The pool's worker processes."""
+
+    lock: Any
+    """A condition the workers wait on for room."""
+
+    used: Any
+    """The bytes the workers' passes hold, a shared integer."""
+
+    @classmethod
+    def make(cls, workers: int, context: Any = None) -> CardShare:
+        """Return an empty share for `workers` processes of `context`."""
+        import multiprocessing
+
+        context = context or multiprocessing.get_context(START_METHOD)
+        return cls(workers, context.Condition(), context.Value("q", 0))
+
+    @contextlib.contextmanager
+    def hold(self, need: int, budget: int) -> Iterator[None]:
+        """Hold `need` bytes of the card's `budget` while the block runs.
+
+        Waits until they fit beside what the other workers hold, or until
+        nothing else is held: a pass over the budget runs alone.
+        """
+        with self.lock:
+            while self.used.value and self.used.value + need > budget:
+                self.lock.wait()
+            self.used.value += need
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.used.value -= need
+                self.lock.notify_all()
+
+
+_CARD: list[CardShare] = []
+"""This worker's pool's card share (`_start`); none outside a pool."""
+
+
+def card_share() -> CardShare | None:
+    """Return the card share of this worker's pool, None outside a pool."""
+    return _CARD[0] if _CARD else None
+
+
+def _start(
+    share: CardShare, initializer: Callable[..., None], *args: Any
+) -> None:
+    """Take the pool's card share (`card_share`), then run `initializer`."""
+    _CARD[:] = [share]
+    initializer(*args)
 
 
 def worker_threads(threads: int, workers: int) -> int:
@@ -127,8 +195,10 @@ def pooled[R](
     process's threads (`TORCH_THREADS`; `worker_threads`). A worker first runs
     `initializer(*initargs, counter, workers, parent)`, where `counter`
     is shared by the workers (`pin_worker`) and `parent` is this
-    process's id (`watch_parent`). On an error, or SIGTERM in the main
-    thread, the workers are stopped without finishing their tasks.
+    process's id (`watch_parent`). The workers share one card's memory
+    (`card_share`), as their passes on a GPU run on the job's one card.
+    On an error, or SIGTERM in the main thread, the workers are stopped
+    without finishing their tasks.
     """
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -142,14 +212,22 @@ def pooled[R](
         os.environ[var] = str(worker_threads(threads, workers))
     context = multiprocessing.get_context(start_method)
     counter = context.Value("i", 0)
+    share = CardShare.make(workers, context)
     main = threading.current_thread() is threading.main_thread()
     before = signal.signal(signal.SIGTERM, _stop) if main else None
     try:
         with ProcessPoolExecutor(
             max_workers=workers,
             mp_context=context,
-            initializer=initializer,
-            initargs=(*initargs, counter, workers, os.getpid()),
+            initializer=_start,
+            initargs=(
+                share,
+                initializer,
+                *initargs,
+                counter,
+                workers,
+                os.getpid(),
+            ),
         ) as pool:
             futures = {pool.submit(run, *task): task for task in tasks}
             try:

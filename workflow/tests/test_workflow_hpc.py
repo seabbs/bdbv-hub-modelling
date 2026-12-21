@@ -215,9 +215,7 @@ def test_stop_all_cancels_every_job_of_ours(tmp_path, monkeypatch):
 def test_the_stop_task_passes_all(monkeypatch, tmp_path):
     sent = _laptop(monkeypatch, tmp_path)
     assert hpc.main(["stop", "--all"]) == 0
-    assert sent[-1] == hpc.on_cluster(
-        "h", "p", hpc.stop_command(everything=True)
-    )
+    assert sent[-1] == hpc.on_cluster("h", "p", hpc.stop_shell(everything=True))
     block = (RULES.parent / "Taskfile.yml").read_text()
     block = block.split("\n  stop:\n", 1)[1].split("\n\n", 1)[0]
     assert '{{if eq (.ALL | default "0") "1"}} --all{{end}}' in block
@@ -367,7 +365,7 @@ def test_the_controller_has_room_for_the_dashboard_snapshot():
     assert 8 <= int(mem[6:-1]) < 16
 
 
-def test_a_stale_copied_snapshot_is_named(tmp_path):
+def test_a_stale_snapshot_is_named(tmp_path):
     import json
 
     assert hpc.snapshot_note(tmp_path) is None
@@ -388,11 +386,11 @@ def test_a_stale_copied_snapshot_is_named(tmp_path):
     assert hpc.snapshot_note(tmp_path) is None
 
 
-def test_the_laptop_copies_as_often_as_the_cluster_writes():
+def test_the_dashboard_copies_as_often_as_a_run_writes():
     from flowlib.dashboard import serve
 
     every = inspect.signature(hpc.dashboard).parameters["every"].default
-    assert every == serve.CLUSTER_EVERY == 300
+    assert every == serve.SNAPSHOT_EVERY == 300
 
 
 def _mark(incomplete, path):
@@ -456,10 +454,10 @@ def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
     assert "HPC_SHARE=large PARALLEL_RUNS=2 " in command
 
 
-def _laptop(monkeypatch, tmp_path):
-    """Run `hpc.main` on a laptop whose cluster is `h:p`, recording commands."""
+def _laptop(monkeypatch, tmp_path, cluster="h:p"):
+    """Run `hpc.main` where CLUSTER is `cluster`, recording commands."""
     sent = []
-    cfg = {"CLUSTER": "h:p", "ROOT": str(tmp_path), "DASHBOARD_PORT": "8"}
+    cfg = {"CLUSTER": cluster, "ROOT": str(tmp_path), "DASHBOARD_PORT": "8"}
     monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
     monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
@@ -474,7 +472,7 @@ def _laptop(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("what", ["train", "status", "logs", "stop", "results"])
-def test_each_laptop_command_runs_on_the_hpc_unless_local(
+def test_each_command_goes_to_the_host_the_run_lives_on(
     what, monkeypatch, tmp_path
 ):
     sent = _laptop(monkeypatch, tmp_path)
@@ -483,12 +481,17 @@ def test_each_laptop_command_runs_on_the_hpc_unless_local(
     assert sent[0][0] in ("ssh", "rsync")
     assert "h" in sent[0] or any(a.startswith("h:") for a in sent[0])
     sent.clear()
-    assert hpc.main([what, "--local"]) == 0
+    monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
+    assert hpc.main([what]) == 0
     assert all(cmd[0] not in ("ssh", "rsync") for cmd in sent)
 
 
-def test_the_dashboard_copies_from_the_hpc_unless_local(monkeypatch, tmp_path):
-    sent = _laptop(monkeypatch, tmp_path)
+class _StoppedError(Exception):
+    pass
+
+
+def _serving(monkeypatch):
+    """Record the dashboard's static server; stop its loop at the sleep."""
     served = []
 
     class Server:
@@ -498,23 +501,85 @@ def test_the_dashboard_copies_from_the_hpc_unless_local(monkeypatch, tmp_path):
         def terminate(self):
             pass
 
-    class StoppedError(Exception):
-        pass
-
     def stop(_):
-        raise StoppedError
+        raise _StoppedError
 
     monkeypatch.setattr(hpc.subprocess, "Popen", Server)
     monkeypatch.setattr(hpc.time, "sleep", stop)
-    with pytest.raises(StoppedError):
+    return served
+
+
+def _snapshot_writes(sent):
+    return [c for c in sent if "workflow/scripts/dashboard.py" in " ".join(c)]
+
+
+def test_the_dashboard_copies_the_snapshot_from_where_the_run_lives(
+    monkeypatch, tmp_path
+):
+    sent = _laptop(monkeypatch, tmp_path)
+    served = _serving(monkeypatch)
+    with pytest.raises(_StoppedError):
         hpc.main(["dashboard"])
     assert sent[0][0] == "rsync"
-    assert sent[0][-2].startswith("h:/r/")
+    assert sent[0][-2] == "h:/r/reports/dashboard-snapshot/"
+    copy = tmp_path / "output" / "dashboard-snapshot"
+    assert sent[0][-1] == f"{copy}/"
+    (server,) = served
+    assert server[server.index("-d") + 1] == str(copy)
+    assert server[-1] == "8"
+
+
+@pytest.mark.parametrize("writing", [True, False])
+def test_the_dashboard_serves_the_snapshot_here_when_the_run_is_here(
+    writing, monkeypatch, tmp_path
+):
+    sent = _laptop(monkeypatch, tmp_path, cluster="")
+    served = _serving(monkeypatch)
+    monkeypatch.setattr(hpc.serve, "writing", lambda _cfg: writing)
+    with pytest.raises(_StoppedError):
+        hpc.main(["dashboard"])
+    assert all(c[0] not in ("ssh", "rsync") for c in sent)
+    folder = tmp_path / "reports" / "dashboard-snapshot"
+    (server,) = served
+    assert server[server.index("-d") + 1] == str(folder)
+    # A run writing the snapshot here leaves it to the run; with none,
+    # the dashboard writes it.
+    writes = _snapshot_writes(sent)
+    if writing:
+        assert writes == []
+    else:
+        (write,) = writes
+        assert write[write.index("--snapshot") + 1] == str(folder)
+
+
+def test_the_dashboard_of_one_run_writes_that_run_alone(monkeypatch, tmp_path):
+    sent = _laptop(monkeypatch, tmp_path, cluster="")
+    served = _serving(monkeypatch)
+    monkeypatch.setattr(hpc.serve, "writing", lambda _cfg: True)
+    with pytest.raises(_StoppedError):
+        hpc.main(["dashboard", "--run", "tiny-finetuned"])
+    folder = tmp_path / "reports" / "dashboard-snapshot-tiny-finetuned"
+    (write,) = _snapshot_writes(sent)
+    assert write[write.index("--snapshot") + 1] == str(folder)
+    assert write[-2:] == ["--run", "tiny-finetuned"]
+    assert served[0][served[0].index("-d") + 1] == str(folder)
+
+
+def test_writing_the_dashboard_once_writes_it_where_the_run_lives(
+    monkeypatch, tmp_path
+):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["dashboard-write"]) == 0
+    (ssh,) = sent
+    assert ssh[:2] == ["ssh", "h"]
+    assert "--snapshot /r/reports/dashboard-snapshot" in ssh[2]
     sent.clear()
-    assert hpc.main(["dashboard", "--local", "--run", "tiny-finetuned"]) == 0
-    (cmd,) = sent
-    assert "workflow/scripts/dashboard.py" in cmd
-    assert cmd[-2:] == ["--run", "tiny-finetuned"]
+    monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
+    assert hpc.main(["dashboard-write", "--run", "tiny"]) == 0
+    (write,) = sent
+    folder = tmp_path / "reports" / "dashboard-snapshot-tiny"
+    assert write[write.index("--snapshot") + 1] == str(folder)
+    assert write[-2:] == ["--run", "tiny"]
 
 
 def test_train_starts_one_run_by_name(monkeypatch, tmp_path):
@@ -524,7 +589,8 @@ def test_train_starts_one_run_by_name(monkeypatch, tmp_path):
     assert "RUNS=tiny-finetuned " in command
     assert command.endswith("hpc.py login-submit finetune")
     sent.clear()
-    assert hpc.main(["train", "--run", "tiny-finetuned", "--local"]) == 0
+    monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
+    assert hpc.main(["train", "--run", "tiny-finetuned"]) == 0
     assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
 
 
