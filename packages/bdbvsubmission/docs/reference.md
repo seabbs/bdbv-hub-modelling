@@ -38,6 +38,8 @@ The bdbvsubmission API.
 
 ::: bdbvsubmission.release_rounds
 
+::: bdbvsubmission.reconcile_ledger
+
 ::: bdbvsubmission.preflight
 
 ::: bdbvsubmission.common

@@ -343,10 +343,25 @@ def record_model(
     """Return the ledger with one hub model's submission in the round.
 
     `archive` is the folder of the model's files, relative to the ledger.
-    The round must already be recorded.
+    A round the ledger lacks is added. A model already submitted to the
+    hub (status `submitted` with its pull request) keeps that record when
+    a later run in the round could not submit it, such as the run a
+    submission made outside CI stood in for.
     """
-    new: dict[str, Any] = json.loads(json.dumps(state))
-    new["rounds"][reference_date]["models"][model_id] = {
+    new: dict[str, Any] = json.loads(json.dumps(state or empty_state()))
+    models = (
+        new.setdefault("rounds", {})
+        .setdefault(reference_date, {})
+        .setdefault("models", {})
+    )
+    held = models.get(model_id, {})
+    if (
+        status != "submitted"
+        and held.get("status") == "submitted"
+        and held.get("pr_url")
+    ):
+        return new
+    models[model_id] = {
         "status": status,
         "produced_by": produced_by,
         "pr_url": pr_url,

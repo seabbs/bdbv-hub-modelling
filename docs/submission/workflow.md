@@ -20,7 +20,7 @@ To try it locally, run `task submission:dry`.
 | `detect` | Stops unless the open round has new hub data, or if its PR is already open or merged. A change to the model code on main since the round's PR reruns it and updates the PR, as does a manual dispatch. |
 | `foundation-release` | With the foundation model opted in, checks that the round's checkpoint release exists and holds every file. A gap fails this job and skips `chronos` in a live run, and only warns in a dry run. |
 | `freeze` | Freezes the page of every round once each hub model's pull request is merged or closed. |
-| `release` | Makes a GitHub release `round-<reference date>` of every round whose window has closed and whose hub pull requests are all merged or closed, at the commit it was submitted from. The Pages build then adds every model's results to it. Zenodo archives each release with a DOI. |
+| `release` | Makes a GitHub release `round-<reference date>` of every round whose window has closed and whose hub pull requests are all merged or closed, at the commit it was submitted from. It lists each hub model the ledger records as submitted. The Pages build then adds every model's results to it. Zenodo archives each release with a DOI. |
 | `prepare` | Pins the data, builds `randomwalk` and `randomwalknowcast`, and decides which hub models run. |
 | `baseline` | The baseline hub model: checks and submits `randomwalknowcast`, or skips the round if it is ruled out. |
 | `await-fits` | Waits for the fit store to hold `bvd`, `renewalsp` and `main` at the round's origin, and with the foundation model opted in its forecast of the round's checkpoint, starting the Fit store workflow if it does not. |
@@ -134,3 +134,21 @@ A round's page is frozen once its pull request merges, and later docs builds do 
 | `task bdbvhub:ci-fit` | Fits and forecasts one config as a candidate does. |
 | `task submission:preflight` | Lists what a live run still needs. |
 | `gh workflow run submit.yml -R seabbs/bdbv-hub-modelling -f force=true -f ignore_window=true -f reference_date=<date>` | A dry run on a past round. |
+| `task submission:reconcile -- --round <date>` | Records on the ledger each hub model whose merged hub pull request it lacks. A dry run unless `DRY_RUN=false`. |
+| `task submission:release -- --update --round <date>` | Releases a closed round, or updates a released round's notes to the ledger. A dry run unless `DRY_RUN=false`. |
+
+## Submissions outside CI
+
+A hub model can be submitted from a local run of the same steps, for example when its CI job runs out of time.
+`steps/submit.sh` run live outside GitHub Actions records the submission on the `submission-ledger` branch (`steps/record_local.sh`).
+The model's record says submitted, with its pull request, the commit and no run, and its gate's files are archived under `archive/<date>/local/<model id>`.
+A CI run in the round that could not submit the model leaves that record as it is.
+
+A submission the ledger lacks is added with `task submission:reconcile`.
+It finds the bot's merged hub pull request for each model and round, by the `<!-- bdbv-submission:<model id>:<date> -->` marker in its body or by the model's hub file among its files (`bdbvsubmission.reconcile_ledger`).
+`--produced-by` names the chosen model when the pull request body has no `Model:` line.
+
+A round already released then needs `task submission:release -- --update --round <date>`.
+It edits the release's notes in place and keeps the tag and the results section.
+It attaches the hub file, from the pull request's merge commit, of each model with no run.
+Zenodo archived the release as first published, and editing its notes does not change that archive.

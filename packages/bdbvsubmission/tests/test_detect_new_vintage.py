@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import HUB, FakeRunner
+from conftest import HUB, REF, FakeRunner
 
 from bdbvsubmission.common import read_json
 from bdbvsubmission.detect_new_vintage import (
@@ -284,3 +284,42 @@ def test_cli_writes_outputs(
     )
     text = out.read_text()
     assert "should_run=true" in text and "reference_date=2026-11-07" in text
+
+
+def test_a_later_failed_run_keeps_a_model_s_submission() -> None:
+    # A model submitted outside CI is recorded first; the run that could
+    # not submit it records after, and the submission stands.
+    s = record(
+        empty_state(), REF, data_commit="a", as_of="x", status="submitted"
+    )
+    s = record_model(
+        s, REF, "seabbs-foundation", status="submitted", archive="",
+        pr_url="https://h/pull/193", produced_by="fine-tuned Chronos-2",
+    )  # fmt: skip
+    s = record_model(
+        s, REF, "seabbs-foundation", status="failed",
+        archive=f"archive/{REF}/1/chronos",
+    )  # fmt: skip
+    rec = s["rounds"][REF]["models"]["seabbs-foundation"]
+    assert rec["status"] == "submitted"
+    assert rec["pr_url"] == "https://h/pull/193"
+
+
+def test_a_new_submission_replaces_the_model_s_record() -> None:
+    s = record(
+        empty_state(), REF, data_commit="a", as_of="x", status="submitted"
+    )
+    for pr in ("1", "2"):
+        s = record_model(
+            s, REF, "m", status="submitted", archive="",
+            pr_url=f"https://h/pull/{pr}",
+        )  # fmt: skip
+    assert s["rounds"][REF]["models"]["m"]["pr_url"] == "https://h/pull/2"
+
+
+def test_record_model_adds_a_round_the_ledger_lacks() -> None:
+    s = record_model(
+        empty_state(), REF, "m", status="submitted", archive="",
+        pr_url="https://h/pull/1", code_commit="c",
+    )  # fmt: skip
+    assert s["rounds"][REF]["models"]["m"]["code_commit"] == "c"
