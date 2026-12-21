@@ -54,7 +54,7 @@ import pandas as pd
 
 from nowcastbaselines.baselinenowcast.nowcast import start_weeks
 from nowcastbaselines.randomwalk import HUB_WEEKDAY, RandomWalk
-from nowcastfoundation.backends import Series
+from nowcastfoundation.backends import Series, served
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends.runtime import (
     CHRONOS_KEYS,
@@ -1415,8 +1415,13 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
 
     A fine-tuned checkpoint's adapter loads at the size and options its
     training settings record (`backends.chronos3.weights_of`); without
-    one, the pretrained model forecasts with upstream's options.
+    one, the pretrained model forecasts with upstream's options. A worker
+    of a model server holds none: its pipeline's model calls run in the
+    server (`backends.served`).
     """
+    server = served.client()
+    if server is not None:
+        return served.Pipeline(checkpoint, server)
     adapter = None if checkpoint is None else finetuned_adapter(checkpoint)
     pipeline = backend3.load(
         backend3.weights_of(None if adapter is None else str(adapter))
@@ -1497,7 +1502,9 @@ def _quantile_code() -> str:
     stage's key, `nowcastutils.stages`), the torch, Chronos, transformers
     and peft versions, the device, its precision and the machine type.
     Not the batch or the threads: a group's quantiles are the same, bit
-    for bit, whatever it is predicted with, on any thread count.
+    for bit, whatever it is predicted with, on any thread count. A model
+    server's worker takes its server's precision and card
+    (`backends.served`).
     """
     import importlib.metadata
     import platform
@@ -1521,9 +1528,7 @@ def _quantile_code() -> str:
         except importlib.metadata.PackageNotFoundError:
             parts.append(f"{dist}=none")
     if device.startswith("cuda"):
-        import torch
-
-        parts.append(torch.cuda.get_device_name(device))
+        parts.append(served.device_name(device))
     return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
 
 
@@ -1667,7 +1672,8 @@ def _native(
     horizon in the same patches is the same entry. Groups the pipeline's
     weights have predicted before are read from the quantiles kept
     (`cached_quantiles`); the rest are predicted together, each distinct
-    group once, and kept.
+    group once, and kept. A model server's worker has them predicted in
+    its server (`backends.served.Pipeline`).
     """
     at = np.asarray(
         pipeline.quantiles if levels is None else levels, dtype=float
@@ -1693,7 +1699,10 @@ def _native(
             todo.setdefault(k, []).append(i)
     if todo:
         first = [wide[where[0]] for where in todo.values()]
-        got = _predict(pipeline, first, steps, at, report)
+        if isinstance(pipeline, served.Pipeline):
+            got = pipeline.predict(first, steps, at)
+        else:
+            got = _predict(pipeline, first, steps, at, report)
         for (key, where), q in zip(todo.items(), got, strict=True):
             value = q.float().cpu().numpy()
             if kept is not None:

@@ -55,7 +55,8 @@ def _local(monkeypatch: pytest.MonkeyPatch, checkpoint=None):
     return pipeline
 
 
-def test_a_worker_s_pipeline_is_the_server_s(server) -> None:
+@pytest.mark.usefixtures("server")
+def test_a_worker_s_pipeline_is_the_server_s() -> None:
     # Within `serve` this process is a worker: its pipeline holds no
     # model and reads the server's levels and weights' identity.
     pipeline = forecaster._chronos(None)
@@ -66,13 +67,12 @@ def test_a_worker_s_pipeline_is_the_server_s(server) -> None:
     assert forecaster._whole_patches(pipeline, 17) == 32
 
 
+@pytest.mark.usefixtures("server")
 @pytest.mark.parametrize("horizon", HORIZONS)
-def test_served_quantiles_are_one_process_s_bit_for_bit(
-    server, horizon: int
-) -> None:
+def test_served_quantiles_are_one_process_s_bit_for_bit(horizon: int) -> None:
     # Each call's groups go to the model in the passes one process runs
     # (`runtime._predict`), so every group's quantiles are the same.
-    groups = chronos_toy.served_groups()
+    groups = chronos_toy.served_groups(horizon=horizon)
     got = forecaster._native(forecaster._chronos(None), groups, horizon)
     want = forecaster._native(
         chronos_toy.served_pipeline(None), groups, horizon
@@ -83,8 +83,9 @@ def test_served_quantiles_are_one_process_s_bit_for_bit(
         np.testing.assert_array_equal(g, w)
 
 
-def test_served_window_totals_are_one_process_s_bit_for_bit(server) -> None:
-    groups = chronos_toy.served_groups()[:3]
+@pytest.mark.usefixtures("server")
+def test_served_window_totals_are_one_process_s_bit_for_bit() -> None:
+    groups = chronos_toy.served_groups(horizon=20)[:3]
     windows = np.zeros((3, 20), dtype=bool)
     windows[0, :7] = True
     windows[1, 7:14] = True
@@ -101,10 +102,11 @@ def test_served_window_totals_are_one_process_s_bit_for_bit(server) -> None:
         assert torch.equal(g, w)
 
 
-def test_served_draws_are_one_process_s(server, monkeypatch) -> None:
+def test_served_draws_are_one_process_s(monkeypatch) -> None:
     # The draws stay the worker's: its seed gives the same trajectories.
     groups = chronos_toy.served_groups()
-    got = forecaster.chronos_sampler(groups, 16, 50, 7)
+    with served.serve(chronos_toy.served_pipeline):
+        got = forecaster.chronos_sampler(groups, 16, 50, 7)
     _local(monkeypatch)
     want = forecaster.chronos_sampler(groups, 16, 50, 7)
     for g, w in zip(got, want, strict=True):
@@ -121,7 +123,7 @@ def test_a_pool_s_workers_share_one_model_loaded_once(
     loads = tmp_path / "loads"
     monkeypatch.setenv(chronos_toy.LOADS_ENV, str(loads))
     tasks = [
-        (chronos_toy.served_groups(seed), horizon)
+        (chronos_toy.served_groups(seed, horizon), horizon)
         for seed in range(3)
         for horizon in (9, 30)
     ]
@@ -146,9 +148,9 @@ def test_a_pool_s_workers_share_one_model_loaded_once(
             np.testing.assert_array_equal(g, w)
 
 
-def test_a_pass_out_of_memory_in_the_server_is_split_as_in_one_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_pass_out_of_memory_in_the_server_is_split_as_in_one_process() -> (
+    None
+):
     groups = chronos_toy.served_groups()[:2]
     with served.serve(chronos_toy.served_pipeline) as _:
         pipeline = served.Pipeline("oom", served.client())
@@ -161,9 +163,8 @@ def test_a_pass_out_of_memory_in_the_server_is_split_as_in_one_process(
         assert torch.equal(g, w)
 
 
-def test_a_server_error_reaches_its_worker_and_the_server_goes_on(
-    server,
-) -> None:
+@pytest.mark.usefixtures("server")
+def test_a_server_error_reaches_its_worker_and_the_server_goes_on() -> None:
     pipeline = served.Pipeline("oom-1", served.client())
     levels = np.asarray(pipeline.quantiles, dtype=float)
     group = chronos_toy.served_groups()[:1]
@@ -185,7 +186,8 @@ def _ask_and_leave(where: str) -> None:
     client = served.client()
     pipeline = served.Pipeline(None, client)
     levels = np.asarray(pipeline.quantiles, dtype=float)
-    client.send("predict", None, chronos_toy.served_groups(), 30, levels)
+    groups = chronos_toy.served_groups(horizon=32)
+    client.send("predict", None, groups, 32, levels)
     os._exit(0)
 
 
@@ -232,10 +234,11 @@ def test_serve_stops_its_server_and_restores_the_environment(
     assert os.environ["PRECISION"] == "auto"
     assert served.client() is None
     # No pipeline of the stopped server is kept.
-    assert not isinstance(forecaster._chronos(None), served.Pipeline)
+    assert forecaster._chronos.cache_info().currsize == 0
 
 
-def test_the_server_logs_its_card_memory_for_its_workers(server) -> None:
+@pytest.mark.usefixtures("server")
+def test_the_server_logs_its_card_memory_for_its_workers() -> None:
     # On the CPU torch has no card memory to give.
     assert served.client().memory() == {}
 
@@ -247,9 +250,7 @@ def test_a_served_worker_names_the_server_s_card_without_cuda(
     # worker takes the server's card and precision, never asking CUDA,
     # and keys them as the server's own process would.
     monkeypatch.setenv("DEVICE", "cuda")
-    monkeypatch.setattr(
-        torch.cuda, "get_device_name", lambda *_: "NVIDIA A40"
-    )
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda *_: "NVIDIA A40")
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda *_: (8, 6))
     forecaster._quantile_code.cache_clear()
     want = forecaster._quantile_code()

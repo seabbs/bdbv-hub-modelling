@@ -21,12 +21,15 @@ cannot be fetched, so give the run a token, `GH_TOKEN=$(gh auth token)`.
 With `--workers N` the run's outbreaks are split over N processes, each
 a shard of the run's shard, then gathered: what one process writes. On a
 GPU of its own each pass is small, so one process leaves the card idle
-while it prepares the next, and N keep it fed.
+while it prepares the next, and N keep it fed: they ask one model server,
+which holds the model on the card, for their passes
+(`nowcastfoundation.backends.served`).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import os
 import shutil
@@ -116,33 +119,40 @@ def _over_workers(args: argparse.Namespace) -> None:
     """Forecast the shard over `--workers` processes and gather them.
 
     Each worker writes its outbreaks beside `args.out`, in a folder the
-    gather then removes. A failed worker stops the others and the run.
+    gather then removes. A failed worker stops the others and the run. On
+    a GPU the workers ask one model server, which holds the model on the
+    card, for their passes (`nowcastfoundation.backends.served`).
     """
+    from nowcastfoundation.backends import served
+
     folder = args.out.parent / f".{args.out.name}.workers"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     parts = [folder / f"{k}.csv.gz" for k in range(args.workers)]
-    # The workers import `paperdata` as this process does.
-    env = dict(os.environ)
-    paper = str(Path(__file__).resolve().parents[1])
-    env["PYTHONPATH"] = os.pathsep.join(
-        p for p in (paper, env.get("PYTHONPATH")) if p
-    )
-    procs = [
-        subprocess.Popen(_worker_argv(args, k, part), env=env)
-        for k, part in enumerate(parts)
-    ]
-    while True:
-        codes = [p.poll() for p in procs]
-        failed = next((k for k, code in enumerate(codes) if code), None)
-        if failed is not None or None not in codes:
-            break
-        time.sleep(1)
+    serving = served.wanted(args.workers)
+    with served.serve() if serving else contextlib.nullcontext():
+        # The workers import `paperdata` as this process does.
+        env = dict(os.environ)
+        paper = str(Path(__file__).resolve().parents[1])
+        env["PYTHONPATH"] = os.pathsep.join(
+            p for p in (paper, env.get("PYTHONPATH")) if p
+        )
+        procs = [
+            subprocess.Popen(_worker_argv(args, k, part), env=env)
+            for k, part in enumerate(parts)
+        ]
+        while True:
+            codes = [p.poll() for p in procs]
+            failed = next((k for k, code in enumerate(codes) if code), None)
+            if failed is not None or None not in codes:
+                break
+            time.sleep(1)
+        if failed is not None:
+            for p in procs:
+                if p.poll() is None:
+                    p.terminate()
+                p.wait()
     if failed is not None:
-        for p in procs:
-            if p.poll() is None:
-                p.terminate()
-            p.wait()
         shutil.rmtree(folder, ignore_errors=True)
         raise SystemExit(
             f"Worker {failed} of {len(procs)} failed ({codes[failed]})."

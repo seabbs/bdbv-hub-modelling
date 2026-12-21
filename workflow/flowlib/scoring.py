@@ -399,11 +399,14 @@ GPU_JOBS = "gpu-jobs.csv"
 mean and most utilisation and most memory in use, clocks, power against
 its limit, temperature, throttle reasons, PCIe link, card and host."""
 
-GPU_WORKER_MB = 9_216
-"""The memory (MB) of each worker of a German unit on a GPU of its own
-(`compute.GPU_UNIT_WORKERS`): a reference shard, one process, peaked near
-8 GB on the LSHTM cluster (sacct), with a margin. A worker killed at it
-retries with twice (`memory.per_attempt`)."""
+GPU_SERVER_MB = 9_216
+"""The memory (MB) of the model server of a German unit on a GPU of its
+own (`compute.GPU_UNIT_WORKERS`), the one process that holds the model
+for its workers (`nowcastfoundation.backends.served`): a reference
+shard, one process holding the model and forecasting alone, peaked near
+8 GB on the LSHTM cluster (sacct), with a margin. Its workers hold no
+model and take `WORKER_MB` each, a CPU worker's, which holds one. A unit
+killed at it retries with twice (`memory.per_attempt`)."""
 
 EVALUATION_WORKER_MB = 3072
 """The least memory (MB) of a validation-loss shard's model and batches: base
@@ -611,12 +614,15 @@ class Scoring:
 
         `WORKER_MB` a worker and `COORDINATOR_MB`; one worker on CUDA,
         where the unit forecasts in its own process
-        (`nowcastgermany.checkpoint.score_workers`).
+        (`nowcastgermany.checkpoint.score_workers`). On a GPU of its own
+        one model server holds the model for the workers
+        (`GPU_SERVER_MB`).
         """
         gpu = self.germany_forecast.gpu
         if gpu and self.whole(gpu):
-            # Each worker holds what one process scoring a unit does.
-            return GPU_WORKER_MB * self.score_workers + COORDINATOR_MB
+            return (
+                GPU_SERVER_MB + WORKER_MB * self.score_workers + COORDINATOR_MB
+            )
         workers = 1 if gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
 
@@ -821,8 +827,8 @@ class Scoring:
     ) -> str:
         """Return `unit_env` for a German unit (`score.device`).
 
-        On a GPU of its own, its workers each feed the card
-        (`nowcastgermany.checkpoint.CUDA_WORKERS_ENV`).
+        On a GPU of its own, its workers feed the card through one model
+        server (`nowcastgermany.checkpoint.CUDA_WORKERS_ENV`).
         """
         fc = self.germany_forecast
         env = self._env(fc, threads, resources, wc)

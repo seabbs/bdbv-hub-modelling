@@ -1,5 +1,7 @@
 """A tiny Chronos-3 and toy ragged blocks for the model tests."""
 
+from pathlib import Path
+
 import numpy as np
 import torch
 
@@ -145,7 +147,7 @@ def served_pipeline(checkpoint=None):
 
     loads = os.environ.get(LOADS_ENV)
     if loads:
-        with open(loads, "a") as f:
+        with Path(loads).open("a") as f:
             f.write(f"{os.getpid()}\n")
     model = tiny_model(aggregation=True)
     group_attention.install(model)
@@ -169,28 +171,24 @@ def served_pipeline(checkpoint=None):
     return cls(model=model)
 
 
-def served_groups(seed: int = 0) -> list[dict]:
-    """Groups of three schemas, one twice, as a forecast gives them.
+def served_groups(seed: int = 0, horizon: int = 16) -> list[dict]:
+    """Groups of two schemas, one twice, as a forecast gives them.
 
-    Ragged blocks of three places with a lag each, known some steps
-    ahead, a block's targets alone, and one block again.
+    Ragged blocks of three places with a lag each, known three steps of
+    `horizon` ahead, a block's targets alone, and one block again.
     """
     rng = np.random.default_rng(seed)
     places = ["CD", "CD-KN", "CD-KN-01"]
 
     def ragged(level: float) -> dict:
         target = rng.poisson(level, (3, 40)).astype(float)
-        lags = rng.poisson(level / 2, (3, 64)).astype(float)
+        lags = rng.poisson(level / 2, (3, 40 + horizon)).astype(float)
         lags[:, 43:] = np.nan
         names = [f"{p}_lag_0" for p in places]
         return {
             "target": target,
-            "past_covariates": {
-                n: lags[i, :40] for i, n in enumerate(names)
-            },
-            "future_covariates": {
-                n: lags[i, 40:] for i, n in enumerate(names)
-            },
+            "past_covariates": {n: lags[i, :40] for i, n in enumerate(names)},
+            "future_covariates": {n: lags[i, 40:] for i, n in enumerate(names)},
             "places": places,
         }
 

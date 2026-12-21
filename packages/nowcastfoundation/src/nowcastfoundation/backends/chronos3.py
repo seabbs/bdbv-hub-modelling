@@ -427,7 +427,8 @@ def window_quantiles(
     `aggregation="sum"` gives each alone: upstream's inputs, passes and
     processing, which for an aggregate leaves out symmetric averaging and
     upsampling. Per group `[targets, K, levels]`. The per-step forecast
-    is not changed.
+    is not changed. A model server's worker has them predicted in its
+    server (`served.Pipeline`).
 
     Raises
     ------
@@ -443,6 +444,10 @@ def window_quantiles(
         raise ValueError(f"windows of shape {masks.shape}, not [K, {horizon}]")
     if not masks.any(1).all():
         raise ValueError("every window needs at least one step")
+    from nowcastfoundation.backends import served
+
+    if isinstance(pipeline, served.Pipeline):
+        return pipeline.window_quantiles(groups, horizon, masks, levels)
 
     class Windowed:
         """The pipeline, each pass asking for the windows' totals."""

@@ -26,9 +26,11 @@ its GPU pass then finds them done and forecasts Chronos-3 alone.
 
 A German unit splits its chunks of dates over `SCORE_WORKERS` worker
 processes (`score_workers`), its rule's threads; each chunk is forecast
-as one process would, so the rows are the same. On CUDA it forecasts in
-its own process, which holds the rule's one GPU. A worker exits when its
-coordinator does, which stops its workers on SIGTERM.
+as one process would, so the rows are the same. On a card it shares it
+forecasts in its own process. On a GPU of its own its workers
+(`CUDA_WORKERS_ENV`) ask one model server, which holds the model on the
+card, for their passes (`nowcastfoundation.backends.served`). A worker
+exits when its coordinator does, which stops its workers on SIGTERM.
 
 Relative scores divide by randomwalknowcast's on the cells every model
 and checkpoint of a level made. Every score comes from
@@ -66,6 +68,7 @@ import numpy as np
 import pandas as pd
 
 from nowcasteval.labels import FINETUNED, base_model
+from nowcastfoundation.backends import served
 from nowcastfoundation.sidecar import SIDECAR, with_sidecar
 from nowcastutils import endpoints, gpulog, stages, workers
 
@@ -396,9 +399,9 @@ START_METHOD: Final = workers.START_METHOD
 
 CUDA_WORKERS_ENV: Final = "CUDA_SCORE_WORKERS"
 """The worker processes of a German unit on a GPU of its own: each
-prepares its dates and calls the model on the card, so the card is fed
-while the others prepare theirs. Their passes share the card's memory
-(`nowcastfoundation.backends.runtime.shared_pass`)."""
+prepares its dates on the CPU and asks one model server, which holds the
+model on the card, for its passes, so the card is fed while the others
+prepare theirs (`nowcastfoundation.backends.served`)."""
 
 GPU_LOG: Final = "gpu.csv"
 """A unit's card use, a row a chunk (`nowcastutils.gpulog`), on CUDA."""
@@ -822,17 +825,32 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     the hub's nowcast and the forecast days after it. The fine-tuned
     models load the release `label` names, or a run's own `segment`
     folder (`<run>/train/n<N>`) when given, cached as `label`. Its
-    chunks of dates are split over `score_workers()` processes. With a
-    shard (`score_shard`), only its share of the dates; with `CHECK`,
-    none, failing if any is not done. With `MODELS_ENV`, only those
-    models (`only_models`): the CPU pass records no precision, which is
-    its GPU pass's.
+    chunks of dates are split over `score_workers()` processes; on CUDA
+    they ask one model server, which holds the model on the card, for
+    their passes (`nowcastfoundation.backends.served`). With a shard
+    (`score_shard`), only its share of the dates; with `CHECK`, none,
+    failing if any is not done. With `MODELS_ENV`, only those models
+    (`only_models`): the CPU pass records no precision, which is its GPU
+    pass's.
     """
+    shard = score_shard()
+    _pin(label, segment)
+    # Started once the checkpoint is pinned, so it loads the unit's.
+    serving = shard != CHECK and served.wanted(score_workers())
+    with served.serve() if serving else contextlib.nullcontext():
+        _unit_dates(cache, label, segment, shard)
+
+
+def _unit_dates(
+    cache: Path,
+    label: str,
+    segment: Path | None,
+    shard: tuple[int, int] | str | None,
+) -> None:
+    """Forecast a German unit's dates not yet done (`germany_unit`)."""
     from nowcastgermany import evaluation as de
     from nowcastgermany.data import hub_triangle
 
-    shard = score_shard()
-    _pin(label, segment)
     config = de.load_germany_config(
         "packages/nowcastgermany/config/germany.toml"
     )
@@ -908,6 +926,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     )
     # On CUDA the card is sampled while the unit runs, a row a chunk.
     card = gpulog.GpuLog() if os.environ.get("DEVICE") == "cuda" else None
+    server = served.client()
     since = time.monotonic()
     with card or contextlib.nullcontext():
         # This process alone records the dates and their timings.
@@ -923,6 +942,9 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
                 if card is not None:
                     now = time.monotonic()
                     memory = [t[GPU_KEY] for t in got if GPU_KEY in t]
+                    if server is not None:
+                        # The model is the server's, and its memory.
+                        memory = [server.memory()]
                     row = card.row(
                         label=label,
                         dates=len(chunk),
