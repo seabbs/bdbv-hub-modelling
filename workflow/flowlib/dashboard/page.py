@@ -1657,10 +1657,12 @@ def selector_data(
 ) -> str:
     """Return the shared run and reference selector's data.
 
-    Other reference models and each checkpoint's variants are listed
-    after the configured references, off until picked. A reference at
-    another Chronos-3 size (`nowcasts.sized`) is listed too, on where the
-    reference it is a size of is.
+    Other reference models and each run's variants are listed after the
+    configured references, off until picked. A run's variant is one
+    entry (`nowcasts.variant_group`), drawn at the run's chosen
+    checkpoints, with each checkpoint's own series in its `fold`. A
+    reference at another Chronos-3 size (`nowcasts.sized`) is listed
+    too, on where the reference it is a size of is.
     """
     refs = [
         {
@@ -1679,15 +1681,23 @@ def selector_data(
         )
         for m in extra:
             s = m["id"]
-            other = (
-                s.startswith("model:")
-                or nowcasts.variant_of(s)
-                or nowcasts.SIZED in s
-            )
+            one = {"key": s, "label": m["label"], "color": m["color"]}
+            if nowcasts.variant_of(s):
+                group = next((r for r in refs if r["key"] == m["group"]), None)
+                if group is None:
+                    group = {
+                        "key": m["group"],
+                        "label": m["group_label"],
+                        "color": m["color"],
+                        "fold": [],
+                    }
+                    refs.append(group)
+                if not any(f["key"] == s for f in group["fold"]):
+                    group["fold"].append(one)
+                continue
+            other = s.startswith("model:") or nowcasts.SIZED in s
             if other and not any(r["key"] == s for r in refs):
-                refs.append(
-                    {"key": s, "label": m["label"], "color": m["color"]}
-                )
+                refs.append(one)
     shown = [r.key for r in ctx.runs] + [
         r.key for r in ctx.references if r.role in ("start", "baseline")
     ]

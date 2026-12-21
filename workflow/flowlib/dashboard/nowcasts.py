@@ -160,6 +160,16 @@ def run_tags(run_list: Sequence[Run]) -> dict[str, str]:
     }
 
 
+def variant_group(model: str, run: str) -> str:
+    """Return the selector entry of a run's variant model.
+
+    One entry per run and variant model, over every checkpoint's series
+    of it (`variant_id`); the charts draw it at the run's chosen
+    checkpoints.
+    """
+    return f"{model}/{run}"
+
+
 def variant_of(series: str) -> tuple[str, str] | None:
     """Return a variant series' (model, checkpoint hash), else None."""
     model, sep, run_hash = series.partition(":")
@@ -956,7 +966,9 @@ def meta(
     run's checkpoints by size, in the run's colour. A zero-shot
     reference is labelled with its Chronos-3 size (`size_label`). Each
     series names its own size's zero-shot (`zs`), where shown: a run's
-    is its run's size's, a reference's its own size's.
+    is its run's size's, a reference's its own size's. A variant names
+    its run (`of`), its checkpoint (`ck`) and its run's selector entry
+    (`group`, `variant_group`) and that entry's label.
     """
     which = Classifier(run_list, references, excluded)
     refs = {r.key: r for r in references}
@@ -1016,6 +1028,12 @@ def meta(
                     "id": s,
                     "label": f"{labels.model_label(model)}{name}"
                     + (f" n{n}" if n else ""),
+                    # The run's entry for this variant, which draws it at
+                    # the run's chosen checkpoints, of which this is `ck`.
+                    "group": variant_group(model, run),
+                    "group_label": f"{labels.model_label(model)}{name}",
+                    "of": run,
+                    "ck": key,
                     "run": "ref",
                     "n": 2 + (n or 0),
                     "color": paperstyle.model_colour(model),
