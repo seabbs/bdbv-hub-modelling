@@ -84,12 +84,14 @@ def notes(grid: Path | str) -> dict[str, str]:
     return out
 
 
-def sources(root: Path | str, hidden: Iterable[int] = ()) -> dict[str, Path]:
+def sources(
+    root: Path | str, hidden: Iterable[int] = (), runs: bool = True
+) -> dict[str, Path]:
     """Return the folders of simulations under `root`, by name.
 
-    Rounds (`r<N>`, in round order), then runs; only folders with a
-    batch's settings. Rounds in `hidden` (the grid's test round, held out
-    for the paper) are never listed.
+    Rounds (`r<N>`, in round order), then runs unless `runs` is False;
+    only folders with a batch's settings. Rounds in `hidden` (the grid's
+    test round, held out for the paper) are never listed.
     """
     root = Path(root)
     skip = {f"r{int(r)}" for r in hidden}
@@ -105,7 +107,7 @@ def sources(root: Path | str, hidden: Iterable[int] = ()) -> dict[str, Path]:
     for folder in rounds:
         if has(folder) and folder.parent.name not in skip:
             out[folder.parent.name] = folder
-    for folder in sorted((root / "runs").glob("*/sims")):
+    for folder in sorted((root / "runs").glob("*/sims")) if runs else []:
         if has(folder) and folder.parent.name not in out:
             out[folder.parent.name] = folder
     return out
@@ -365,8 +367,10 @@ class Index:
         layer_of: Mapping[str, str],
         hidden: Iterable[int] = (),
         notes: Mapping[str, str] | None = None,
+        runs: bool = True,
     ) -> None:
         self.root = Path(root)
+        self.runs = runs
         self.notes = dict(notes or {})
         self.hidden = frozenset(int(r) for r in hidden)
         self.cache = Path(cache)
@@ -395,7 +399,7 @@ class Index:
 
     def sources(self) -> dict[str, Path]:
         """Return the sources under ROOT now."""
-        return sources(self.root, self.hidden)
+        return sources(self.root, self.hidden, self.runs)
 
     def _batch(
         self,
@@ -721,8 +725,12 @@ def simulation(
     return _detail(str(path), oid, tuple(sorted(layer_of.items())), stamp)
 
 
-def page() -> str:
-    """Return the simulations page, in the fine-tuning dashboard's style."""
+def page(static: bool = False) -> str:
+    """Return the simulations page, in the fine-tuning dashboard's style.
+
+    `static`: written to be served as files, where one simulation's
+    detail is not (page/sims.js says so in its place).
+    """
     from nowcasteval import labels
 
     from . import page as ft
@@ -736,6 +744,7 @@ def page() -> str:
         f"{ft._asset('sims.css')}</style></head><body>"
         f"{ft._asset('sims.html')}"
         f"<script>window.simsPalette={palette};window.simsLayers="
-        f"{json.dumps(list(LAYER_ORDER))};\n"
+        f"{json.dumps(list(LAYER_ORDER))};"
+        f"window.simsStatic={'true' if static else 'false'};\n"
         f"{ft._asset('sims.js')}</script></body></html>"
     )

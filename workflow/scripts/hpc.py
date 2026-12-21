@@ -31,6 +31,11 @@ CLUSTER, for the run on this machine):
                      every 5 minutes from where the run lives
     hpc.py dashboard-write [--run R]  write the snapshot once, where the
                      run lives
+    hpc.py publish [--dry-run]  write the dashboard's public copy where
+                     the run lives, copy it here, check it and upload it
+                     as the `dashboard` release's asset, which the site
+                     serves at dashboard/ (flowlib.dashboard.publish);
+                     with --dry-run, checked and packed but not uploaded
     hpc.py logs [--run R] [--lines N]  the newest controller log and the
                      run's newest trainer log
     hpc.py stop [--variant V | --all]  on Slurm stop the controllers and
@@ -103,7 +108,7 @@ CHECKOUT = Path(__file__).parents[2]
 sys.path.insert(0, str(CHECKOUT / "workflow"))
 
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
-from flowlib.dashboard import serve  # noqa: E402
+from flowlib.dashboard import publish, serve  # noqa: E402
 
 CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
 """The controller job's request: it plans and submits jobs (4 GB), and
@@ -729,13 +734,19 @@ def login_submit(target: str) -> int:
     return 0
 
 
-def rsync_snapshot(host: str, root: str, local: Path) -> list[str]:
-    """Return the rsync copying `host`'s dashboard snapshot here."""
+def rsync_snapshot(
+    host: str, root: str, local: Path, name: str = "dashboard-snapshot"
+) -> list[str]:
+    """Return the rsync copying `host`'s dashboard snapshot here.
+
+    `name`: the folder under its reports (`serve.snapshot_dir`), the
+    public copy's for `publish_dashboard`.
+    """
     return [
         "rsync",
         "-az",
         "--delete",
-        f"{host}:{serve.snapshot_dir({'ROOT': root})}/",
+        f"{host}:{serve.snapshot_dir({'ROOT': root}).with_name(name)}/",
         f"{local}/",
     ]
 
@@ -1092,6 +1103,84 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
             time.sleep(every)
     finally:
         server.terminate()
+
+
+PUBLIC = CHECKOUT / "output" / "dashboard-public"
+"""Where the dashboard's public copy is checked and packed here."""
+
+
+def public_command(out: str) -> str:
+    """Return the shell command writing the dashboard's public copy."""
+    return (
+        "nice -n 19 uv run --group paper python workflow/scripts/dashboard.py "
+        f"--public {shlex.quote(out)}"
+    )
+
+
+def remote_names(host: str, path: str) -> list[str]:
+    """Return the cluster's user and host names, which may not go out."""
+    got = subprocess.run(
+        on_cluster(host, path, "whoami; hostname; hostname -s"),
+        capture_output=True,
+        text=True,
+    )
+    return got.stdout.split() if got.returncode == 0 else []
+
+
+def publish_dashboard(
+    dry_run: bool = False,
+    repo: str = "",
+    run: Any = subprocess.run,
+) -> int:
+    """Write, check and upload the dashboard's public copy.
+
+    Written where the run lives (`where`) and copied here, or written
+    here, into `PUBLIC`. The check (`flowlib.dashboard.publish`) is told
+    this machine's and the run's host's names and paths; a copy failing
+    it is not uploaded. It goes up, packed, as the `dashboard` release's
+    asset of `repo` (this checkout's GitHub repository by default),
+    unless `dry_run`.
+    """
+    import getpass
+    import socket
+
+    cfg = localconfig.read()
+    forbid = [
+        getpass.getuser(),
+        socket.gethostname(),
+        *(cfg.get(k, "") for k in ("ROOT", "DASHBOARD_ROOT", "HOST_NAME")),
+    ]
+    if there := where(cfg):
+        host, path = there
+        root = remote_value(host, path, "DASHBOARD_ROOT").rstrip("/")
+        out = f"{root}/reports/dashboard-public"
+        steps = [
+            on_cluster(host, path, public_command(out)),
+            rsync_snapshot(host, root, PUBLIC, "dashboard-public"),
+        ]
+        forbid += [host, path, root, *remote_names(host, path)]
+    else:
+        steps = [shlex.split(public_command(str(PUBLIC)))]
+    for step in steps:
+        if code := run(step, cwd=CHECKOUT).returncode:
+            return code
+    check = [
+        "uv", "run", "python", "workflow/flowlib/dashboard/publish.py",
+        "check", str(PUBLIC),
+        *(f"--forbid={w}" for w in dict.fromkeys(forbid) if w),
+    ]  # fmt: skip
+    if code := run(check, cwd=CHECKOUT).returncode:
+        print("not uploaded: the public copy failed its check", file=sys.stderr)
+        return code
+    packed = publish.archive(PUBLIC, PUBLIC.with_name(publish.ASSET))
+    if dry_run:
+        print(f"checked and packed as {packed}; not uploaded (--dry-run)")
+        return 0
+    repo = repo or _git("remote", "get-url", "origin")
+    repo = re.sub(r"^.*github\.com[:/]|\.git$", "", repo)
+    publish.upload(packed, repo)
+    print(f"uploaded {packed.name} to the {publish.RELEASE} release of {repo}")
+    return 0
 
 
 FAMILY_SED = r"sed -E 's/simulate_part_[0-9]+/simulate_part/'"
@@ -1462,6 +1551,7 @@ def main(argv: list[str] | None = None) -> int:
         "clean": lambda o: clean_where(o.yes),
         "dashboard": lambda o: dashboard(o.run),
         "dashboard-write": lambda o: dashboard_write(o.run),
+        "publish": lambda o: publish_dashboard(o.dry_run),
     }
     if what not in commands:
         print(__doc__, file=sys.stderr)

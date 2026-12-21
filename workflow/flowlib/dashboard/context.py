@@ -129,8 +129,12 @@ def build(
     runs: Sequence[str] = (),
     refs: Sequence[str] = (),
     once: bool = False,
+    public: bool = False,
 ) -> Context:
     """Return the dashboard's context.
+
+    With `public`, the public copy's (`publish_settings`): written once,
+    with each run's newest checkpoints and the nowcast dates it names.
 
     Raises
     ------
@@ -159,6 +163,10 @@ def build(
         local,
     )
     source = Sources(local, datasets)
+    excluded = {str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()}
+    shown = publish_settings(config) if public else {}
+    if public:
+        excluded |= older_checkpoints(run_list, shown["checkpoints"])
     return Context(
         runs=run_list,
         references=references(dash.get("references") or [], refs),
@@ -173,19 +181,53 @@ def build(
         mail_hide=held.get("mail", ""),
         hidden_studies=hidden_studies,
         held_out_from=held_out_from(held),
-        once=once,
+        once=once or public,
+        public=public,
+        every=dict(shown.get("every") or {}),
         view={
             "studies": studies,
             "levels": dash.get("levels") or [],
             "defaults": dash.get("score_defaults") or {},
         },
-        excluded={
-            str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()
-        },
+        excluded=excluded,
         shards=partial.shard_counts(config, local),
         nowcast_cache=nowcast_cache(local),
         snakemake_logs=SNAKEMAKE_LOGS,
     )
+
+
+def publish_settings(config: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the public copy's settings (`dashboard.publish`).
+
+    `checkpoints`: each run's newest checkpoints kept (0 keeps all);
+    `every`: each dataset's nowcast dates, one in every that many days.
+    """
+    got = (config.get("dashboard") or {}).get("publish") or {}
+    return {
+        "checkpoints": int(got.get("checkpoints") or 0),
+        "every": {k: int(v) for k, v in (got.get("every") or {}).items()},
+    }
+
+
+def older_checkpoints(run_list: Sequence[spec.Run], keep: int) -> set[str]:
+    """Return the hashes of each run's checkpoints but its `keep` newest.
+
+    By size, as the run saved them (`logs.checkpoints`); with `keep` 0,
+    none.
+    """
+    if keep <= 0:
+        return set()
+    out: set[str] = set()
+    for r in run_list:
+        if r.folder is None:
+            continue
+        hashes = [
+            str(s["hash"])
+            for _, s, _ in logs.checkpoints(r.folder)
+            if s.get("hash")
+        ]
+        out |= set(hashes[:-keep])
+    return out
 
 
 NOWCAST_CACHE = "dashboard/nowcasts"

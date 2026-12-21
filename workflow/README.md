@@ -66,6 +66,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
 | `task workflow:dashboard` | Serve the run's dashboards here, kept current every 5 minutes, wherever the run lives. |
 | `task workflow:dashboard-write` | Write both dashboards once as files, where the run lives. |
+| `task workflow:dashboard-publish` | Write, check and upload the dashboard's public copy for the site. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, where the run lives (see [Where the run lives](#where-the-run-lives)). Any other name is an error. |
@@ -653,6 +654,14 @@ The loss panels draw every training run alike, each with its checkpoint marks an
 A single simulation's detail on the simulations page needs the live server (`workflow/scripts/dashboard.py` with no `--snapshot`).
 Each build of a run's snapshot runs in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 2 hours (`--timeout`).
 A failed build keeps the last snapshot and marks it stale in its `build.json`.
+
+`task workflow:dashboard-publish` puts a public copy on the site, at [dashboard/](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/).
+It writes the copy where the run lives (`LOCAL=1`: here) with `dashboard.py --public`, copies it to `output/dashboard-public/`, checks it and uploads it as the asset of the `dashboard` release.
+The copy has no status, workflow or activity sections, and one simulation's detail stays on the live dashboard.
+To stay light it has each run's newest checkpoints, one German nowcast date a week and the rounds' simulations (`dashboard.publish` in `config.yaml`).
+The check (`flowlib.dashboard.publish`) fails on a machine's path, an email address, a token, a workflow log, a scheduler command or job ID, this machine's or the HPC's user and host names, a live-only section, a German nowcast date in the held-out half or the grid's test round.
+The Site workflow checks the copy again before it serves it.
+`DRY_RUN=1` checks and packs the copy without uploading it.
 
 <details><summary>What the pages show and where their settings live</summary>
 

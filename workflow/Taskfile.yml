@@ -364,6 +364,13 @@ tasks:
       - python3 workflow/scripts/hpc.py dashboard-write --run "{{.RUN}}"
 
 
+  dashboard-publish:
+    dir: ..
+    desc: "Write the dashboard's public copy where the run lives (LOCAL=1: here), copy it here, check it for anything private or held out and upload it as the dashboard release's asset, which the site serves at dashboard/; DRY_RUN=1 checks and packs it but uploads nothing"
+    cmds:
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py publish{{if eq (.DRY_RUN | default "0") "1"}} --dry-run{{end}} {{.CLI_ARGS}}'
+
+
   logs:
     dir: ..
     desc: "The run's newest controller log and RUN's newest trainer log (any run's when unset), LINES (40) of each, where the run lives"

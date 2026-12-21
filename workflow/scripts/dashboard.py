@@ -5,6 +5,7 @@
     dashboard.py --once FILE [--run NAME ...]
     dashboard.py --snapshot DIR [--run NAME ...] [--every SECONDS]
                  [--timeout SECONDS] [--alerts]
+    dashboard.py --public DIR [--run NAME ...]
 
 The runs are the workflow's (`runs` in workflow/config.yaml), or those
 `--run` names; references come from its `dashboard` section and `--ref`
@@ -29,6 +30,11 @@ runs in a process of its own (`snapshot_loop`), ended after `--timeout`
 seconds; each is logged on standard output with its time and outcome,
 and `DIR/build.json` (`BUILD_STATUS`) holds the last one's, so a
 snapshot left by a failed build says it is stale.
+
+`--public DIR` writes the public copy once, as a snapshot: without the
+parts only the live dashboard shows, with each run's newest checkpoints,
+the nowcast dates and the rounds' simulations alone, as
+`dashboard.publish` in the config says (`flowlib.dashboard.publish`).
 """
 
 from __future__ import annotations
@@ -94,6 +100,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--while-pid", type=int, metavar="PID")
     p.add_argument("--every", type=float, metavar="SECONDS")
     p.add_argument("--snapshot", type=Path, metavar="DIR")
+    p.add_argument("--public", type=Path, metavar="DIR")
     p.add_argument(
         "--timeout", type=float, default=SNAPSHOT_TIMEOUT, metavar="SECONDS"
     )
@@ -483,21 +490,25 @@ def write_data(ctx: page.Context, out: Path) -> None:
             (folder / f"{loc}.json").write_text(page._json(found))
 
 
-def write_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
+def write_snapshot(
+    ctx: page.Context, index: sims.Index, out: Path, static: bool = False
+) -> None:
     """Write both dashboards once as files under `out`.
 
     The fine-tuning page (`index.html`, all its parts in one file) with
     each location's nowcasts beside it (`write_data`), and the
     simulations page with the answers it reads (`sims/`): its sources, the
     reference delays and each source's index, at the paths the server
-    answers, so a static server shows them.
+    answers, so a static server shows them. `static`: the simulations
+    page says one simulation's detail is the live dashboard's
+    (`sims.page`).
     """
     write_once(dataclasses.replace(ctx, data_files=True), out / "index.html")
     write_data(ctx, out)
     index.refresh()
     folder = out / "sims"
     (folder / "index").mkdir(parents=True, exist_ok=True)
-    (folder / "index.html").write_text(sims.page())
+    (folder / "index.html").write_text(sims.page(static))
     (folder / "sources.json").write_text(page._json(index.listing()))
     (folder / "reference.json").write_text(page._json(index.reference()))
     for source in index.sources():
@@ -670,8 +681,13 @@ def hidden_rounds(config: dict) -> set[int]:
     return set() if test is None else {int(test)}
 
 
-def sims_index(config: dict, local: dict[str, str]) -> sims.Index:
-    """Return the simulations' index under DASHBOARD_ROOT, not built yet."""
+def sims_index(
+    config: dict, local: dict[str, str], runs: bool = True
+) -> sims.Index:
+    """Return the simulations' index under DASHBOARD_ROOT, not built yet.
+
+    `runs`: the runs' simulations too, not the rounds' alone.
+    """
     grid = CHECKOUT / config["simulate"]["grid_file"]
     root = serve.root(local)
     return sims.Index(
@@ -680,6 +696,7 @@ def sims_index(config: dict, local: dict[str, str]) -> sims.Index:
         sims.layers(grid),
         hidden_rounds(config),
         sims.notes(grid),
+        runs,
     )
 
 
@@ -752,6 +769,12 @@ def main() -> None:
     local = localconfig.read()
     # Off the trainer's cores, below it (flowlib.launch).
     launch.pin_side(local)
+    if a.public:
+        ctx = context.build(config, local, runs=a.run, refs=a.ref, public=True)
+        index = sims_index(config, local, runs=False)
+        shutil.rmtree(a.public, ignore_errors=True)
+        write_snapshot(ctx, index, a.public, static=True)
+        return
     if a.snapshot and a.every:
         # Each build in a process of its own (`snapshot_loop`), so this
         # one holds no build's memory; a new run under ROOT shows in the

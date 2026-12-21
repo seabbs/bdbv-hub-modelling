@@ -395,6 +395,14 @@ properties:
             additionalProperties: {type: string}
       mail_filter: {type: string}
       refresh_every: {$ref: "#/$defs/positive"}
+      publish:
+        type: object
+        additionalProperties: false
+        properties:
+          checkpoints: {type: integer, minimum: 0}
+          every:
+            type: object
+            additionalProperties: {type: integer, minimum: 1}
       datasets:
         type: array
         items:
