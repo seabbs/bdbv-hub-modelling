@@ -482,6 +482,9 @@ class Scoring:
             int(local.get("VALIDATION_SHARDS") or validation["shards"]),
             int(validation["outbreaks"]),
         )
+        # A synthetic validation shard's worker processes: one, unless it
+        # runs whole on a GPU (`compute.GPU_SYNTHETIC_WORKERS`).
+        self.synthetic_workers = 1
         # A checkpoint's scoring takes a GPU no run trains on, if any;
         # else, on one machine, a share of a trainer's card where it has
         # room (flowlib.gpushare), or on Slurm a GPU kept for it.
@@ -530,6 +533,13 @@ class Scoring:
         if self.whole(self.checkpoint_forecast.gpu):
             self.eval_shards = 1
             self.validation_shards = 1
+            # Its workers feed its card (`compute.GPU_SYNTHETIC_WORKERS`).
+            self.synthetic_workers = compute.GPU_SYNTHETIC_WORKERS
+        # A synthetic validation shard's threads: a forecasting job's, and
+        # at least one a worker.
+        self.synthetic_threads = max(
+            self.evaluation_threads, self.synthetic_workers
+        )
 
     def whole(self, gpu: bool) -> bool:
         """Return whether a unit on a GPU (`gpu`) runs whole.

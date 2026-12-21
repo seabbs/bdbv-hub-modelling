@@ -441,7 +441,7 @@ rule validation_synthetic_base_shard:
         zero_shot_group(lambda wc: RUNS[zero_shot_run(wc.key)].size)
     conda:
         TOOLS_ENV
-    threads: EVALUATION_THREADS
+    threads: SYNTHETIC_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
         **gpu_turn(),
@@ -449,7 +449,7 @@ rule validation_synthetic_base_shard:
         # At most SYNTH_SLOTS at once: each can run for days.
         mem_mb=memory.from_benchmark(
             ZERO_SHOT_SHARD_BENCHMARK,
-            VALIDATION_MEMORY,
+            SYNTHETIC_MEMORY,
             like=[("shard",), ("key", "shard")],
             cluster=cluster_rule("validation_synthetic_base_shard"),
         ),
@@ -471,6 +471,7 @@ rule validation_synthetic_base_shard:
         # At the size of the runs keyed `key` (`zero_shot_key`).
         size=lambda wc: RUNS[zero_shot_run(wc.key)].size,
         shards=VALIDATION_SHARDS,
+        workers=SYNTHETIC_WORKERS,
     shell:
         turn_shell(
             "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
@@ -479,7 +480,8 @@ rule validation_synthetic_base_shard:
             "--seeds {params.seeds} --models {params.model} "
             "--outbreaks {params.outbreaks} --samples {params.samples} "
             "--shard {wildcards.shard} --shards {params.shards} "
-            "--device {params.device} --threads {threads} > {log} 2>&1"
+            "--device {params.device} --workers {params.workers} "
+            "--threads {threads} > {log} 2>&1"
         )
 
 
@@ -592,7 +594,7 @@ rule validation_synthetic_reference_shard:
         zero_shot_group(lambda wc: RUNS[reference_run(wc.prefix, wc.key)].size)
     conda:
         TOOLS_ENV
-    threads: EVALUATION_THREADS
+    threads: SYNTHETIC_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
         **gpu_turn(),
@@ -600,7 +602,7 @@ rule validation_synthetic_reference_shard:
         # At most SYNTH_SLOTS at once: each can run for days.
         mem_mb=memory.from_benchmark(
             REFERENCE_SHARD_BENCHMARK,
-            VALIDATION_MEMORY,
+            SYNTHETIC_MEMORY,
             like=[("prefix", "shard"), ("prefix", "key", "shard")],
             cluster=cluster_rule("validation_synthetic_reference_shard"),
         ),
@@ -621,6 +623,7 @@ rule validation_synthetic_reference_shard:
         model=lambda wc: REFERENCE_MODELS[wc.prefix],
         size=lambda wc: RUNS[reference_run(wc.prefix, wc.key)].size,
         shards=VALIDATION_SHARDS,
+        workers=SYNTHETIC_WORKERS,
     shell:
         turn_shell(
             "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
@@ -629,7 +632,8 @@ rule validation_synthetic_reference_shard:
             "--seeds {params.seeds} --models {params.model} "
             "--outbreaks {params.outbreaks} --samples {params.samples} "
             "--shard {wildcards.shard} --shards {params.shards} "
-            "--device {params.device} --threads {threads} > {log} 2>&1"
+            "--device {params.device} --workers {params.workers} "
+            "--threads {threads} > {log} 2>&1"
         )
 
 
@@ -682,7 +686,7 @@ rule validation_synthetic_shard:
         score_group("checkpoint")
     conda:
         TOOLS_ENV
-    threads: EVALUATION_THREADS
+    threads: SYNTHETIC_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
         **gpu_turn(),
@@ -690,7 +694,7 @@ rule validation_synthetic_shard:
         # At most SYNTH_SLOTS at once: each can run for days.
         mem_mb=memory.from_benchmark(
             VALIDATION_SHARD_BENCHMARK,
-            VALIDATION_MEMORY,
+            SYNTHETIC_MEMORY,
             like=[("shard",), ("n", "shard"), ("run", "n", "shard")],
             cluster=cluster_rule("validation_synthetic_shard"),
         ),
@@ -708,6 +712,7 @@ rule validation_synthetic_shard:
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
         shards=VALIDATION_SHARDS,
+        workers=SYNTHETIC_WORKERS,
     shell:
         turn_shell(
             claims.guard(
@@ -718,7 +723,8 @@ rule validation_synthetic_shard:
                 "--seeds {params.seeds} --models foundation "
                 "--outbreaks {params.outbreaks} --samples {params.samples} "
                 "--shard {wildcards.shard} --shards {params.shards} "
-                "--device {params.device} --threads {threads} > {log} 2>&1",
+                "--device {params.device} --workers {params.workers} "
+                "--threads {threads} > {log} 2>&1",
                 output="{output.forecasts}",
             )
         )

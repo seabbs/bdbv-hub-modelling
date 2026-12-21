@@ -116,7 +116,8 @@ def test_the_bdbv_panel_draws_the_fine_tuned_model_by_checkpoint() -> None:
     fig = progress_figure(_loss(), _horizons(), _seven_day(), bdbv)
     ax = fig.get_axes()[2]
     lines = {line.get_label(): line for line in ax.get_lines()}
-    tuned = next(v for k, v in lines.items() if k.endswith("fine-tuned"))
+    # Named once: the fine-tuned model's label, not ", fine-tuned" again.
+    tuned = lines["Fine-tuned (reporting triangle)"]
     assert list(tuned.get_xdata()) == [100, 200]
     assert not ax.texts
 

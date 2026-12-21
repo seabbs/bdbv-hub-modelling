@@ -563,6 +563,12 @@ VALIDATION_SHARDS = SCORING.validation_shards
 # The shards the synthetic references' nowcasts are fitted in, on CPUs.
 SYNTHETIC_NOWCAST_SHARDS = SCORING.synthetic_nowcast_shard_count
 VALIDATION_MEMORY = memory.padded(3264)
+# A shard's worker processes, each a runner process, on a GPU of its own
+# (flowlib.compute.GPU_SYNTHETIC_WORKERS); its threads, one a worker at
+# least, and its least memory, one runner process a worker.
+SYNTHETIC_WORKERS = SCORING.synthetic_workers
+SYNTHETIC_THREADS = SCORING.synthetic_threads
+SYNTHETIC_MEMORY = VALIDATION_MEMORY * SYNTHETIC_WORKERS
 # Their join streams the shards' rows: one small process.
 VALIDATION_GATHER_MEMORY = slurm_grows(1024)
 # Zero-shot Chronos-3 on the validation simulations is the same for
