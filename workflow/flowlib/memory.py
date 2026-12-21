@@ -62,8 +62,11 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
     "validation_synthetic_reference_shard": 6_000,
-    "validation_scores": 13_100,
+    "validation_scores": 2_028,
     "ebola_reference_skill": 13_100,
+    "ebola_run_skill": 17_358,
+    "score_germany": 1_910,
+    "score_run_germany": 1_910,
 }
 """Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts), or the
 least it ran in on the LSHTM cluster. A segment's trainer peaked at
@@ -74,35 +77,43 @@ apiece). The scoring, validation-loss and synthetic
 validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
 peaked near 6 GB each, but a German shard at 10.1 GB on the LSHTM
 cluster (a smoke run). The Ebola reference skill table was killed in
-8 GB, so it asks for twice that, as a retry would. The validation score
-table was killed in 2 GB on Unicorn; its 16 GB request is an estimate,
-not a measured peak."""
+8 GB, so it asks for twice that, as a retry would. On Unicorn (sacct
+MaxRSS, scoring a full run) a run's Ebola skill peaked at 16.5 to
+17.4 GB a checkpoint, the validation score table at 2.0 GB and a German
+gather at 1.9 GB (1.2 GB on the LSHTM cluster); each takes a floor
+above its peak (`CLUSTER_FLOOR_MB`)."""
 
 CLUSTER_FLOOR_MB = {
     "ft_check_forecast_shard": 32_768,
     "ft_check_forecast": 8_192,
     "ebola_reference": 16_384,
-    "ebola_run_skill": 16_384,
+    "ebola_run_skill": 24_576,
     "ebola_run_forecast_shard": 32_768,
     "score_germany_shard": 16_384,
     "score_run_germany_shard": 16_384,
     "score_germany": 4_096,
     "score_run_germany": 4_096,
     "german_report": 4_096,
+    "validation_scores": 4_096,
 }
-"""The least (MB) a rule asks for on a cluster, where its peak is not
-measured: estimates, twice the largest request each ran out of memory at
-on the LSHTM cluster (a smoke run), where each peaked at its request. A
-BDBV check shard ran out at 7.5 GB (a zero-shot model) and at 15 GB (a
-baseline's peaked under 1 GB and takes no floor, `cluster_floor`), its
-join at 4 GB, the Ebola reference unit at 8 GB, a run's Ebola skill at
-8 GB and a run's Ebola forecast shard at 16 GB. A German shard ended
-near its 7.7 GB request where another peaked at 10.1 GB: 16 GB gives
-that peak headroom. A run's German gather ran out at 2 GB and finished
-at 4 GB; the reference's gather runs the same code. A run's German
-report was killed at 2 GB on Unicorn and reached 2.2 GB in 16 GB before
-another error stopped it, so its 4 GB is an estimate. A measured peak,
-with `MARGIN`, replaces an estimate once it is larger."""
+"""The least (MB) a rule asks for on a cluster. Where its peak is not
+measured, an estimate: twice the largest request it ran out of memory at
+on the LSHTM cluster (a smoke run), where it peaked at its request.
+Where a peak was measured on one run (`CLUSTER_PEAK_MB`), about 1.4
+times it, in whole GB, as another run's checkpoints may need more: a
+run's Ebola skill 24 GB. The validation score table and the German
+gathers take twice theirs, 4 GB: each was killed at 2 GB, so its
+measured peak may be where it was stopped, and the table grows with a
+run's checkpoints. A BDBV check shard ran out at 7.5 GB (a zero-shot
+model) and at 15 GB (a baseline's peaked under 1 GB and takes no floor,
+`cluster_floor`), its join at 4 GB, the Ebola reference unit at 8 GB and
+a run's Ebola forecast shard at 16 GB. A German shard ended near its 7.7
+GB request where another peaked at 10.1 GB: 16 GB gives that peak
+headroom. A run's German gather ran out at 2 GB and finished at 4 GB;
+the reference's gather runs the same code. A run's German report was
+killed at 2 GB on Unicorn and reached 2.2 GB in 16 GB before another
+error stopped it, so its 4 GB is an estimate. A measured peak, with
+`MARGIN`, replaces an estimate once it is larger."""
 
 NODE_MB: int | None = None
 """The memory (MB) of the cluster's largest node, which no attempt asks

@@ -207,6 +207,7 @@ Precision `auto` picks bf16 on an A40.
   A kept shard serves only a retry in the same run, with the same command and inputs, and only if its files are unchanged.
   No retry asks for more than the largest `max_mem_mb` in the partitions file.
   A rule with no measured peak asks for an estimate (`CLUSTER_FLOOR_MB` in `workflow/flowlib/memory.py`): the BDBV check shards of a Chronos-3 model 32 GB (a baseline's ask for their own peak, under 1 GB), their join 8 GB and the Ebola reference unit and a run's Ebola skill 16 GB and a run's Ebola forecast shards 32 GB, twice what each ran out at, and the German shards 16 GB, above the 10.1 GB one peaked at, and the German gathers 4 GB, twice the request one ran out at.
+  A scoring step whose peak was measured on one run starts above it: a run's Ebola skill 24 GB (it peaked at 17.4 GB), and the validation score table and the German gathers 4 GB (each peaked near 2 GB).
   If a rule keeps running out, give it more `mem_mb` in a copy of the profile (`SNAKEMAKE_PROFILE`).
 - **A stopped controller with the trainer still running**: `task workflow:train` (or `task workflow:<run>`) cancels any old scoring jobs and submits the new controller to start once the old sims and trainer end (`--dependency=afterany`), printing both sets of ids.
   To start sooner, cancel the trainer on the login node, and the next part resumes from its last save:
