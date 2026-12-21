@@ -25,10 +25,16 @@ from test_workflow_dashboard_sims import (
 
 
 def test_the_public_page_leaves_out_the_live_only_parts(tmp_path):
-    live = page.build(_machine(tmp_path / "live"))
-    assert "id=status" in live
-    assert "id=mailbox" in live
-    ctx = dataclasses.replace(_machine(tmp_path / "public"), public=True)
+    logs = tmp_path / "snakemake-log"
+    logs.mkdir()
+    live = page.build(
+        dataclasses.replace(_machine(tmp_path / "live"), snakemake_logs=logs)
+    )
+    for part in ("status", "workflow", "mailbox"):
+        assert f"id={part}" in live
+    ctx = dataclasses.replace(
+        _machine(tmp_path / "public"), public=True, snakemake_logs=logs
+    )
     html = page.build(ctx)
     for part in ("status", "workflow", "mailbox"):
         assert f"id={part}" not in html

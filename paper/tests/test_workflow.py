@@ -313,8 +313,8 @@ def test_development_runs_the_ebola_analyses_on_the_retrospective_rounds(
 def test_benchmark_commands_run_from_the_repository_root(
     tmp_path: Path,
 ) -> None:
-    # The models read config/ relative to the working directory
-    # (packages/nowcastfoundation/config/finetune.toml); the workflow runs from
+    # The commands name their config and data relative to the root
+    # (packages/nowcastgermany/config/germany.toml); the workflow runs from
     # the root.
     cfg = tmp_path / "real.yaml"
     cfg.write_text(yaml.safe_dump({"results": str(tmp_path / "results")}))

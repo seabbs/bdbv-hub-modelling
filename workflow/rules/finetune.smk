@@ -447,9 +447,9 @@ rule finetune:
 
 
 rule dashboard:
-    # A static render of the dashboard for the configured runs, for a
-    # finished run or the record; `task workflow:dashboard LOCAL=1` serves it live
-    # instead.
+    # A static render of the dashboard for the configured runs in one
+    # file, for a finished run or the record; every run writes the
+    # snapshot `task workflow:dashboard` serves.
     output:
         f"{LOCAL['ROOT']}/reports/dashboard.html",
     log:

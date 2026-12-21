@@ -51,6 +51,21 @@ def test_the_main_run_is_named_once_and_is_the_paper_s_live_run() -> None:
     assert tomllib.loads(conf.read_text())["hash"] == "latest"
 
 
+def test_the_configs_are_the_repository_s_from_any_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The paper's tests and runs start in paper/, not the repository
+    # root: each config is the repository's, read as from the root.
+    config = ROOT / "packages/nowcastfoundation/config"
+    monkeypatch.chdir(ROOT)
+    rule = fc.active_zone_rule()
+    monkeypatch.chdir(tmp_path)
+    assert config / "finetune.toml" == fc.FINETUNED_CONFIG
+    assert config / "compared.toml" == fc.COMPARED_CONFIG
+    assert fc.active_zone_rule() == rule
+    assert fc.main_run() == fc.main_run(config / "finetune.toml")
+
+
 def test_the_settings_besides_the_main_run_are_as_they_were() -> None:
     # Every setting but `run` and `[huggingface]`, which the real-data
     # trainer never reads, is the one its code key was made with

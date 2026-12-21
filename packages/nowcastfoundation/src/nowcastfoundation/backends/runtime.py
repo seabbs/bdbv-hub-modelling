@@ -4,12 +4,15 @@
 `_predict` gives groups of series (`nowcastfoundation.backends.Series`)
 to the pipeline in forward passes of up to `chronos_batch()` rows
 (`_passes`), a group over it or over `PASS_ROWS` alone in its pass, with
-each row's place and parent (`series_bias.batch_rows`).
+each row's place and parent (`series_bias.batch_rows`). A worker of a
+pool on one CUDA card holds its share of the card for each pass
+(`shared_pass`, `nowcastutils.workers.CardShare`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import os
 from collections.abc import Callable, Sequence
@@ -25,6 +28,8 @@ __all__ = [
     "PASS_ROWS",
     "PRECISIONS",
     "apply_threads",
+    "card_peak",
+    "card_reserved",
     "check_cuda",
     "check_mask",
     "chronos_batch",
@@ -33,6 +38,10 @@ __all__ = [
     "free_cuda_cache",
     "grad_scaler",
     "inference_precision",
+    "pass_estimate",
+    "pass_kind",
+    "reset_card_peak",
+    "shared_pass",
     "torch_device",
     "training_autocast",
     "training_precision",
@@ -396,6 +405,122 @@ def check_mask(groups: Sequence[Series], horizon: int, device: str) -> None:
         )
 
 
+def card_reserved() -> int:
+    """Return the CUDA bytes this process's allocator holds."""
+    import torch
+
+    return int(torch.cuda.memory_reserved())
+
+
+def card_peak() -> int:
+    """Return the most CUDA bytes this process's allocator held since reset."""
+    import torch
+
+    return int(torch.cuda.max_memory_reserved())
+
+
+def reset_card_peak() -> None:
+    """Start this process's CUDA peak (`card_peak`) again from now."""
+    import torch
+
+    torch.cuda.reset_peak_memory_stats()
+
+
+def pass_estimate(
+    pipeline: Any, part: Sequence[Series], horizon: int, device: str
+) -> int:
+    """Return the card bytes a pass of `part` takes (`memory.pass_need`).
+
+    At the pipeline's size and context upsampling (`chronos3.load`),
+    else base without it.
+    """
+    from nowcastfoundation import memory
+
+    options = getattr(pipeline, "options", None)
+    return memory.pass_need(
+        sum(_n_rows(g) for g in part),
+        max(group_tokens(g, horizon) for g in part),
+        str(getattr(pipeline, "size", None) or "base"),
+        bool(getattr(options, "context_upsampling", False)),
+        inference_precision(device),
+    )
+
+
+_SEEN: dict[tuple[str, bool], float] = {}
+"""The most card memory a pass of this process took over its estimate,
+by kind of pass (`pass_kind`), once one of the kind has run
+(`shared_pass`)."""
+
+
+def pass_kind(pipeline: Any, rows: int) -> tuple[str, bool]:
+    """Return a pass's kind: its pipeline's class and if over `PASS_ROWS`.
+
+    A small pass takes far more than its estimate (the allocator's
+    blocks), and an aggregation pass its head too, so each kind's
+    estimate is scaled by its own passes' (`shared_pass`).
+    """
+    return type(pipeline).__name__, rows > PASS_ROWS
+
+
+def shared_pass(
+    share: Any,
+    go: Callable[[], None],
+    estimate: int,
+    kind: tuple[str, bool] = ("", True),
+) -> None:
+    """Run a pass, `go`, holding its `share` of a card the pool shares.
+
+    `share` is the pool's `nowcastutils.workers.CardShare`.
+    The pool's passes share the card less each worker's context and
+    weights (`memory.pass_budget`). A worker's first pass of a `kind`
+    holds all of it, as what such a pass takes is not yet seen; the next
+    hold their `estimate` scaled to the most a pass of the kind took over
+    its estimate. Each frees the cache before the card is given back. A
+    pass out of memory beside others runs again alone; its quantiles are
+    the pass's own. A large pass logs its bytes and its wait.
+    """
+    import time
+
+    import torch
+
+    from nowcastfoundation import memory
+
+    held = card_reserved()
+    found = device_memory()
+    total = found[1] if found is not None else 0
+    budget = memory.pass_budget(total, held, share.workers)
+    ratio = _SEEN.get(kind)
+    need = budget if ratio is None else int(estimate * ratio)
+    failed = False
+    asked = time.monotonic()
+    with share.hold(need, budget):
+        waited = time.monotonic() - asked
+        reset_card_peak()
+        try:
+            go()
+        except torch.OutOfMemoryError:
+            if need >= budget:
+                raise
+            failed = True
+        if not failed:
+            took = card_peak() - held
+            _SEEN[kind] = max(ratio or 1.0, took / max(1, estimate))
+            log.log(
+                logging.INFO if kind[1] else logging.DEBUG,
+                "shared pass: %.1f of %.1f GB held, %.1f GB taken, "
+                "%.1f s waited",
+                need / 1e9,
+                budget / 1e9,
+                took / 1e9,
+                waited,
+            )
+        free_cuda_cache()
+    if failed:
+        with share.hold(budget, budget):
+            go()
+            free_cuda_cache()
+
+
 def _log_pass(
     k: int, n: int, part: Sequence[Series], horizon: int, dtype: Any
 ) -> None:
@@ -487,12 +612,23 @@ def _predict(
         for i, q in zip(chunk, quantiles, strict=True):
             out[i] = q
 
+    from nowcastutils import workers
+
+    share = workers.card_share() if device.startswith("cuda") else None
     chunks = _passes(groups, chronos_batch())
     for k, chunk in enumerate(chunks, start=1):
         part = [groups[i] for i in chunk]
         _log_pass(k, len(chunks), part, horizon, dtype)
-        check_mask(part, horizon, device)
-        run(chunk)
+        if share is None:
+            check_mask(part, horizon, device)
+            run(chunk)
+        else:
+            # Not `check_mask`: the card's free memory is the other
+            # workers' to give back. A pass too large runs alone.
+            estimate = pass_estimate(pipeline, part, horizon, device)
+            kind = pass_kind(pipeline, sum(_n_rows(g) for g in part))
+            go = functools.partial(run, chunk)
+            shared_pass(share, go, estimate, kind)
         if report is not None:
             report(k, len(chunks))
     free_cuda_cache()

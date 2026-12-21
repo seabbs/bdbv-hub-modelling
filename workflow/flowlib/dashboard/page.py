@@ -38,6 +38,7 @@ from . import (
     nowcasts,
     paperstyle,
     partial,
+    progress,
     scores,
     svg,
     training,
@@ -111,6 +112,9 @@ class Context:
     shards: dict[str, int] = field(default_factory=dict)
     """How many shard jobs each kind of score is made in
     (`partial.shard_counts`), for the partial scores' share done."""
+    snakemake_logs: Path | None = None
+    """The checkout's Snakemake logs (`.snakemake/log`), whose newest
+    run the Workflow panel shows (`progress`); None: no panel."""
 
     def keep_from(self, old: Context) -> None:
         """Take over `old`'s logs and nowcasts that still hold here.
@@ -1660,10 +1664,12 @@ def selector_data(
 ) -> str:
     """Return the shared run and reference selector's data.
 
-    Other reference models and each checkpoint's variants are listed
-    after the configured references, off until picked. A reference at
-    another Chronos-3 size (`nowcasts.sized`) is listed too, on where the
-    reference it is a size of is.
+    Other reference models and each run's variants are listed after the
+    configured references, off until picked. A run's variant is one
+    entry (`nowcasts.variant_group`), drawn at the run's chosen
+    checkpoints, with each checkpoint's own series in its `fold`. A
+    reference at another Chronos-3 size (`nowcasts.sized`) is listed
+    too, on where the reference it is a size of is.
     """
     refs = [
         {
@@ -1682,15 +1688,23 @@ def selector_data(
         )
         for m in extra:
             s = m["id"]
-            other = (
-                s.startswith("model:")
-                or nowcasts.variant_of(s)
-                or nowcasts.SIZED in s
-            )
+            one = {"key": s, "label": m["label"], "color": m["color"]}
+            if nowcasts.variant_of(s):
+                group = next((r for r in refs if r["key"] == m["group"]), None)
+                if group is None:
+                    group = {
+                        "key": m["group"],
+                        "label": m["group_label"],
+                        "color": m["color"],
+                        "fold": [],
+                    }
+                    refs.append(group)
+                if not any(f["key"] == s for f in group["fold"]):
+                    group["fold"].append(one)
+                continue
+            other = s.startswith("model:") or nowcasts.SIZED in s
             if other and not any(r["key"] == s for r in refs):
-                refs.append(
-                    {"key": s, "label": m["label"], "color": m["color"]}
-                )
+                refs.append(one)
     shown = [r.key for r in ctx.runs] + [
         r.key for r in ctx.references if r.role in ("start", "baseline")
     ]
@@ -1829,8 +1843,14 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         for r, s, _, _ in states
         if s.step is not None
     }
+    flow = (
+        [("workflow", "Workflow", progress.section(ctx.snakemake_logs), True)]
+        if ctx.snakemake_logs is not None
+        else []
+    )
     parts = [
         ("status", "Status", block, True),
+        *flow,
         (
             "loss",
             "Loss",
@@ -1865,7 +1885,7 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
     return name, bar, selector_data(ctx, builts, sizes), parts
 
 
-LIVE_ONLY = ("status", "mailbox")
+LIVE_ONLY = ("status", "workflow", "mailbox")
 """Sections only the live dashboard shows: the trainers' status and the
 workflow's jobs, and the notes file's lines."""
 
@@ -1937,7 +1957,8 @@ def render(ctx: Context) -> tuple[str, dict[str, str]]:
         f"<script>{_asset('player.js')}\n{_asset('sel.js')}</script></head>"
         f"<body>{body}<script>{_asset('mode.js')}\n{_asset('nav.js')}\n"
         f"{_asset('tabs.js')}\n"
-        f"{_asset('expand.js')}\n{'' if ctx.once else _asset('live.js')}"
+        f"{_asset('expand.js')}\n{_asset('keep.js')}\n"
+        f"{'' if ctx.once else _asset('live.js')}"
         "</script></body></html>"
     )
     return page, updates

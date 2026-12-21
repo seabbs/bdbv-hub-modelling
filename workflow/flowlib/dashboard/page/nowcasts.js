@@ -26,8 +26,6 @@ function inRange(day,o){var r=HZR();if(!r)return true;var k=Math.round((ms(day)-
 function cut(f,o){var t=[],q=[];f.t.forEach(function(d,j){if(inRange(d,o)){t.push(d);q.push(f.q[j])}});return t.length?{t:t,q:q,band:f.band}:null}
 S.locs=(S.locs||[]).filter(function(l){return C.locs.indexOf(l)>=0});if(!S.locs.length&&C.locs.length)S.locs=[C.locs[0]];
 if(S.latest||ORI().indexOf(S.origin)<0){S.oi=ORI().length-1;S.latest=true}else S.oi=ORI().indexOf(S.origin);
-// Series ids are the configured reference keys and checkpoint hashes.
-function onKey(id){return id}
 function isOn(k){return ftSel.get().indexOf(k)>=0}
 function save(){try{sessionStorage.setItem(KEY,JSON.stringify({ds:S.ds,locs:S.locs,src:S.src,target:S.target,hz:S.hz,latest:S.latest,origin:ORI()[S.oi],nd:S.nd,step:S.step,chk:S.chk,mode:S.mode}))}catch(e){}}
 // A run's chosen checkpoints, smallest first, so lines, legend and scores share one order.
@@ -36,7 +34,9 @@ function chosen(k){var all=ofRun(k),ids=all.map(function(m){return m.id}).filter
 function ticked(){var o=[];
  RUNS.forEach(function(r){if(isOn(r.key)){var ids=chosen(r.key);
   ids.forEach(function(id,i){o.push({id:id,run:r.key,rank:ids.length-1-i})})}});
- refs().forEach(function(m){if(isOn(onKey(m.id)))o.push({id:m.id,run:"ref",rank:0})});
+ // A run's variant entry draws the variant at the run's chosen checkpoints.
+ var on=ftSel.get(),ch={};RUNS.forEach(function(r){ch[r.key]=chosen(r.key)});
+ refs().forEach(function(m){if(refShown(m,on,ch))o.push({id:m.id,run:"ref",rank:0})});
  return o}
 // Nowcasts over time (S.mode 1) draw every ticked model's nowcasts from
 // several origins (S.nd of them, every S.step weeks, to the slider's; 0:

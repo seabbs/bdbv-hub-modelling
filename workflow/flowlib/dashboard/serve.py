@@ -1,16 +1,18 @@
-"""Serve the dashboard with a workflow run, or alone.
+"""Write the dashboard's snapshot with a workflow run.
 
-One entry for both: `ensure` starts `workflow/scripts/dashboard.py`
-detached, listening on DASHBOARD_HOST:DASHBOARD_PORT, unless the one in
-the pid file (`pidfile`) is still alive. The server ends by itself when
-the process it was started for ends (`--while-pid`): the coordinator
-run (`DRIVER_ENV`, set by workflow/scripts/coordinate.py), else the
-Snakemake run. The workflow calls it from its `onstart` when
-`dashboard.serve` is true (the default); with no runs named it shows
-every run under ROOT, and their simulations under /sims/. The same hook
-keeps one long-lived monitor serving (`ensure_monitor`), which serves
-the dashboard under /finetune/ and /sims/. `task workflow:dashboard LOCAL=1`
-runs the dashboard in the foreground.
+`ensure` starts `workflow/scripts/dashboard.py` detached, unless the one
+in the pid file (`pidfile`) is still alive. It writes both dashboards as
+files under ROOT every `SNAPSHOT_EVERY` seconds (`snapshot_dir`), on
+every backend alike, and ends by itself when the process it was started
+for ends (`--while-pid`): the coordinator run (`DRIVER_ENV`, set by
+workflow/scripts/coordinate.py), else the Snakemake run. The workflow
+calls it from its `onstart` when `dashboard.serve` is true (the
+default); with no runs named it shows every run under ROOT, and their
+simulations under /sims/. `task workflow:dashboard` serves the snapshot
+on DASHBOARD_HOST:DASHBOARD_PORT, copied first from the host the run
+lives on where that is another. The same hook keeps one long-lived
+monitor serving (`ensure_monitor`), which passes /finetune/ and /sims/
+on to the dashboard.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ def root(local: Mapping[str, str]) -> Path:
 
 
 def pidfile(local: Mapping[str, str]) -> Path:
-    """Return the pid file of the dashboard served for `root`."""
+    """Return the pid file of the snapshot writer of `root`."""
     return root(local) / "dashboard" / "serve.pid"
 
 
@@ -122,6 +124,11 @@ def _start(path: Path, argv: list[str], env: Mapping[str, str] | None) -> int:
     return proc.pid
 
 
+def on_slurm(local: Mapping[str, str]) -> bool:
+    """Return whether this machine runs the workflow on Slurm."""
+    return (local.get("COMPUTE") or "single") == "slurm"
+
+
 def monitor_pidfile(local: Mapping[str, str]) -> Path:
     """Return the pid file of the monitor serving this machine."""
     return Path(local["ROOT"]).expanduser() / "monitor" / "serve.pid"
@@ -133,17 +140,20 @@ def ensure_monitor(
     """Start the monitor unless one is serving; return its pid.
 
     One per machine and long-lived: it outlives the runs that start it,
-    with its database in `<ROOT>/monitor/`.
+    with its database in `<ROOT>/monitor/`. On Slurm (`on_slurm`) none:
+    no run reports to it (flowlib.monitor), so it starts none and
+    returns 0.
     """
+    if on_slurm(local):
+        return 0
     path = monitor_pidfile(local)
     old = _recorded(path)
     if old and serving(old, script):
         return old
     db = Path(local["ROOT"]).expanduser() / "monitor" / "panoptes.db"
-    nice = ["nice", "-n", "19"] if on_cluster(local) else []
     return _start(
         path,
-        [*nice, sys.executable, str(script)],
+        [sys.executable, str(script)],
         {"PANOPTES_DB_URL": f"sqlite:///{db}"},
     )
 
@@ -154,23 +164,23 @@ def ensure(
     script: Path | str = SCRIPT,
     runs: Sequence[str] = (),
 ) -> int:
-    """Start the dashboard unless one is serving; return its pid.
+    """Start the snapshot writer unless one is alive; return its pid.
 
     Parameters
     ----------
     local : mapping
         This machine's settings (`localconfig.read`).
     driver : int
-        The process the dashboard ends with.
+        The process the writer ends with.
     script : path
-        The server to run.
+        The dashboard script to run.
     runs : sequence of str
         The runs it shows, the first live (`--run`); empty: the config's.
 
     Returns
     -------
     int
-        The pid of the dashboard serving `root(local)`.
+        The pid of the writer of `root(local)`'s snapshot.
     """
     path = pidfile(local)
     old = _recorded(path)
@@ -179,19 +189,24 @@ def ensure(
     return _start(path, command(local, script, driver, runs), None)
 
 
-CLUSTER_EVERY = 300
-"""Seconds between the dashboard snapshots a cluster run writes, and
-between the laptop's copies of them (`hpc.py dashboard`)."""
+SNAPSHOT_EVERY = 300
+"""Seconds between the dashboard snapshots a run writes, and between the
+copies `task workflow:dashboard` takes of them from another host."""
 
 
-def on_cluster(local: Mapping[str, str]) -> bool:
-    """Return whether the run is on a Slurm cluster."""
-    return (local.get("COMPUTE") or "single") == "slurm"
+def snapshot_dir(local: Mapping[str, str], run: str = "") -> Path:
+    """Return where the dashboards' snapshot is written under ROOT.
+
+    `run`'s own, of that run alone, in a folder of its own.
+    """
+    name = "dashboard-snapshot" + (f"-{run}" if run else "")
+    return root(local) / "reports" / name
 
 
-def snapshot_dir(local: Mapping[str, str]) -> Path:
-    """Return where a cluster run writes the dashboards' snapshot."""
-    return root(local) / "reports" / "dashboard-snapshot"
+def writing(local: Mapping[str, str], script: Path | str = SCRIPT) -> bool:
+    """Return whether a run's snapshot writer is alive (`pidfile`)."""
+    pid = _recorded(pidfile(local))
+    return bool(pid) and serving(pid, script)
 
 
 def command(
@@ -200,24 +215,17 @@ def command(
     driver: int,
     runs: Sequence[str] = (),
 ) -> list[str]:
-    """Return the dashboard's command line.
+    """Return the snapshot writer's command line.
 
-    On a cluster (`on_cluster`) it serves nothing: at the lowest priority
-    (`nice -n 19`) it writes both dashboards as files every
-    `CLUSTER_EVERY` seconds (`snapshot_dir`), which a laptop copies and
-    serves (`task workflow:dashboard`).
+    At the lowest priority (`nice -n 19`) it writes both dashboards as
+    files every `SNAPSHOT_EVERY` seconds (`snapshot_dir`), on every
+    backend, which `task workflow:dashboard` serves.
     """
-    argv = [
-        sys.executable,
-        str(script),
-        "--while-pid",
-        str(driver),
+    return [
+        "nice", "-n", "19",
+        sys.executable, str(script),
+        "--while-pid", str(driver),
         *(a for run in runs for a in ("--run", run)),
-    ]
-    if on_cluster(local):
-        argv = [
-            "nice", "-n", "19", *argv,
-            "--snapshot", str(snapshot_dir(local)),
-            "--every", str(CLUSTER_EVERY),
-        ]  # fmt: skip
-    return argv
+        "--snapshot", str(snapshot_dir(local)),
+        "--every", str(SNAPSHOT_EVERY),
+    ]  # fmt: skip

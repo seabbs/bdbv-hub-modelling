@@ -877,7 +877,8 @@ GPU_UNIT_WORKERS = 8
 """The worker processes, a core each, of a German unit on a GPU of its
 own (`whole_units`): each prepares its dates and calls the model on the
 card, so the card is fed while the others prepare
-(`nowcastgermany.checkpoint.score_workers`)."""
+(`nowcastgermany.checkpoint.score_workers`). Their passes share the
+card's memory (`nowcastfoundation.backends.runtime.shared_pass`)."""
 
 
 GPU_SYNTHETIC_WORKERS = 4
