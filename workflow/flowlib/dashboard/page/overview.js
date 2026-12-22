@@ -3,30 +3,36 @@
 // axis. The data come from the server (flowlib.dashboard.overview).
 // overviewBars: the models shown, in the shared selector's choice (`on`):
 // each run on at the checkpoints the nowcasts' picker has chosen
-// (`chosen`: run key to simulations), else its latest scored one, then
-// each reference on that has values. Each model's `values` by group are
-// [value, forecasts] or null where it has no score.
+// (`chosen`: run key to simulations), else its latest scored one; each
+// run's variant on, at its run's checkpoints or by a checkpoint's own
+// entry; then each reference on that has values. Each model's `values` by
+// group are [value, forecasts] or null where it has no score.
 function overviewBars(D,on,chosen){var out=[],V=D.values||{};
  function has(id){return Object.keys(V).some(function(g){return V[g][id]})}
  function vals(id){var o={};D.groups.forEach(function(g){var x=(V[g.key]||{})[id];o[g.key]=x?x:null});return o}
- D.runs.forEach(function(r){if(on.indexOf(r.key)<0)return;
-  var ns=(chosen&&chosen[r.key])||[];
-  if(!ns.length){var all=[];Object.keys(V).forEach(function(g){Object.keys(V[g]).forEach(function(id){var p=id.split("#");
-   if(p.length==2&&p[0]==r.key)all.push(+p[1])})});
-   if(all.length)ns=[Math.max.apply(null,all)]}
-  ns=ns.slice().sort(function(a,b){return a-b});
-  ns.forEach(function(n,i){var id=r.key+"#"+n;out.push({id:id,label:r.label+" n"+n,color:r.color,
-   op:Math.max(0.4,1-0.25*(ns.length-1-i)),values:vals(id)})})});
+ function latest(k){var all=[];Object.keys(V).forEach(function(g){Object.keys(V[g]).forEach(function(id){var p=id.split("#");
+  if(p.length==2&&p[0]==k)all.push(+p[1])})});return all.length?[Math.max.apply(null,all)]:[]}
+ function picked(run,k){var ns=(chosen&&chosen[run])||[];return ns.length?ns.slice():latest(k)}
+ function bars(m,ns){ns=ns.filter(function(n,i){return ns.indexOf(n)==i}).sort(function(a,b){return a-b});
+  ns.forEach(function(n,i){var id=m.key+"#"+n;out.push({id:id,label:m.label+" n"+n,color:m.color,
+   op:Math.max(0.4,1-0.25*(ns.length-1-i)),values:vals(id)})})}
+ D.runs.forEach(function(r){if(on.indexOf(r.key)>=0)bars(r,picked(r.key,r.key))});
+ (D.variants||[]).forEach(function(v){var ns=on.indexOf(v.key)>=0?picked(v.of,v.key):[];
+  Object.keys(v.checkpoints).forEach(function(c){if(on.indexOf(c)>=0)ns.push(v.checkpoints[c])});bars(v,ns)});
  on.forEach(function(k){var s=(D.series||{})[k];if(!s||!has(k))return;
   out.push({id:k,label:s.label,color:s.color,op:1,values:vals(k)})});
  return {models:out,groups:D.groups}}
-// logTicks: round values from lo to hi for a log axis, as many as read.
-function logTicks(lo,hi){var fine=[1,1.1,1.25,1.5,1.75,2,2.5,3,4,5,6,7,8,9],out=[];
- for(var e=-3;e<=3;e++)fine.forEach(function(f){var v=+(f*Math.pow(10,e)).toPrecision(3);
-  if(v>=lo-1e-9&&v<=hi+1e-9&&out.indexOf(v)<0)out.push(v)});
- out.sort(function(a,b){return a-b});
- while(out.length>14){var keep=[];out.forEach(function(v,i){if(v===1||i%2===0)keep.push(v)});if(keep.length===out.length)break;out=keep}
- return out}
+// logTicks: round values from lo to hi for a log axis, 1 among them: the
+// finest steps whose labels keep apart.
+function logTicks(lo,hi){var span=Math.log(hi/lo),got=[1];
+ function within(v){return v>=lo-1e-9&&v<=hi+1e-9}
+ function apart(t){return t.length>1&&t.every(function(v,i){return !i||Math.log(v/t[i-1])>=0.045*span})}
+ function even(step){var t=[];if((hi-lo)/step>60)return t;
+  for(var i=Math.max(1,Math.ceil(lo/step-1e-9));i*step<=hi+1e-9;i++)t.push(+(i*step).toPrecision(6));return t}
+ function decades(m){var t=[];for(var e=-6;e<=6;e++)m.forEach(function(f){var v=+(f*Math.pow(10,e)).toPrecision(3);if(within(v))t.push(v)});return t}
+ [even(0.01),even(0.02),even(0.05),even(0.1),decades([1,1.25,1.5,2,2.5,3,4,5,6,8]),decades([1,1.5,2,3,5,7]),decades([1,2,5]),decades([1])]
+  .some(function(t){if(!apart(t))return false;got=t;return true});
+ return got}
 if(typeof module!=="undefined")module.exports={overviewBars:overviewBars,logTicks:logTicks};
 if(typeof document!=="undefined")(function(){
 var $=function(i){return document.getElementById(i)},D=null;
@@ -52,7 +58,7 @@ function draw(){var el=$("ovplot");if(!el||!D)return;
   M.forEach(function(m,mi){var x=m.values[g.key],bx=xs+mi*bw;
    if(!x){s+='<text x="'+(bx+bw/2)+'" y="'+(y1-3)+'" text-anchor=middle class=ax>×<title>'+esc(m.label+", "+g.label+": no score")+'</title></text>';return}
    var y=sy(x[0]),top=Math.min(y,y1),h=Math.max(1,Math.abs(y-y1));
-   s+='<rect x="'+bx+'" y="'+top+'" width="'+Math.max(1,bw-1)+'" height="'+h+'" fill="'+m.color+'" fill-opacity="'+m.op+'"><title>'+esc(m.label+", "+g.label+": "+fmt(x[0])+" ("+x[1]+" forecasts)")+'</title></rect>'})});
+   s+='<rect x="'+bx+'" y="'+top+'" width="'+Math.max(1,bw-1)+'" height="'+h+'" fill="'+m.color+'" fill-opacity="'+m.op+'"><title>'+esc(m.label+", "+g.label+": "+fmt(x[0])+" ("+g.score+"; "+x[1]+" forecasts)")+'</title></rect>'})});
  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y1+'" y2="'+y1+'" stroke="var(--fg)" stroke-width=1.2 stroke-dasharray="5 3" />';
  el.innerHTML=s+'</svg>';
  var ref=(D.series||{})[D.reference];

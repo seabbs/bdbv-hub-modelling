@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 from flowlib.dashboard import overview, page, runs
 
+from nowcasteval import labels
+
 JS = Path(page.__file__).parent / "page"
 GERMAN = ("national", "age", "states")
 GERMAN_COLUMNS = [
@@ -53,6 +55,7 @@ def _settings(folder, name, n):
 
 
 def _german(level, model, checkpoint, n, value, count=30):
+    """Return a row: a checkpoint's names its zero-shot (`base_model`)."""
     return {
         "study": "germany",
         "level": level,
@@ -91,12 +94,12 @@ def _fixture(tmp_path):
         rows += [
             _german(level, "randomwalknowcast", "zero-shot", 0, 1.0),
             _german(level, "foundation_zeroshot", "zero-shot", 0, 1.1),
-            _german(level, "foundation", "n200", 200, 0.95),
-            _german(level, "foundation", "n400", 400, 0.8),
+            _german(level, "foundation_zeroshot", "n200", 200, 0.95),
+            _german(level, "foundation_zeroshot", "n400", 400, 0.8),
         ]
     # A validation loss row and another rule's: never in the overview.
     rows.append({**_german("all", "", "n400", 400, 9.0), "study": "held_out"})
-    rows.append({**_german("national", "foundation", "n400", 400, 9.0),
+    rows.append({**_german("national", "foundation_zeroshot", "n400", 400, 9.0),
                  "rule": "other"})  # fmt: skip
     _csv(a / "reports" / "checkpoint-scores.csv", GERMAN_COLUMNS, rows)
     _csv(
@@ -237,7 +240,9 @@ def test_the_cached_score_table_s_rows_count_too(tmp_path):
     _rs, refs, cache = _fixture(tmp_path)
     rows = [
         {
-            **_german("national", "foundation", "slots-a00400", 400, 0.5),
+            **_german(
+                "national", "foundation_zeroshot", "slots-a00400", 400, 0.5
+            ),
             "rule": "R",
         },
         {**_german("national", "randomwalknowcast", "zero-shot", 0, 1.0)},
@@ -349,7 +354,7 @@ def _with_variant(tmp_path):
     with path.open() as f:
         rows = list(csv.DictReader(f))
     more = [
-        _german("national", VARIANT, f"n{n}", n, v)
+        _german("national", labels.base_model(VARIANT), f"n{n}", n, v)
         for n, v in ((200, 0.6), (400, 0.5))
     ]
     more.append(_german("national", "a_team", "n400", 400, 0.1))
@@ -376,7 +381,9 @@ def test_a_run_s_variant_is_not_its_own_model(tmp_path):
 def test_a_cached_variant_row_is_not_the_run_s_own_model(tmp_path):
     rs, refs, cache = _fixture(tmp_path)
     shutil.rmtree(tmp_path / "a" / "reports")
-    row = _german("national", VARIANT, "slots-a00400", 400, 0.5)
+    row = _german(
+        "national", labels.base_model(VARIANT), "slots-a00400", 400, 0.5
+    )
     rows = [{k: str(v) for k, v in row.items()}]
     got = overview.payload(rs, refs, cache, rows, "R")
     assert got["values"]["germany:national"] == {f"{VARIANT}/a#400": [0.5, 30]}

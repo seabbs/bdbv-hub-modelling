@@ -16,7 +16,9 @@ rescored here:
 - The validation set: its table (`page.VALIDATION_SCORES`) scores no
   random walk nowcast, so the group is missing (`MISSING`).
 
-A checkpoint is `<run>#<simulations>`; a reference its selector key,
+A checkpoint is `<run>#<simulations>`, a run's variant model's (such as
+fine-tuned on baselinenowcast) `<its selector entry>#<simulations>`
+(`nowcasts.variant_group`); a reference its selector key,
 at a Chronos-3 size other than the default `<key>@<size>`
 (`nowcasts.sized`). A group with no table is missing, with why.
 """
@@ -32,7 +34,7 @@ from typing import Any
 from nowcasteval import labels
 
 from . import logs, nowcasts, paperstyle
-from .runs import Classifier, Reference, Run
+from .runs import Classifier, Reference, Run, split_label
 
 REFERENCE_MODEL = "randomwalknowcast"
 """The model every value is scaled to: every dataset has it."""
@@ -46,6 +48,12 @@ GROUPS: dict[str, str] = {
     "ebola:provinces": "Ebola provinces",
 }
 """The groups, in page order: the levels the score tables have."""
+
+SCORES = {
+    "germany": "relative WIS, log scale",
+    "ebola": "pairwise relative CRPS, log scale",
+}
+"""What a dataset's values are, for a bar's tooltip."""
 
 MISSING = {
     "validation": "the validation table scores no random walk nowcast",
@@ -134,13 +142,24 @@ class _Values:
         self.by[group].setdefault(series, [round(v, 4), _count(n)])
 
 
-def checkpoint(run: str, n: Any) -> str | None:
+def checkpoint(run: str, n: Any, model: str = nowcasts.RUN_MODEL) -> str | None:
     """Return a run's checkpoint series, `<run>#<simulations>`.
 
-    None without its simulations, so no bar stands for an unknown one.
+    A variant `model`'s is `<its selector entry>#<simulations>`. The
+    tables name a checkpoint's model by its zero-shot counterpart
+    (`labels.base_model`). None for any other model, or without its
+    simulations, so no bar stands for an unknown one.
     """
+    model = labels.FINETUNED_OF.get(model, model)
     got = _count(n)
-    return f"{run}#{got}" if got else None
+    if not got or model not in labels.FINETUNED:
+        return None
+    key = (
+        run
+        if model == nowcasts.RUN_MODEL
+        else nowcasts.variant_group(model, run)
+    )
+    return f"{key}#{got}"
 
 
 def _german_row(row: Mapping[str, str], rule: str) -> bool:
@@ -166,11 +185,11 @@ def german(
         for row in _rows(Path(r.folder) / RUN_TABLE):
             if not _german_row(row, rule):
                 continue
-            ck = row.get("checkpoint", "")
-            if ck == "zero-shot":
-                series = _reference(row.get("model", ""), r.size, references)
+            model = row.get("model", "")
+            if row.get("checkpoint") == "zero-shot":
+                series = _reference(model, r.size, references)
             else:
-                series = checkpoint(r.key, row.get("outbreaks"))
+                series = checkpoint(r.key, row.get("outbreaks"), model)
             values.add(
                 f"germany:{row.get('level')}",
                 series,
@@ -186,7 +205,9 @@ def german(
         if series is None and row.get("checkpoint") == "zero-shot":
             series = _reference(row.get("model", ""), None, references)
         elif series is not None and series not in keys:
-            series = checkpoint(series, row.get("outbreaks"))
+            series = checkpoint(
+                series, row.get("outbreaks"), row.get("model", "")
+            )
         values.add(
             f"germany:{row.get('level')}",
             series,
@@ -261,6 +282,44 @@ def _series(
     return out
 
 
+def _variants(
+    values: Mapping[str, Mapping[str, Any]], run_list: Sequence[Run]
+) -> list[dict[str, Any]]:
+    """Return each run's variant models with values, as the selector's.
+
+    Each its entry's `key`, its run (`of`), label and colour, and its
+    `checkpoints`: each one's own entry (`nowcasts.variant_id`) and its
+    simulations.
+    """
+    found = {s.rpartition("#")[0] for got in values.values() for s in got}
+    tags = nowcasts.run_tags(run_list)
+    out = []
+    for r in run_list:
+        saved = logs.checkpoints(r.folder) if r.folder is not None else []
+        for model in labels.FINETUNED:
+            key = nowcasts.variant_group(model, r.key)
+            if key not in found:
+                continue
+            tag = tags[r.key] if len(run_list) > 1 else ""
+            out.append(
+                {
+                    "key": key,
+                    "of": r.key,
+                    "label": labels.model_label(model)
+                    + (f", {tag}" if tag else ""),
+                    "color": paperstyle.model_colour(model),
+                    "checkpoints": {
+                        nowcasts.variant_id(
+                            model, split_label(str(s.get("hash")))[0]
+                        ): int(s["n_outbreaks"])
+                        for _, s, _ in saved
+                        if s.get("n_outbreaks")
+                    },
+                }
+            )
+    return out
+
+
 def payload(
     run_list: Sequence[Run],
     references: Sequence[Reference],
@@ -270,9 +329,10 @@ def payload(
 ) -> dict[str, Any]:
     """Return the overview's data.
 
-    `groups`: each group's key, label and why it is missing (empty when
-    it has values); `values`: by group, each series' [value, forecasts
-    scored]; `runs`: each run's key, label and colour; `series`: each
+    `groups`: each group's key, label, score (`SCORES`) and why it is
+    missing (empty when it has values); `values`: by group, each series'
+    [value, forecasts scored]; `runs`: each run's key, label and colour;
+    `variants`: their variant models (`_variants`); `series`: each
     reference series' label and colour; `reference`: the random walk's
     series.
     """
@@ -285,6 +345,7 @@ def payload(
             {
                 "key": g,
                 "label": label,
+                "score": SCORES.get(g.split(":")[0], ""),
                 "missing": "" if by[g] else MISSING.get(g, NO_TABLE),
             }
             for g, label in GROUPS.items()
@@ -294,6 +355,7 @@ def payload(
             {"key": r.key, "label": r.label, "color": r.colour}
             for r in run_list
         ],
+        "variants": _variants(by, run_list),
         "series": _series(by, references),
         "reference": _reference(REFERENCE_MODEL, None, references) or "",
     }
@@ -318,9 +380,9 @@ def section(
         separators=(",", ":"),
     ).replace("</", "<\\/")
     return (
-        "<p class=mut>Relative WIS on the log scale against the random "
-        "walk nowcast, on the forecasts each model shares with the "
-        f"others; below 1 beats it.{tip}</p>"
+        "<p class=mut>Relative WIS (Germany) or CRPS (Ebola) on the log "
+        "scale against the random walk nowcast, on the forecasts each "
+        f"model shares with the others; below 1 beats it.{tip}</p>"
         "<div class=card><div id=ovplot></div>"
         "<div id=ovleg class=leg></div></div>"
         f'<script type="application/json" id=ovdata>{data}</script>'
