@@ -355,8 +355,10 @@ def test_few_cut_blocks_are_held_in_memory(tmp_path, monkeypatch, workers):
     # Threads, whose blocks are counted here as a process's are not.
     monkeypatch.setattr(sl, "ProcessPoolExecutor", ThreadPoolExecutor)
     n, out = _make(tmp_path, monkeypatch, lines, dates, workers)
-    assert n == len(dates) > 100
-    assert [b["cut"] for b in load_blocks(out)] == [d for d, _ in dates]
+    first = sl.validation_start(sl.cut_dates(lines, truth_until), 2)
+    want = [d for d, _ in dates if d >= first or sl.last_target_day(d) < first]
+    assert n == len(want) > 20 * workers
+    assert [b["cut"] for b in load_blocks(out)] == want
     assert most <= 4 * workers
 
 
