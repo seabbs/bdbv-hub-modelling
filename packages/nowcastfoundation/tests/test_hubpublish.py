@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import types
 from pathlib import Path
 from typing import ClassVar
@@ -158,6 +159,8 @@ class _Api:
 
     calls: ClassVar[list[tuple[str, tuple, dict]]] = []
     tags: ClassVar[list[str]] = []
+    files: ClassVar[dict[str, str]] = {}
+    """`sha256sums.txt` by revision."""
 
     def __init__(self, token: str) -> None:
         self.calls.append(("init", (), {"token": token}))
@@ -180,13 +183,28 @@ class _Api:
     def create_tag(self, *args: object, **kwargs: object) -> None:
         self.calls.append(("create_tag", args, kwargs))
 
+    def hf_hub_download(self, _repo: str, name: str, **kwargs: object) -> str:
+        assert name == "sha256sums.txt"
+        path = Path(tempfile.mkdtemp()) / name
+        path.write_text(self.files[str(kwargs["revision"])])
+        return str(path)
+
+    def create_commit(self, repo: str, **kwargs: object) -> object:
+        self.calls.append(("create_commit", (repo,), kwargs))
+        return types.SimpleNamespace(oid="ca4d")
+
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> type[_Api]:
     _Api.calls = []
     _Api.tags = []
+    _Api.files = {}
     fake = types.ModuleType("huggingface_hub")
     fake.HfApi = _Api  # type: ignore[attr-defined]
+    fake.get_token = lambda: None  # type: ignore[attr-defined]
+    fake.CommitOperationAdd = (  # type: ignore[attr-defined]
+        lambda path_in_repo, path_or_fileobj: (path_in_repo, path_or_fileobj)
+    )
     monkeypatch.setitem(sys.modules, "huggingface_hub", fake)
     return _Api
 
@@ -221,11 +239,85 @@ def test_an_upload_needs_a_token(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     api: type[_Api],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv(hp.HF_TOKEN_ENV, raising=False)
     with pytest.raises(SystemExit):
         hp.main([str(checkpoint), str(tmp_path / "o.json")])
     assert not api.calls
+    # Both sources are named.
+    err = capsys.readouterr().err
+    assert "HF_TOKEN" in err
+    assert "hf auth login" in err
+
+
+@pytest.mark.parametrize("env", ["", "hf_env"])
+def test_the_token_is_the_environment_s_else_the_login_s(
+    monkeypatch: pytest.MonkeyPatch, api: type[_Api], env: str
+) -> None:
+    del api
+    monkeypatch.setenv(hp.HF_TOKEN_ENV, env)
+    monkeypatch.setattr(
+        sys.modules["huggingface_hub"], "get_token", lambda: "hf_login"
+    )
+    assert hp.hub_token() == (env or "hf_login")
+
+
+SUMS = "aa  adapter_model.safetensors\n"
+
+
+def _card(tmp_path: Path) -> Path:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "README.md").write_text("new card")
+    (folder / "other.txt").write_text("not uploaded")
+    return folder
+
+
+def test_a_card_is_refreshed_without_moving_the_tag(
+    tmp_path: Path, api: type[_Api]
+) -> None:
+    api.tags = ["slots-abc"]
+    api.files = {"main": SUMS, "slots-abc": SUMS}
+    got = hp.refresh_card(_card(tmp_path), "me/tiny", "slots-abc", "hf_s")
+    assert got == "ca4d"
+    calls = {name: (args, kwargs) for name, args, kwargs in api.calls}
+    assert calls["create_commit"][1]["operations"] == [
+        ("README.md", b"new card")
+    ]
+    assert not {"create_tag", "upload_folder", "create_repo"} & set(calls)
+
+
+def test_a_refreshed_card_leaves_the_sums(
+    tmp_path: Path, api: type[_Api]
+) -> None:
+    # Sums that cover the card would no longer hold, so its line goes.
+    api.tags = ["grid-1"]
+    old = f"bb  README.md\n{SUMS}"
+    api.files = {"main": old, "grid-1": old}
+    hp.refresh_card(
+        _card(tmp_path), "me/sims", "grid-1", "hf_s", repo_type="dataset"
+    )
+    (kwargs,) = [k for name, _, k in api.calls if name == "create_commit"]
+    assert kwargs["repo_type"] == "dataset"
+    assert kwargs["operations"] == [
+        ("README.md", b"new card"),
+        ("sha256sums.txt", SUMS.encode()),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tags", "head", "message"),
+    [([], SUMS, "has no revision"), (["slots-abc"], "cc  x\n", "newer")],
+)
+def test_a_card_of_another_version_is_not_refreshed(
+    tmp_path: Path, api: type[_Api], tags: list[str], head: str, message: str
+) -> None:
+    api.tags = tags
+    api.files = {"main": head, "slots-abc": SUMS}
+    with pytest.raises(ValueError, match=message):
+        hp.refresh_card(_card(tmp_path), "me/tiny", "slots-abc", "hf_s")
+    assert "create_commit" not in [name for name, _, _ in api.calls]
 
 
 def test_a_published_revision_never_moves(

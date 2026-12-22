@@ -118,10 +118,16 @@ def _rounds(tmp_path):
         d = rounds / f"r{r}"
         (d / "sims").mkdir(parents=True)
         (d / "records").mkdir()
-        (d / "manifest.csv").write_text("seed\n")
+        lines = ["seed,counts_sha256,settings_sha256"]
         for seed in (30000 + 100 * r, 30001 + 100 * r):
             _batch(d / "sims", seed, odd=seed % 2 == 1)
             (d / "records" / f"record-{seed}.csv").write_text("r\n")
+            sums = [
+                hashlib.sha256((d / "sims" / name).read_bytes()).hexdigest()
+                for name in (f"counts-{seed}.csv.gz", f"settings-{seed}.csv")
+            ]
+            lines.append(",".join([str(seed), *sums]))
+        (d / "manifest.csv").write_text("\n".join(lines) + "\n")
     return rounds
 
 
@@ -248,6 +254,65 @@ def test_a_round_with_no_record_is_refused(hd, tmp_path):
         hd.build(_config(tmp_path), rounds, tmp_path / "out")
 
 
+def _forget(rounds, r):
+    """Leave a round its batches only, as one whose records are lost."""
+    shutil.rmtree(rounds / f"r{r}" / "records")
+    (rounds / f"r{r}" / "manifest.csv").unlink()
+
+
+def _trained(tmp_path, ids):
+    where = tmp_path / "runs" / "tiny" / "train" / "n8"
+    where.mkdir(parents=True)
+    (where / "outbreaks.txt").write_text("\n".join(ids) + "\n")
+
+
+def test_a_round_with_no_records_is_checked_by_what_a_run_trained_on(
+    hd, tmp_path
+):
+    rounds = _rounds(tmp_path)
+    _forget(rounds, 2)
+    _trained(
+        tmp_path,
+        [f"{s}-{i:04d}" for s in (30200, 30201, 30300) for i in (1, 2)],
+    )
+    folder = hd.build(_config(tmp_path), rounds, tmp_path / "out")
+    card = (folder / "README.md").read_text()
+    assert "Rounds 1 and 3: the SHA-256" in card
+    assert "Round 2: its outbreaks are those" in card
+
+
+@pytest.mark.parametrize("ids", [[], ["30200-0001", "30200-0002"]])
+def test_a_round_with_no_records_no_run_trained_on_is_refused(
+    hd, tmp_path, ids
+):
+    rounds = _rounds(tmp_path)
+    _forget(rounds, 2)
+    if ids:
+        _trained(tmp_path, ids)
+    with pytest.raises(SystemExit, match="no manifest"):
+        hd.build(_config(tmp_path), rounds, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_batch_changed_since_its_manifest_is_refused(hd, tmp_path):
+    rounds = _rounds(tmp_path)
+    path = rounds / "r2" / "sims" / "settings-30201.csv"
+    path.write_text(path.read_text() + "\n")
+    with pytest.raises(SystemExit, match=r"30201.*SHA-256"):
+        hd.build(_config(tmp_path), rounds, tmp_path / "out")
+
+
+def test_the_card_lists_the_published_models_only(hd, tmp_path, monkeypatch):
+    pin = hd.checkpoints.PUBLISHED["tiny"]
+    monkeypatch.setattr(hd.checkpoints, "PUBLISHED", {"tiny": pin})
+    hd.build(_config(tmp_path), _rounds(tmp_path), tmp_path / "out")
+    card = (tmp_path / "out" / "README.md").read_text()
+    assert f"https://huggingface.co/{pin.repo}" in card
+    assert "chronos-3-mini-nowcast" not in card
+    assert "chronos-3-base-nowcast" not in card
+    assert "Models of size mini and base are in training." in card
+
+
 def test_a_batch_whose_files_disagree_is_refused(hd, tmp_path):
     rounds = _rounds(tmp_path)
     path = rounds / "r2" / "sims" / "settings-30200.csv"
@@ -339,7 +404,7 @@ def _run(hd, tmp_path, **kwargs):
 
 def test_a_dry_run_builds_the_folder_only(hd, tmp_path, monkeypatch):
     monkeypatch.setattr(hd.hubpublish, "upload", _no_upload)
-    monkeypatch.delenv(hd.hubpublish.HF_TOKEN_ENV, raising=False)
+    monkeypatch.setattr(hd.hubpublish, "hub_token", lambda: "")
     record = _run(hd, tmp_path, dry_run=True)
     grid = hashlib.sha256((tmp_path / "grid.yaml").read_bytes()).hexdigest()
     folder = tmp_path / "huggingface" / "simulations"
@@ -354,7 +419,7 @@ def test_a_dry_run_builds_the_folder_only(hd, tmp_path, monkeypatch):
 
 def test_an_upload_needs_a_token(hd, tmp_path, monkeypatch):
     monkeypatch.setattr(hd.hubpublish, "upload", _no_upload)
-    monkeypatch.delenv(hd.hubpublish.HF_TOKEN_ENV, raising=False)
+    monkeypatch.setattr(hd.hubpublish, "hub_token", lambda: "")
     with pytest.raises(SystemExit, match=hd.hubpublish.HF_TOKEN_ENV):
         _run(hd, tmp_path, dry_run=False)
     # Nothing is built before the token is checked.
@@ -375,6 +440,22 @@ def test_an_upload_is_the_grid_s_tagged_revision(hd, tmp_path, monkeypatch):
     assert seen == [(folder, REPO, record["tag"], "hf_secret", "dataset")]
     assert record["revision"] == "c0ffee"
     assert "hf_secret" not in str(record)
+
+
+def test_the_card_alone_is_refreshed(hd, tmp_path, monkeypatch):
+    seen = []
+
+    def refresh(folder, repo, tag, token, *, repo_type):
+        seen.append((Path(folder), repo, tag, token, repo_type))
+        return "ca4d"
+
+    monkeypatch.setattr(hd.hubpublish, "upload", _no_upload)
+    monkeypatch.setattr(hd.hubpublish, "refresh_card", refresh)
+    monkeypatch.setenv(hd.hubpublish.HF_TOKEN_ENV, "hf_secret")
+    record = _run(hd, tmp_path, dry_run=False, card_only=True)
+    folder = tmp_path / "huggingface" / "simulations"
+    assert seen == [(folder, REPO, record["tag"], "hf_secret", "dataset")]
+    assert record["card_revision"] == "ca4d"
 
 
 def test_a_built_folder_replaces_the_last(hd, tmp_path):
