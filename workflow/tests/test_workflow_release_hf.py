@@ -72,7 +72,7 @@ def _no_upload(*_: object) -> str:
 def test_a_dry_run_builds_the_repository(staged, monkeypatch):
     ep = _endpoint()
     monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
-    monkeypatch.delenv(ep.hubpublish.HF_TOKEN_ENV, raising=False)
+    monkeypatch.setattr(ep.hubpublish, "hub_token", lambda: "")
     record = ep.release_hf(staged, dry_run=True)
     folder = staged / "huggingface"
     assert record == {
@@ -118,10 +118,10 @@ def test_an_upload_needs_a_repository_of_its_size(staged, monkeypatch):
         ep.release_hf(staged, dry_run=False)
 
 
-def test_an_upload_needs_a_token_from_the_environment(staged, monkeypatch):
+def test_an_upload_needs_a_token(staged, monkeypatch):
     ep = _endpoint()
     monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
-    monkeypatch.delenv(ep.hubpublish.HF_TOKEN_ENV, raising=False)
+    monkeypatch.setattr(ep.hubpublish, "hub_token", lambda: "")
     with pytest.raises(SystemExit, match=ep.hubpublish.HF_TOKEN_ENV):
         ep.release_hf(staged, dry_run=False)
     # Nothing is built before the token is checked.
@@ -155,6 +155,21 @@ def test_an_upload_is_a_tagged_revision_of_its_size_s_repository(
         "hf_secret" in p.read_text(errors="ignore")
         for p in (staged / "huggingface").iterdir()
     )
+
+
+def test_the_card_alone_is_refreshed(staged, monkeypatch):
+    ep = _endpoint()
+    seen = []
+    monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
+    monkeypatch.setattr(
+        ep.hubpublish, "refresh_card", lambda *a: seen.append(a) or "ca4d"
+    )
+    monkeypatch.setenv(ep.hubpublish.HF_TOKEN_ENV, "hf_secret")
+    record = ep.release_hf(staged, dry_run=False, card_only=True)
+    folder = staged / "huggingface"
+    repo = "seabbs/chronos-3-base-nowcast"
+    assert seen == [(folder, repo, "slots-abc123", "hf_secret")]
+    assert record["card_revision"] == "ca4d"
 
 
 def test_a_real_data_checkpoint_is_refused(staged, monkeypatch):
