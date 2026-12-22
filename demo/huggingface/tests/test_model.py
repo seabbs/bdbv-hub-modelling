@@ -115,7 +115,7 @@ def test_the_model_does_not_average_with_the_negated_series(monkeypatch):
     monkeypatch.setattr(
         checkpoints, "load", lambda size: SimpleNamespace(checkpoint=size)
     )
-    monkeypatch.setattr(checkpoints, "_pipeline", lambda checkpoint: loaded)
+    monkeypatch.setattr(checkpoints, "_pipeline", lambda _: loaded)
     ours = model.pipeline.__wrapped__("tiny").options
     assert ours == InferenceOptions(
         context_upsampling=False, symmetric_averaging=False

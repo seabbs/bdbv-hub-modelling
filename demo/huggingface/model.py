@@ -6,16 +6,15 @@ one lag count for the triangle, from its own reporting delays
 each lag as covariates (`layout_block`). The forecast runs through
 `_predict`, which gives the model each row's place, as the adapters'
 learned attention biases need.
-`checkpoints.forecast_triangle` does the same for a triangle in memory but
-hands the pipeline the places too, which Chronos-3 refuses, so it is not
-used here.
+`checkpoints.forecast_triangle` keeps every delay it is given as a lag and
+forecasts at upstream's options, so it is not used here.
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import replace
 from functools import cache
 from typing import Any
 
@@ -39,8 +38,7 @@ if os.environ.get("CPU_CORES", "").isdigit():
 import numpy as np
 import pandas as pd
 
-from nowcastfoundation import forecaster
-from nowcastfoundation.backends import chronos3
+from nowcastfoundation import checkpoints, forecaster
 from nowcastfoundation.backends.runtime import _predict
 from triangle import InputError, Triangle
 
@@ -69,52 +67,22 @@ class RunError(RuntimeError):
     """The model failed; the message is the error's type, never its text."""
 
 
-@dataclass(frozen=True)
-class Pin:
-    """A fine-tuned adapter on the Hugging Face Hub, at one commit."""
-
-    repo: str
-    revision: str
-    checkpoint: str
-
-
-CHECKPOINTS = {
-    "tiny": Pin(
-        "seabbs/chronos-3-tiny-nowcast",
-        "99245f72b2b815aef16c2ebcd01323e6e0655065",
-        "slots-e6100d40e726",
-    ),
-    "mini": Pin(
-        "seabbs/chronos-3-mini-nowcast",
-        "96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc",
-        "slots-7a2ba4b6d801",
-    ),
-}
-"""Each size's adapter. The base model's commit is pinned by the package."""
-
-
-def _installed_code_digest() -> str:
-    """Name the installed code, in place of a digest of the repository's.
-
-    The package reads its own source from a checkout to key its caches of
-    quantiles. A pip install has no checkout, and the demo keeps none.
-    """
-    return "installed"
-
-
-chronos3.code_digest = _installed_code_digest
+CHECKPOINTS = checkpoints.PUBLISHED
+"""Each size's adapter on the Hugging Face Hub, at one commit."""
 
 
 @cache
 def pipeline(size: str) -> Any:
-    """Return a size's fine-tuned pipeline, loaded once and checked."""
-    pin = CHECKPOINTS[size]
-    checkpoint = forecaster.hub_checkpoint(pin.repo, pin.revision)
-    if checkpoint.hash != pin.checkpoint:
-        raise ValueError(
-            f"{pin.repo} holds {checkpoint.hash}, not {pin.checkpoint}."
-        )
-    return forecaster._chronos(checkpoint)
+    """Return a size's fine-tuned pipeline, loaded once and checked.
+
+    It forecasts without symmetric averaging, which mixes in the forecast
+    of the negated series and makes the medians too low.
+    """
+    found = checkpoints.load(size)
+    with checkpoints._settings(os.environ["DEVICE"]):
+        loaded = checkpoints._pipeline(found.checkpoint)
+    loaded.options = replace(loaded.options, symmetric_averaging=False)
+    return loaded
 
 
 def _on_gpu(task: Callable[..., Any]) -> Callable[..., Any]:

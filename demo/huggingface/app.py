@@ -71,10 +71,12 @@ The darker band is the 50% interval and the lighter one the 90% interval.
 Nothing holds the nowcast at or above the count so far, so it can fall below it.
 
 **How well it does.**
-We checked nowcasts at one date in each of about 370 simulated validation outbreaks.
-Mini's 90% intervals held 87% of daily and 88% of weekly counts, and Tiny's 77% and 78%.
-The medians are often too low, most of all for weekly data and Tiny.
-They were below the count already reported for 46% of weeks with Mini and 61% with Tiny (28% and 38% of days).
+We checked nowcasts at one date in each of about 220 simulated validation outbreaks.
+Mini's 90% intervals held 88% of daily and 89% of weekly counts, and Tiny's 87% and 85%.
+For weekly data Mini's medians are often too low.
+They were below the settled count for 58% of weeks, against 46% with Tiny (49% of days with both).
+They were below the count already reported for 36% of weeks with Mini and 27% with Tiny (25% of days with both).
+We turn off Chronos-3's symmetric averaging, which made the medians lower.
 
 **What is estimated.**
 Each date's count as it stands once reports have mostly settled (the delay by which 98% of dates have), so very late reports are left out.
