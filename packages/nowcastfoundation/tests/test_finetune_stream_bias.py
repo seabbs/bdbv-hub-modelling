@@ -1,5 +1,8 @@
 """The trainer's series bias (`finetune.stream --series-bias`)."""
 
+import json
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -191,6 +194,23 @@ def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
     assert delays["max"] == float(n - 1)
     assert delays["mean"] == pytest.approx((n - 1) / 2)
     assert summary["up"]["max"] == 0.0
+
+
+def test_the_logged_values_of_base_s_heads_stay_small():
+    # Each evaluation step logs them in history.json: base has 24 layers
+    # by 16 heads by three pairs.
+    config = SimpleNamespace(num_layers=24, num_heads=16)
+    module = series_bias._bias_module(24, series_bias.PAIRS, 16)
+    model = torch.nn.Module()
+    model.config, model.series_bias = config, module
+    with torch.no_grad():
+        for p in module.parameters():
+            p.copy_(torch.randn(p.shape))
+    summary = fs.bias_summary(model)
+    assert len(json.dumps(summary)) < 12_000
+    values = torch.tensor(summary["up"]["values"])
+    assert values.shape == (24, 16)
+    assert torch.allclose(values, module.up, atol=1e-4)
 
 
 def test_each_group_reports_its_current_rate_by_name():
