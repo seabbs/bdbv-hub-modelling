@@ -94,6 +94,8 @@ rule realdata_blocks_sierra_leone:
         f"{RUN}/real/sierra-leone.pkl",
     log:
         f"{RUN}/logs/real-sierra-leone.log",
+    benchmark:
+        f"{RUN}/benchmarks/realdata_blocks_sierra_leone.tsv"
     # Every nowcast date of the Sierra Leone line list with its truth,
     # daily and weekly, its strata laid out as the grid's systems and cut
     # as the simulated blocks are; the last weeks validate.
@@ -101,6 +103,18 @@ rule realdata_blocks_sierra_leone:
         run=REAL_RUN,
     conda:
         TOOLS_ENV
+    # One cutting worker a core. Each takes over 2 GB on the latest dates,
+    # so two keep the job small.
+    threads: 2
+    # Its last peak; on a cluster at least its measured peak
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/benchmarks/realdata_blocks_sierra_leone.tsv",
+            machine.DEFAULT_MB,
+            like=("run",),
+            cluster=cluster_rule("realdata_blocks_sierra_leone"),
+        ),
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
         # `auto` is what the trainer's card fits for its size
@@ -110,7 +124,7 @@ rule realdata_blocks_sierra_leone:
     shell:
         "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m bdbvhub.sierra_leone_blocks blocks {input.linelist} "
-        "{output} "
+        "{output} --workers {threads} "
         "--block-limit {params.block_limit} > {log} 2>&1"
 
 

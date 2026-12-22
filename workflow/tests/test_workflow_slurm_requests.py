@@ -185,7 +185,7 @@ def test_the_sierra_leone_blocks_ask_for_their_measured_peak():
     assert "benchmark:" in block
     assert "mem_mb=memory.from_benchmark(" in block
     assert f'cluster=cluster_rule("{rule}")' in block
-    assert "\n    threads: 4\n" in block
+    assert "\n    threads: 2\n" in block
     assert "--workers {threads} " in block
 
 
