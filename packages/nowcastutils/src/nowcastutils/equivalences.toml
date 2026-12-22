@@ -534,3 +534,31 @@ test = "packages/nowcastutils/tests/test_stages.py::test_a_module_that_runs_noth
 
 [equivalence.parts]
 "nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
+
+# The share of its training a real-data checkpoint records after its hash
+# is taken (`fraction`) is left out when the hash is recomputed: no
+# settings hash changes.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_realdata_start.py::test_with_no_start_the_checkpoint_is_as_it_was"
+parts = { "nowcastfoundation.finetune.verify:NOT_HASHED" = ["ac26d996baf3e56d", "0e5286a10a80523f"] }
+
+# The real-data trainer may start from another run's reported checkpoint
+# (`--start-from`); without one its steps, checkpoints and settings are
+# as they were.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_realdata_start.py::test_with_no_start_the_checkpoint_is_as_it_was"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.realdata:build_parser" = ["0f838c67e5b618c9", "095ad76cd4bcf3da"]
+"nowcastfoundation.finetune.realdata:check_start" = ["", "11336df27ed31777"]
+"nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "9bf5cde723889ee8"]
+"nowcastfoundation.finetune.realdata:start_adapter" = ["", "4c675f5ffe4fd805"]
+"nowcastfoundation.finetune.stream:init_settings" = ["", "3fec750c17f8878c"]
+"nowcastfoundation.finetune.stream:start_from" = ["", "d3cf0e4a590fff98"]
+"nowcastfoundation.selection:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.selection:SELECTION_FILE" = ["", "741b9443b6cd4526"]
+"nowcastfoundation.selection:_read" = ["", "87ddb60010f65add"]
+"nowcastfoundation.selection:read_selection" = ["", "09b1567b99e919f2"]
+"nowcastfoundation.selection:selected_dir" = ["", "0a5b2f8f13a8db97"]
+"nowcastfoundation.series_bias:_check_loaded" = ["", "93f2975010c48340"]
+"nowcastfoundation.series_bias:adapter_pairs" = ["", "6cc74b52ebc226a1"]

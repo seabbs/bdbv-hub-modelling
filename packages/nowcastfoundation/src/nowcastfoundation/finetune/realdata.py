@@ -33,6 +33,13 @@ adapter, `consumed.txt`), with the blocks it trained on in `blocks.txt`;
 the next resumes from the state kept with it (`--prev OUT/n<N>/state`).
 The workflow verifies, scores and releases them as it does the other
 runs' (`finetune-verify`, `stage`, as `checkpoint-<hash>`).
+
+With `--start-from TRAIN`, another run's train folder, it trains on from
+that run's reported checkpoint (`start_adapter`) in place of base
+Chronos-3, for `foundation_finetuned_real`, the workflow's
+`realdata-finetuned` run. Everything else is as without it. The start's
+hash and its weights' SHA-256 are in each checkpoint's settings, so in
+its hash (`finetune.stream.init_settings`).
 """
 
 from __future__ import annotations
@@ -56,6 +63,7 @@ from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realtasks as rt
 from nowcastfoundation.finetune import stream as fs
 from nowcastfoundation.forecaster import staged_name
+from nowcastfoundation.selection import selected_dir
 from nowcastutils import stages
 
 DATASETS = ("germany", "bdbv", "sierra_leone")
@@ -211,6 +219,40 @@ def prev_batch(prev: Path | None) -> int | None:
     return None if batch is None else int(batch)
 
 
+def start_adapter(run: Path | None) -> Path | None:
+    """Return the adapter a run's reported checkpoint holds, None for none.
+
+    `run` is its train folder, whose selection record names the
+    checkpoint (`nowcastfoundation.selection.selected_dir`).
+
+    Raises
+    ------
+    FileNotFoundError
+        If the run has not selected its reported checkpoint.
+    """
+    return None if run is None else selected_dir(run) / "finetuned-ckpt"
+
+
+def check_start(state: Mapping[str, Any] | None, start: Any) -> None:
+    """Stop if a resumed state was trained from another start.
+
+    `start` is this run's entry of `finetune.stream.init_settings`, None
+    from base Chronos-3.
+
+    Raises
+    ------
+    SystemExit
+        If the state's start is not `start`.
+    """
+    if state is None or state.get("init_adapter") == start:
+        return
+    raise SystemExit(
+        f"the state to resume has the start {state.get('init_adapter')}, "
+        f"not {start}: move the run's train folder aside to train it again "
+        "from the new start"
+    )
+
+
 def checkpoint_steps(total: int, prefixes: Sequence[int]) -> dict[int, int]:
     """Return each checkpoint's step: its thousandths of `total` steps."""
     return {n: round(n * total / WHOLE) for n in prefixes}
@@ -312,6 +354,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-passes", type=int, default=MAX_PASSES)
     parser.add_argument("--until", type=int, required=True)
     parser.add_argument("--prev", type=Path)
+    # The train folder of the run whose reported checkpoint it starts
+    # from; unset, base Chronos-3 with a fresh adapter.
+    parser.add_argument("--start-from", type=Path)
     parser.add_argument("--validation-dates", type=int, default=7)
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
@@ -421,6 +466,11 @@ def main() -> None:
     fs.attach_attention(pretrained, args.series_bias)
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(pretrained, adapter.lora_config(args.series_bias))
+    begin = start_adapter(args.start_from)
+    init = fs.init_settings(begin)
+    if begin is not None:
+        fs.start_from(model, begin)
+        log(f"starting from {begin.parent}: {init['init_adapter']}")
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     # Its batch, timed on this card where auto as the simulation
@@ -505,10 +555,12 @@ def main() -> None:
         "context": ft.CONTEXT,
         "seed": args.seed,
         "note": args.note,
+        **init,
     }
     live = out / "state"
     resume_from(live, args.prev, until)
     state = fs.load_state(live, model, optimiser, scaler)
+    check_start(state, init.get("init_adapter"))
     for group, base_lr in zip(
         optimiser.param_groups,
         (args.learning_rate, args.bias_lr),
@@ -528,6 +580,7 @@ def main() -> None:
             "position": 0,
             "start": start,
             "history": [{"step": 0, "held_out_loss": start["loss"]}],
+            **init,
         }
         log(f"validation loss at the start {start['loss']:.4f}")
     else:

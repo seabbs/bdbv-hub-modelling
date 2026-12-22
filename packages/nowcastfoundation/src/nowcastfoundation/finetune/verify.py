@@ -57,6 +57,7 @@ NOT_HASHED = (
     "code_variant",
     "trainer_code",
     "batch_tuning",
+    "fraction",
 )
 """Settings written after the hash is taken."""
 
