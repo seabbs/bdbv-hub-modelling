@@ -97,16 +97,95 @@ def test_repeated_rows_are_added_and_said():
     assert any("added together" in n for n in tri.notes)
 
 
-def test_new_reports_that_never_fall_are_said_to_look_like_totals():
-    days = pd.date_range("2026-03-01", periods=20).strftime("%Y-%m-%d")
-    rows = [
-        (days[t], days[t + d], 10 + d)
-        for t in range(20)
-        for d in range(5)
-        if t + d < 20
+def as_totals(rows, every=False):
+    """The rows as totals so far, for every date in every release if asked."""
+    seen, out = {}, []
+    for release in sorted({r[1] for r in rows}):
+        now = [r for r in rows if r[1] == release]
+        for a, _, c, *_ in now:
+            seen[a] = seen.get(a, 0) + c
+        dates = sorted(seen) if every else [r[0] for r in now]
+        out += [(a, release, seen[a]) for a in dates]
+    return out
+
+
+def same(one, other):
+    assert one.step == other.step
+    np.testing.assert_array_equal(one.reported, other.reported)
+    np.testing.assert_array_equal(one.partial, other.partial)
+
+
+@pytest.mark.parametrize("every", [False, True])
+def test_totals_are_converted_when_they_are_revised_down(every):
+    rows = [*daily(), ("2026-03-02", "2026-03-06", -7)]
+    tri = tr.read(csv(as_totals(rows, every)), cumulative=True)
+    same(tri, tr.read(csv(rows)))
+    assert tri.partial[0, 1, 2:5].tolist() == [27, 27, 20]
+
+
+@pytest.mark.parametrize("every", [False, True])
+def test_totals_are_converted_when_a_report_date_is_missing(every):
+    # No release on the 10th, so its reports come out on the 11th.
+    def moved(day):
+        return "2026-03-11" if day == "2026-03-10" else day
+
+    rows = {}
+    for a, b, c in daily():
+        rows[a, moved(b)] = rows.get((a, moved(b)), 0) + c
+    rows = [(a, b, c) for (a, b), c in rows.items()]
+    tri = tr.read(csv(as_totals(rows, every)), cumulative=True)
+    same(tri, tr.read(csv(rows)))
+    assert np.isnan(tri.partial[0, 8, 1])
+    assert tri.partial[0, 8, 2] == 27
+
+
+def weekly(offsets=(0, 3, 8)):
+    """Weeks whose reports come out some days after each week's end."""
+    ends = pd.date_range("2026-01-03", periods=14, freq="7D")
+    return [
+        (str(e.date()), str((e + pd.Timedelta(days=k)).date()), 9 - k)
+        for e in ends
+        for k in offsets
+        if e + pd.Timedelta(days=k) <= ends[-1]
     ]
-    assert any("totals" in n for n in tr.read(csv(rows)).notes)
-    assert not any("totals" in n for n in tr.read(csv(daily())).notes)
+
+
+@pytest.mark.parametrize("every", [False, True])
+def test_weekly_totals_given_within_a_week_are_converted(every):
+    rows = weekly()
+    tri = tr.read(csv(as_totals(rows, every)), cumulative=True)
+    same(tri, tr.read(csv(rows)))
+    assert tri.step == "week"
+    # Two releases in the first week, then one in the next.
+    assert tri.partial[0, 0, :3].tolist() == [15, 16, 16]
+
+
+def test_totals_by_location_are_converted_apart():
+    head = "reference_date,report_date,count,location"
+    rows = [(*r, p) for p in "BA" for r in as_totals(daily())]
+    tri = tr.read(csv(rows, head), cumulative=True)
+    assert tri.reported[:, 0].tolist() == [27, 27]
+    assert tri.partial[1, 0, :3].tolist() == [10, 19, 27]
+
+
+def test_a_total_below_zero_is_said_plainly():
+    rows = [*as_totals(daily()), ("2026-03-01", "2026-03-09", -1)]
+    with pytest.raises(tr.InputError, match="total .* below zero.*new repo"):
+        tr.read(csv(rows), cumulative=True)
+
+
+def test_totals_read_as_new_reports_are_pointed_out():
+    # Totals can be revised down, so a few falls do not clear them.
+    rows = [*daily(30, 6), ("2026-03-02", "2026-03-09", -7)]
+    totals = csv(as_totals(rows))
+    assert any("look like totals" in n for n in tr.read(totals).notes)
+    assert tr.read(totals, cumulative=True).notes == []
+    assert tr.read(csv(rows)).notes == []
+
+
+def test_new_reports_read_as_totals_are_pointed_out():
+    notes = tr.read(csv(daily(30, 6)), cumulative=True).notes
+    assert any("look like new reports" in n for n in notes)
 
 
 @pytest.mark.parametrize(

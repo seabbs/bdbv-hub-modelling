@@ -45,6 +45,25 @@ def test_a_run_gives_a_plot_a_table_and_a_csv():
     assert len(out) == 17 * len(model.LEVELS)
 
 
+def test_changing_what_the_counts_are_changes_an_example_with_it():
+    name = next(iter(app.EXAMPLES))
+    total = app.example(app.EXAMPLES[name], app.TOTAL)
+    assert app.reformat(EXAMPLE, name, app.TOTAL) == total
+    assert app.reformat(total, name, app.NEW) == EXAMPLE
+    # The visitor's own data are theirs to change.
+    assert app.reformat("mine", None, app.TOTAL) == "mine"
+    assert app.reformat(EXAMPLE + "2026", name, app.TOTAL) == EXAMPLE + "2026"
+
+
+@pytest.mark.usefixtures("quick")
+def test_an_example_of_totals_runs_as_the_same_counts_do():
+    text = app.example("simulated-daily", app.TOTAL)
+    message, figure, *_ = app.run(text, app.TOTAL, 2, "Tiny")
+    want, same, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    assert message == want
+    assert figure.to_json() == same.to_json()
+
+
 def test_bad_data_gives_its_message_and_nothing_else():
     message, *rest = app.run("a,b\n1,2", app.NEW, 2, "Tiny")
     assert "Missing column" in message
