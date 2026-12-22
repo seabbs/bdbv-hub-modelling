@@ -364,12 +364,15 @@ score:
     shards: 8
 
 hub_rounds:
-  # The hub rounds report (rules/report.smk): our last this many submitted
-  # rounds against every hub team.
+  # The hub rounds report (rules/report.smk): every hub round, with our
+  # last this many submitted rounds as a view of their own.
   rounds: 4
   # Our models as the fit store holds them for each round, with their
   # zone runs (`fit-store load --models`), beside what we submitted.
-  models: [randomwalknowcast]
+  models: [renewalbvd, randomwalknowcast, randomwalk, foundation]
+  # The size of the fine-tuned Chronos-3 the fit store holds for every
+  # round (CHRONOS_SIZE in .github/workflows/fit-store.yml).
+  foundation_size: tiny
 
 ft_check:
   # The BDBV foundation-model check (rules/report.smk, bdbvhub.ftcheck):

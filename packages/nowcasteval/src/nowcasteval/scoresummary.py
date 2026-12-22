@@ -197,24 +197,18 @@ def summary_rows(
         ]
         for r in cols.itertuples(index=False)
     ]
-    weeks_of = [
-        {
-            "label": label,
-            "horizons": [
-                h
-                for h in sorted(set(horizons))
-                if (low is None or h >= low) and (high is None or h <= high)
-            ],
-        }
+    weeks_of = {
+        label: [
+            h
+            for h in sorted(set(horizons))
+            if (low is None or h >= low) and (high is None or h <= high)
+        ]
         for label, (low, high) in (week_groups or {}).items()
-    ]
-    rounds_of = [
-        {
-            "label": label,
-            "rounds": [origins.index(o) for o in chosen if o in origins],
-        }
+    }
+    rounds_of = {
+        label: [origins.index(o) for o in chosen if o in origins]
         for label, chosen in (round_groups or {}).items()
-    ]
+    }
     out: dict[str, object] = {
         "models": [
             {
@@ -249,15 +243,19 @@ def summary_rows(
             pools,
             pool_of,
             [k for k, _, _, rel in metrics if rel],
-            [g["horizons"] for g in weeks_of],
-            [g["rounds"] for g in rounds_of],
+            list(weeks_of.values()),
+            list(rounds_of.values()),
             min_cells or {},
         ),
     }
     if weeks_of:
-        out["week_groups"] = weeks_of
+        out["week_groups"] = [
+            {"label": k, "horizons": v} for k, v in weeks_of.items()
+        ]
     if rounds_of:
-        out["round_groups"] = rounds_of
+        out["round_groups"] = [
+            {"label": k, "rounds": v} for k, v in rounds_of.items()
+        ]
     if min_cells:
         out["min_cells"] = dict(min_cells)
     if energy is not None:

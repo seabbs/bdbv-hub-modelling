@@ -36,7 +36,8 @@ def _candidates(root: Path, size: str, tag: str, current: bool = True):
     checkpoint = {"tag": tag, "hash": "slots-abc", "size": size}
     body = base64.b64encode(json.dumps(checkpoint).encode()).decode()
     meta = {"model": "foundation", "origin": AS_OF, "key": "k1",
-            "status": "ok", "fitted_at": "2026-12-22", "commit": "c"}  # fmt: skip
+            "status": "ok", "fitted_at": "2026-12-22",
+            "commit": "c"}  # fmt: skip
     empty = pd.DataFrame()
     store.write_fit(
         root,

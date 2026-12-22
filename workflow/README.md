@@ -600,8 +600,12 @@ Hub reports are not part of `all`.
 - `delay_reference`: the reporting delays in the German development half, the BDBV hub's releases and the Sierra Leone Ebola line list, onset to sample test by district (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
 - `german_report`: a run's checkpoints against zero-shot and randomwalknowcast on the German development half (`<ROOT>/runs/<run>/reports/german/`).
   Zero-shot is at the run's Chronos-3 size: the reference unit `reference` at base, `reference-<size>` at another size, which its runs' reports and tables read. `reference-<size>` runs randomwalknowcast and the zero-shot models, as `reference` does, so its files hold every model its runs are compared with.
-- `hub_rounds`: our last `hub_rounds.rounds` hub rounds against every hub team (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
+- `hub_rounds`: our submissions and stored models against every hub team, over every hub round (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
+  Weeks ahead and past weeks are scored apart, by scale.
+  Our last `hub_rounds.rounds` submitted rounds are a view of their own.
+  A model has a relative score only where it shares enough cells with `seabbs-rwnowcast` (`MIN_CELLS` in `hub_rounds_report.py`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
+  Those models are the fit store's fits of the current code for each round, marked `(current code)`, with the fine-tuned model at `hub_rounds.foundation_size`.
   They rerun when `workflow/scripts/hub_watch.sh` sees the hub's data commit move.
 - `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over git with no login or GitHub API read (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
@@ -610,6 +614,8 @@ Hub reports are not part of `all`.
 - `rt_check`: the Rt check of a stored renewal fit before its `wk R_t` is submitted (`bdbvhub rt-check`).
 - `this_round`: this week's candidates' forecasts against the data, the gate's pick and the renewal fits' convergence (`<ROOT>/hub/this-round.html`, built by `this_round_report`).
   `this_round_inputs` downloads the latest Submit run's artefacts and the fit store.
+  `foundation` is the forecast the submission picks: the base forecast in the round's checkpoint release, else the small checkpoint's.
+  The page names its size and checkpoint, and is rebuilt when a forecast is added to the release.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 
 Hub reports are copied to `REVIEW_DIR` when it is set.

@@ -292,12 +292,14 @@ properties:
     required:
       - rounds
       - models
+      - foundation_size
     properties:
       rounds:
         $ref: "#/$defs/positive"
       models:
         type: array
         items: {type: string}
+      foundation_size: {enum: [tiny, mini, small, base, large]}
   huggingface:
     description: >-
       publish_hf (rules/publish.smk): dry_run writes the Hub folder without
