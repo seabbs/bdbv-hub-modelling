@@ -255,7 +255,7 @@ def checked(checks: Mapping[int, str]) -> str:
                 "recorded when it was simulated."
                 if check == RECORDED
                 else f"{its} outbreaks are those the run `{check}` trained "
-                "on. No SHA-256 was recorded when simulated."
+                "on. No record of the SHA-256 was kept."
             )
         )
     return "\n".join(lines)
