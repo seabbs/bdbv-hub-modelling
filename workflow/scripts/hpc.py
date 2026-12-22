@@ -108,7 +108,7 @@ CHECKOUT = Path(__file__).parents[2]
 sys.path.insert(0, str(CHECKOUT / "workflow"))
 
 from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
-from flowlib.dashboard import publish, serve  # noqa: E402
+from flowlib.dashboard import publish, serve, site  # noqa: E402
 
 CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
 """The controller job's request: it plans and submits jobs (4 GB), and
@@ -1060,7 +1060,9 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     here every `every` seconds. Where it is here, the folder is served
     as it is, and written here each time while no run writes it
     (`serve.writing`). With `run`, that run's own snapshot is written
-    here; a copy from another host shows every run.
+    here; a copy from another host shows every run. This machine's hub
+    reports are served at `/hub/` (`flowlib.dashboard.site`), with or
+    without a run.
     """
     cfg = localconfig.read()
     there = where(cfg)
@@ -1084,15 +1086,16 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
 
         source = f"from {folder}"
     folder.mkdir(parents=True, exist_ok=True)
+    hub = CHECKOUT / Path(cfg["ROOT"]).expanduser() / "hub"
     address = cfg.get("DASHBOARD_HOST") or "127.0.0.1"
     port = cfg.get("DASHBOARD_PORT") or "8765"
     server = subprocess.Popen(
-        [sys.executable, "-m", "http.server", "-b", address, "-d",
-         str(folder), port]
+        [sys.executable, site.__file__, "-b", address, "-d", str(folder),
+         "--hub", str(hub), port]
     )  # fmt: skip
     print(
         f"http://{address}:{port}/ and /sims/, {source} every "
-        f"{every / 60:g} minutes"
+        f"{every / 60:g} minutes; the hub reports of {hub} at /hub/"
     )
     try:
         while True:

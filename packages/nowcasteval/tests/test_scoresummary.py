@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -9,10 +10,17 @@ import pandas as pd
 import pytest
 
 from nowcasteval.nowcast import relative_crps, relative_energy
-from nowcasteval.scoresummary import skill_key, summary_html, summary_rows
+from nowcasteval.scoresummary import (
+    SKILL_MATCH,
+    shared_cells,
+    skill_key,
+    summary_html,
+    summary_rows,
+)
 from nowcasteval.scoring import pairwise_skill
 
 SUMMARISE = Path(__file__).parents[3] / "docs" / "javascripts" / "summarise.js"
+SUMMARY_JS = SUMMARISE.with_name("scoresummary.js")
 MODELS = ["randomwalk", "a", "b"]
 COLOURS = dict.fromkeys(MODELS, ("#000000", "#ffffff", ""))
 
@@ -478,3 +486,157 @@ def test_bdbv_summaries_and_labels_say_crps() -> None:
     assert _METRIC_LABELS["log_crps"] == "Mean CRPS, log scale"
     assert set(_METRICS) == {"crps", "log_crps", "coverage_90"}
     assert not any("WIS" in v for v in _METRICS.values())
+
+
+def _by_weeks(scores: pd.DataFrame, **more: object) -> dict[str, object]:
+    return summary_rows(
+        scores,
+        MODELS,
+        COLOURS,
+        {},
+        baseline="randomwalk",
+        week_groups={"Weeks ahead": (0, None), "Past weeks": (None, -1)},
+        round_groups={"Last round": ["2026-10-24"]},
+        **more,
+    )
+
+
+@pytest.mark.parametrize(
+    ("weeks", "horizon"), [("Weeks ahead", 0), ("Past weeks", -1)]
+)
+@pytest.mark.parametrize("last", [False, True])
+def test_browser_summary_by_week_and_round_group(
+    weeks: str, horizon: int, last: bool
+) -> None:
+    # The past weeks and the weeks ahead are scored apart, over every
+    # round or a group of rounds, by pairwise_skill on those cells.
+    scores = _scores()
+    data = _by_weeks(scores)
+    group = data["week_groups"][
+        [w["label"] for w in data["week_groups"]].index(weeks)
+    ]
+    assert group["horizons"] == [horizon]
+    assert [g["label"] for g in data["round_groups"]] == ["Last round"]
+    rounds = data["round_groups"][0]["rounds"]
+    assert [data["origins"][i] for i in rounds] == ["2026-10-24"]
+    w = data["week_groups"].index(group)
+    pool = [p["id"] for p in data["pools"]].index("provinces")
+    places = [
+        i for i, p in enumerate(data["places"]) if p["pool"] == "provinces"
+    ]
+    got = _node(
+        data,
+        f"function (r, i) {{ return {places}.includes(r[3]) && "
+        f"d.horizons[i] === {horizon} && "
+        f"({json.dumps(not last)} || {rounds}.includes(r[1])); }}",
+        skill_key("g0" if last else None, f"p{pool}", f"w{w}"),
+    )
+    keep = scores["location"].isin(["CD-IT", "CD-NK"])
+    keep &= scores["horizon"] == horizon
+    if last:
+        keep &= scores["origin"] == "2026-10-24"
+    want = pairwise_skill(
+        scores.loc[keep],
+        "randomwalk",
+        metrics=("crps", "log_crps"),
+        match_on=SKILL_MATCH,
+        rounds="origin",
+    ).set_index("model")
+    assert len(got) == len(MODELS)
+    for row in got:
+        exp = want.loc[MODELS[row["model"]]]
+        assert row["n"] == exp["n"]
+        for k in ("crps", "log_crps"):
+            assert row["rel"][k] == pytest.approx(
+                exp[f"relative_{k}"], rel=1e-8
+            )
+
+
+def test_a_model_with_too_few_shared_cells_has_no_relative_score() -> None:
+    # "b" keeps one national cell of the baseline's: it is left out before
+    # the models are paired, so it moves no other model's skill either.
+    scores = _scores()
+    few = (scores["model"] == "b") & (scores["location"] == "CD")
+    scores = scores.drop(scores.index[few][1:])
+    data = _by_weeks(scores, min_cells={"national": 2})
+    assert data["min_cells"] == {"national": 2}
+    skill = data["skill"][skill_key(None, "p0", None)]["crps"]
+    assert skill[MODELS.index("b")] is None
+    want = pairwise_skill(
+        scores.loc[(scores["location"] == "CD") & (scores["model"] != "b")],
+        "randomwalk",
+        metrics=("crps",),
+        match_on=SKILL_MATCH,
+        rounds="origin",
+    ).set_index("model")
+    assert skill[MODELS.index("a")] == pytest.approx(
+        want.loc["a", "skill_crps"]
+    )
+    # A scale with no minimum keeps every model.
+    assert None not in data["skill"][skill_key(None, "p1", None)]["crps"]
+
+
+def test_shared_cells_are_those_the_baseline_also_has() -> None:
+    scores = _scores()
+    got = shared_cells(scores, "randomwalk", ["location"])
+    assert got.index.equals(scores.index)
+    by = got.groupby([scores["model"], scores["location"]]).first()
+    # randomwalk lacks one week of CD-NK, in all 3 origins and releases.
+    assert by[("a", "CD-NK")] == 3
+    assert by[("a", "CD")] == 6
+
+
+def test_no_groups_leave_the_summary_as_it_was() -> None:
+    data = summary_rows(_scores(), MODELS, COLOURS, {}, baseline="randomwalk")
+    assert not {"week_groups", "round_groups", "min_cells"} & set(data)
+    assert not [k for k in data["skill"] if "w" in k or "g" in k]
+
+
+def test_week_groups_leave_out_scores_over_every_week() -> None:
+    # An energy score is over all of a forecast's horizons, so it cannot
+    # be read beside scores by group of weeks.
+    with pytest.raises(ValueError, match="every horizon"):
+        summary_rows(
+            _scores(),
+            MODELS,
+            COLOURS,
+            {},
+            baseline="a",
+            energy=pd.DataFrame(),
+            week_groups={"Weeks ahead": (0, None)},
+        )
+
+
+def _score_note(data: dict[str, object]) -> str:
+    """The note scoresummary.js shows above its chart."""
+    script = f"""
+      global.window = {{ bdbvToggles: {{ h: null }} }};
+      global.document = {{ addEventListener: function () {{}} }};
+      require({json.dumps(str(SUMMARY_JS))});
+      console.log(window.bdbvScoreNote({json.dumps(data)}, 0));
+    """
+    return subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    ).stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_note_says_raw_means_are_not_comparable() -> None:
+    data: dict[str, object] = {
+        "models": [{"name": "a"}],
+        "baseline": 0,
+        "pools": [{"id": "zones", "label": "Health zones"}],
+    }
+    assert "not comparable" not in _score_note(data)
+    note = _score_note({**data, "min_cells": {"zones": 50}})
+    assert "pairwise relative skill" in note
+    assert "at least 50 (health zones) cells" in note
+    assert (
+        "Means, coverage and bias are over each model's own cells, so they "
+        "are not comparable between models that forecast different cells"
+        in note
+    )
+
+
+def test_no_view_pools_the_groups_of_weeks() -> None:
+    assert "All weeks" not in SUMMARY_JS.read_text()

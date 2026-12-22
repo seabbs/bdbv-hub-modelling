@@ -53,8 +53,9 @@
   }
 
   // The skill key of a selection (scoresummary.skill_key in Python): one
-  // round index or null for every round, "p<pool>" or "x<place>", and a
-  // horizon or undefined for every horizon.
+  // round index, "g<group>" of a round group or null for every round,
+  // "p<pool>" or "x<place>", and a horizon, "w<group>" of a week group or
+  // undefined for every horizon.
   summarise.key = function (round, select, horizon) {
     return (round === null || round === undefined ? "all" : round) + "|" +
       select + "|" + (horizon === null || horizon === undefined ? "all" : horizon);

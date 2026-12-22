@@ -526,6 +526,8 @@ def test_the_dashboard_copies_the_snapshot_from_where_the_run_lives(
     assert sent[0][-1] == f"{copy}/"
     (server,) = served
     assert server[server.index("-d") + 1] == str(copy)
+    # The hub reports are this machine's, wherever the run lives.
+    assert server[server.index("--hub") + 1] == str(tmp_path / "hub")
     assert server[-1] == "8"
 
 

@@ -12,11 +12,13 @@ stylesheet inlined (`page`), each page's data folder beside it
 write (`write_page`).
 
     parts = ["<h1>...</h1>", explorer_html(f"{rel}/x.json", "Forecasts")]
-    write_page(out, page("Title", parts))
+    write_page(out, page("Title", parts, data=data))
 """
 
 from __future__ import annotations
 
+import base64
+import gzip
 import html
 import shutil
 from collections.abc import Mapping, Sequence
@@ -29,8 +31,10 @@ __all__ = [
     "EXPLORER_SCRIPTS",
     "SCHEME",
     "SCORE_SCRIPTS",
+    "SERVE",
     "THEME",
     "data_dir",
+    "held",
     "html_table",
     "page",
     "write_page",
@@ -57,6 +61,13 @@ SCORE_SCRIPTS: Final = (
     "scoresummary.js",
 )
 """The docs scripts the explorer and the score summary need, in order."""
+
+SERVE: Final = (
+    "This chart cannot read its data when the page is opened from disk. "
+    "Serve the page's folder, such as with `python3 -m http.server`, and "
+    "open the page there."
+)
+"""What the charts of a page that does not hold its data show from disk."""
 
 THEME: Final = """
 :root{--md-default-bg-color:#fff;--md-default-fg-color:rgba(0,0,0,.87);
@@ -105,6 +116,7 @@ def page(
     parts: Sequence[str],
     scripts: Sequence[str] = SCORE_SCRIPTS,
     root: Path | str = ".",
+    data: Path | None = None,
 ) -> str:
     """Return a standalone report page.
 
@@ -118,6 +130,10 @@ def page(
         Docs scripts (`docs/javascripts`) to inline, in load order.
     root : pathlib.Path or str
         The repository root, holding `docs/`.
+    data : pathlib.Path, optional
+        The page's data folder (`data_dir`). Its JSON files are held in
+        the page too, gzipped, so that it draws when opened from disk.
+        Without it, each chart opened from disk shows `SERVE`.
 
     Returns
     -------
@@ -126,14 +142,31 @@ def page(
     """
     docs = Path(root) / "docs"
     js = "\n".join((docs / "javascripts" / f).read_text() for f in scripts)
+    tell = "" if data else f' data-serve="{html.escape(SERVE)}"'
     css = (docs / "stylesheets" / "extra.css").read_text()
     return (
         "<!doctype html><html lang=en><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         f"<title>{title}</title><style>{THEME}{css}</style>"
-        f"<body data-md-color-scheme=default><script>{SCHEME}</script>"
+        f"<body data-md-color-scheme=default{tell}><script>{SCHEME}</script>"
         + "\n".join(parts)
+        + (held(data) if data else "")
         + f"<script>{js}</script></body></html>"
+    )
+
+
+def held(data: Path) -> str:
+    """Return a data folder's JSON files as script elements.
+
+    Each is gzipped and in base64, under the path the page reads it at
+    (`getJSON` in `docs/javascripts/toggles.js`).
+    """
+    return "".join(
+        '<script type="application/gzip" '
+        f'data-src="{html.escape(data.name)}/{html.escape(f.name)}">'
+        f"{base64.b64encode(gzip.compress(f.read_bytes(), mtime=0)).decode()}"
+        "</script>"
+        for f in sorted(data.glob("*.json"))
     )
 
 

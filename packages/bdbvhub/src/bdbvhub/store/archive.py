@@ -5,6 +5,8 @@
 candidate would submit for the round, health zones included.
 A stored model forecasts from the fit the store holds, and any other
 candidate is forecast now.
+The stored fit of a round model (`store.ROUND_MODELS`) is its forecast,
+which is used as it is.
 A model that cannot be archived is reported and left out.
 """
 
@@ -174,7 +176,7 @@ def _stored(
     fit, _ = store._choose(root, model, origin, key[(model, origin)])
     if fit is None:
         raise LookupError(f"the store holds no good fit at {origin}")
-    if config and fit.files:
+    if config and fit.files and model not in store.ROUND_MODELS:
         # As `store.unpack` writes it, with a walk's stored forecasts and
         # zone run.
         with tempfile.TemporaryDirectory() as fit_dir:

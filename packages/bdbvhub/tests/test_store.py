@@ -1213,6 +1213,33 @@ def test_a_stored_fit_with_zones_archives_its_own_zones(
     assert call["forecast"] is not None
 
 
+def test_a_round_model_archives_its_stored_forecast(
+    fitted_flat: str,
+    tasks: dict[str, ForecastTask],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # A round model's stored fit is its forecast, with its checkpoint and
+    # copula beside it. The policy gives it a config, but there is no fit
+    # to forecast from, so the archive reads the stored forecast.
+    from bdbvhub.store import archive as store_archive
+
+    monkeypatch.setattr(store, "ROUND_MODELS", (fitted_flat,))
+    root = tmp_path / "store"
+    task = tasks[sorted(tasks)[-1]]
+    fit = store.fit(fitted_flat, task, {}, "c")
+    body = base64.b64encode(b"{}").decode()
+    files = {store.CHECKPOINT_FILE: body, "copula.json": body}
+    store.write_fit(root, dataclasses.replace(fit, files=files))
+    hub = _Hub()
+    store_archive.archive(
+        root, task, task, {fitted_flat: "foundation"}, {}, hub, lambda _: "c"
+    )
+    call = hub.calls[fitted_flat]
+    assert call["config"] is None
+    assert call["forecast"] is not None
+
+
 def test_a_model_that_fails_leaves_the_others_archived(
     fitted_flat: str,
     tasks: dict[str, ForecastTask],

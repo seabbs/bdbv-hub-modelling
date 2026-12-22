@@ -37,14 +37,21 @@ import pandas as pd
 from bdbvhub import compare as hc
 from bdbvhub.reporting import pages
 from bdbvhub.reporting.warn_plots import warnings_figure
-from bdbvhub.store.store import read_fit
+from bdbvhub.store.store import (
+    CHECKPOINT_FILE,
+    FALLBACK_SIZE,
+    read_fit,
+    store_path,
+)
 from nowcastbdbv.data.tidy import load_target
+from nowcasteval.backtest import load_config
 from nowcasteval.explorer import (
     explorer_data,
     explorer_html,
     write_explorer,
 )
 from nowcasteval.plots import comparison_colours, location_names
+from nowcastutils.base import NATIONAL
 
 ROOT = Path(__file__).parents[2]
 
@@ -67,6 +74,50 @@ RT_COLUMNS = {0.05: "q05", 0.25: "q25", 0.5: "q50", 0.75: "q75", 0.95: "q95"}
 """The `wk R_t` levels the explorer draws, as its quantile columns."""
 
 
+def complete_after() -> int:
+    """Return the weeks after which the backtest takes a week as complete."""
+    path = ROOT / "packages" / "nowcastbdbv" / "config" / "backtest.toml"
+    return load_config(path).complete_after_weeks
+
+
+def point_key(weeks: int) -> tuple[str, str]:
+    """Return what the data's filled and hollow points are."""
+    return (
+        f"reported, {weeks} or more weeks before the release",
+        "reported so far, week still filling in (shaded)",
+    )
+
+
+RT_LABEL = "R_t is an estimate, so no counts are drawn here"
+"""What the explorer says of the data on the R_t chart."""
+
+
+def recency(asof: pd.DataFrame, origin: str) -> str:
+    """Say how recent the release's counts are, and that they still rise.
+
+    From the country's counts in the release, `asof`.
+    """
+    total = (
+        asof.loc[asof["location"] == NATIONAL]
+        .assign(week=lambda f: f["target_end_date"].astype(str))
+        .set_index("week")["total"]
+        .sort_index()
+    )
+    last = total.index[-1]
+    before = (
+        f", and {int(total.iloc[-2]):,} for the week before"
+        if len(total) > 1
+        else ""
+    )
+    return (
+        f"The data are the hub's release of {origin}. The last week "
+        f"reported is the week ending {last}. Recent weeks are still "
+        f"filling in as cases are reported late: nationally there are "
+        f"{int(total.iloc[-1]):,} cases so far for the week ending "
+        f"{last}{before}."
+    )
+
+
 def newest_fit(store: Path, model: str, origin: str) -> Any | None:
     """Return the newest good stored fit of a model at an origin."""
     best = None
@@ -83,6 +134,43 @@ def fit_file(fit: Any, name: str) -> bytes | None:
     """Return one of a stored fit's files, decoded."""
     data = fit.files.get(name)
     return None if data is None else base64.b64decode(data)
+
+
+def fine_tuned(
+    store: Path, table: pd.DataFrame, origin: str
+) -> tuple[str, str]:
+    """Return the label of the fine-tuned forecast shown, and a note on it.
+
+    Read from the checkpoint kept with the stored forecast the candidates
+    `table` took, which is the one the submission picks. The small
+    checkpoint's (`FALLBACK_SIZE`), taken when the round's own is not
+    there, is labelled as the fallback. With neither, the label is empty.
+    """
+    pending = (
+        "The round's own fine-tuned forecast is not built yet for this code "
+        "and data. It is added by the first build after it lands."
+    )
+    rows = table.loc[table["model"] == "foundation"]
+    if rows.empty:
+        return "", f"<p><b>{pending}</b></p>"
+    row = rows.iloc[0]
+    fit = read_fit(store_path(store, "foundation", origin, str(row["key"])))
+    made = json.loads(fit_file(fit, CHECKPOINT_FILE) or b"{}")
+    size = str(made.get("size", "unknown size"))
+    which = (
+        f"Chronos-3 {size}, checkpoint {html.escape(str(made.get('hash')))} "
+        f"of release {html.escape(str(made.get('tag')))}."
+    )
+    older = "" if bool(row["current"]) else " It was made by older code."
+    if size == FALLBACK_SIZE:
+        return f"foundation ({size}, fallback)", (
+            f"<p><b>{pending}</b> Until then foundation is the fallback, "
+            f"which the round would submit in its place: {which}{older}</p>"
+        )
+    return f"foundation ({size})", (
+        "<p class=mut>foundation is the round's own fine-tuned forecast, "
+        f"which the round submits: {which}{older}</p>"
+    )
 
 
 def rt_quantiles(
@@ -254,7 +342,7 @@ def build(
     meta = json.loads((run / "run.json").read_text())
     target = load_target(data_dir)
     real = target.loc[target["kind"] == "real"]
-    asof = real.loc[real["vintage"].astype(str) == origin]
+    asof = hc.reported_counts(data_dir, origin)
     names = location_names(real)
     table = pd.read_csv(candidates, dtype={"key": str})
     samples = table.loc[table["output_type"] == "sample"].assign(
@@ -265,10 +353,17 @@ def build(
     shown = [m for m in CANDIDATES if m in set(q["model"])]
     q = q.loc[q["model"].isin(shown)]
     q = q.iloc[q["model"].map(shown.index).argsort(kind="stable")]
-    missing = [m for m in CANDIDATES if m not in shown]
+    # The fine-tuned model has a note of its own.
+    missing = [m for m in CANDIDATES if m not in shown and m != "foundation"]
     teams = team_quantiles(candidates.parent, ref)
     names_t = sorted(set(teams["model"])) if len(teams) else []
-    colours = comparison_colours({m: m for m in shown}, {}, names_t)
+    # The fine-tuned model's label says which forecast is shown.
+    label, tuned = fine_tuned(store, table, origin)
+    labels = {"foundation": label} if label else {}
+    q = q.assign(model=q["model"].replace(labels))
+    colours = comparison_colours(
+        {labels.get(m, m): m for m in shown}, {}, names_t
+    )
     if len(teams):
         q = pd.concat([q, teams], ignore_index=True)
 
@@ -280,11 +375,11 @@ def build(
             q,
             asof.assign(vintage=origin),
             names,
-            0,
+            complete_after(),
             colours,
             truth_vintage=origin,
-            complete_through=origin,
             data_label=f"data as of {origin}",
+            point_key=point_key(complete_after()),
         ),
     )
     rt = rt_quantiles(store, origin, ref, shown)
@@ -301,11 +396,11 @@ def build(
                 truth_vintage=origin,
                 complete_through=origin,
                 unit="Rt",
-                data_label="no data (Rt is not observed)",
+                data_label=RT_LABEL,
             ),
         )
     note = (
-        f"<p class=mut>Not shown, with no good stored fit at {origin}: "
+        f"<p class=mut>Not shown, with no forecast at {origin}: "
         f"{html.escape(', '.join(missing))}.</p>"
         if missing
         else ""
@@ -319,6 +414,7 @@ def build(
         f"{dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC, again when the "
         "run or the fits change. No scores: the round has no truth "
         "yet.</p>",
+        f"<p>{html.escape(recency(asof, origin))}</p>",
         "<h2>What the gate picks</h2>",
         gate_section(run),
         "<h2>Warned locations</h2>",
@@ -329,11 +425,14 @@ def build(
         "as each submitted it (read from the hub; toggle each in the "
         "key). Pick the location (grouped by national, province and "
         "zone), the models and the view.</p>",
+        tuned,
         note,
         explorer_html(f"{rel}/cases.json", "Candidate forecasts"),
         "<h2>wk R_t</h2>",
         "<p class=mut>The renewal candidates' weekly effective "
-        "reproduction number by week of infection, as quantiles.</p>",
+        "reproduction number by week of infection, as quantiles. "
+        "It is an estimate, so no reported counts are drawn here. They are "
+        "in the chart above.</p>",
         explorer_html(f"{rel}/rt.json", "Rt")
         if len(rt)
         else "<p>No stored fit has Rt yet.</p>",
@@ -341,7 +440,8 @@ def build(
         convergence(store, origin),
     ]
     return pages.write_page(
-        out, pages.page("This round", parts, pages.EXPLORER_SCRIPTS, ROOT)
+        out,
+        pages.page("This round", parts, pages.EXPLORER_SCRIPTS, ROOT, data),
     )
 
 
