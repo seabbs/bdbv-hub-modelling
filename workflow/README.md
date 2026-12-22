@@ -25,8 +25,8 @@ Simulation and fine-tuning run on our own CPU and GPU machines, never on CI.
 
 3. **View the dashboards.**
    `task workflow:monitor` serves the job monitor on `MONITOR_HOST:MONITOR_PORT` (default `127.0.0.1`, port 8795).
-   It also serves the fine-tuning dashboard at `/finetune/` and the simulations at `/sims/`.
-   `task workflow:dashboard` serves the fine-tuning dashboard on its own, on `127.0.0.1`, port 8765, by default.
+   It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/sims/` and the hub reports at `/hub/`.
+   `task workflow:dashboard` serves those three on their own, on `127.0.0.1`, port 8765, by default.
    A trainer shows as running while its process is there, and as cutting while it cuts blocks; it is DEAD only when its process is gone.
    While it serves, the dashboard posts an alert line (`NOTIFY`) when a trainer has no process, waits or writes no status for 30 minutes, skips more than 1% of its fp16 steps, or a tick stops or is skipped (`flowlib.dashboard.alerts`).
 
@@ -66,7 +66,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-zenodo WHAT=sims` | Deposit a Zenodo record: `sims`, `checkpoints` or `outputs`. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
-| `task workflow:dashboard` | Serve the run's dashboards here, kept current every 5 minutes, wherever the run lives. |
+| `task workflow:dashboard` | Serve the run's dashboards and this machine's hub reports (`/hub/`) here, kept current every 5 minutes, wherever the run lives. |
 | `task workflow:dashboard-write` | Write both dashboards once as files, where the run lives. |
 | `task workflow:dashboard-publish` | Write, check and upload the dashboard's public copy for the site. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
@@ -601,11 +601,13 @@ Hub reports are not part of `all`.
 - `german_report`: a run's checkpoints against zero-shot and randomwalknowcast on the German development half (`<ROOT>/runs/<run>/reports/german/`).
   Zero-shot is at the run's Chronos-3 size: the reference unit `reference` at base, `reference-<size>` at another size, which its runs' reports and tables read. `reference-<size>` runs randomwalknowcast and the zero-shot models, as `reference` does, so its files hold every model its runs are compared with.
 - `hub_rounds`: our submissions and stored models against every hub team, over every hub round (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
-  Weeks ahead and past weeks are scored apart, by scale.
+  Weeks ahead and past weeks are scored apart, by scale, and never pooled.
+  Relative scores are pairwise relative skill, scaled so `seabbs-rwnowcast` is 1.
+  Means and coverage are over each model's own cells, and the page says they do not compare models.
   Our last `hub_rounds.rounds` submitted rounds are a view of their own.
   A model has a relative score only where it shares enough cells with `seabbs-rwnowcast` (`MIN_CELLS` in `hub_rounds_report.py`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
-  Those models are the fit store's fits of the current code for each round, marked `(current code)`, with the fine-tuned model at `hub_rounds.foundation_size`.
+  Those models are the fit store's fits of the current code for each round, marked `(current code)`, with the fine-tuned model at the size the store holds for past rounds.
   They rerun when `workflow/scripts/hub_watch.sh` sees the hub's data commit move.
 - `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over git with no login or GitHub API read (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
@@ -616,9 +618,12 @@ Hub reports are not part of `all`.
   `this_round_inputs` downloads the latest Submit run's artefacts and the fit store.
   `foundation` is the forecast the submission picks: the base forecast in the round's checkpoint release, else the small checkpoint's.
   The page names its size and checkpoint, and is rebuilt when a forecast is added to the release.
+  Until the base forecast is there it says so, and labels the small checkpoint's as the fallback.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 
 Hub reports are copied to `REVIEW_DIR` when it is set.
+`task workflow:dashboard` serves `hub-rounds.html` and `this-round.html` at `/hub/` (see [Dashboard](#6-dashboard-workflowflowlibdashboard)).
+Each page also holds its own data, so it draws when opened from disk.
 `task workflow:hub-reports` builds both hub reports now, and `task workflow:hub-watch` keeps them current, rebuilding when their inputs move.
 
 ### Ebola hub rounds (`rules/ebola.smk`)
@@ -649,6 +654,7 @@ It is not a Snakemake job, so it never holds the workflow's lock.
 
 - **With a run.** `dashboard.serve: true` (the default) writes both dashboards as files when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`, on every backend alike. It writes `<DASHBOARD_ROOT>/reports/dashboard-snapshot/` every 5 minutes at the lowest priority, swapping each in whole, and stops when the coordinator stops.
 - **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
+- **Hub reports.** `task workflow:dashboard` also serves this machine's two hub reports, `this-round.html` and `hub-rounds.html` in `<ROOT>/hub/`, at `/hub/` (`flowlib.dashboard.site`). It serves those pages and their data folders and nothing else there. It needs no fine-tuning run, and a refresh shows the newest build.
 - **Once.** `task workflow:dashboard-write` writes the snapshot once where the run lives (`RUN=` for one run).
 - **One file.** The rule `dashboard` renders the fine-tuning page as one file, `<ROOT>/reports/dashboard.html`, for a finished run or the record.
 
@@ -992,7 +998,7 @@ A fine-tuning or simulating run starts it if none is serving, and it keeps servi
 On Slurm (`COMPUTE=slurm`) runs report to no monitor and start none.
 The controller runs on a compute node, where `MONITOR_URL` does not reach a monitor the laptop can see, and the plugin cannot send the ids of Slurm's group jobs.
 The dashboard's Workflow section shows a Slurm run's progress instead (see [Dashboard](#6-dashboard-workflowflowlibdashboard)).
-It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/sims/` and a DAG view at `/dag/`.
+It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/sims/`, the hub reports at `/hub/` and a DAG view at `/dag/`.
 
 | Key | What it sets | Default |
 |---|---|---|

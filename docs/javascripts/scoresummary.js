@@ -4,7 +4,7 @@
 // for the scale; data-view="place" draws one group per place, and a place
 // picker narrows the table; data-view="horizon" draws a line per model by
 // horizon. With week_groups in the data, the overall view scores one group
-// of horizons (such as the weeks ahead) at a time, or all weeks.
+// of horizons (such as the weeks ahead) at a time.
 (function () {
   "use strict";
   var T = window.bdbvToggles;
@@ -85,6 +85,24 @@
   }
   window.bdbvEmptyNote = emptyNote;
 
+  // The note above the chart: what a cell and a relative score are and,
+  // where models need a minimum of shared cells as they forecast different
+  // ones, that minimum and which metrics do not compare models.
+  function scoreNote(d, baseline) {
+    var text = "Cells counts a model's own scores: one per place, " +
+      "target week, round and release it forecast. Relative scores are pairwise " +
+      "relative skill (each pair of models compared on the forecasts both made), " +
+      "scaled so " + d.models[baseline].name + " is 1.";
+    if (!d.min_cells) return text;
+    var each = d.pools.filter(function (p) { return d.min_cells[p.id]; })
+      .map(function (p) { return d.min_cells[p.id] + " (" + lower(p.label) + ")"; });
+    return text + " A model has a relative score only where it shares at least " +
+      each.join(", ") + " cells with " + d.models[d.baseline].name + ". " +
+      "Means, coverage and bias are over each model's own cells, so they are " +
+      "not comparable between models that forecast different cells.";
+  }
+  window.bdbvScoreNote = scoreNote;
+
   // Load the summary of one target (data-targets) and draw it, relative to
   // the model called base, if it has one.
   function load(root, target, base) {
@@ -113,16 +131,15 @@
       if (byPlace && p.id === "national") return;
       h("option", { value: p.id }, selScale, p.label);
     });
-    // The first group of weeks is shown first, All weeks listed last.
+    // The groups are never pooled: the first is shown first.
     var selWeeks = null;
     if (view === "overall" && d.week_groups) {
       selWeeks = h("select", {}, h("label", {}, controls, "Weeks "));
       d.week_groups.forEach(function (g, i) { h("option", { value: i }, selWeeks, g.label); });
-      h("option", { value: "all" }, selWeeks, "All weeks");
       selWeeks.addEventListener("change", function () { update(); });
     }
-    // The index of the group of weeks shown, or null for all weeks.
-    function weeks() { return selWeeks && selWeeks.value !== "all" ? +selWeeks.value : null; }
+    // The index of the group of weeks shown, or null without groups.
+    function weeks() { return selWeeks ? +selWeeks.value : null; }
     // One round, a round group of the data or all: the relative scores are
     // computed for these, not for other sets of rounds.
     var rounds = T.roundPicker(controls, d.origins, null, function () { update(); }, true,
@@ -133,21 +150,7 @@
     var hasMap = !!root.dataset.map;
     var mapOn = hasMap ? T.mapToggle(controls, false, function () { drawMap(); }) : null;
     var note = h("p", { class: "explorer-note" }, root);
-    function sayBaseline() {
-      note.textContent = "Cells counts a model's own scores: one per place, " +
-        "target week, round and release it forecast. Relative scores are pairwise " +
-        "relative skill (each pair of models compared on the forecasts both made), " +
-        "scaled so " + d.models[baseline].name + " is 1." + least() +
-        (selWeeks && d.energy ? " Energy scores are over all weeks only." : "");
-    }
-    // The fewest shared cells a relative score needs, by scale.
-    function least() {
-      if (!d.min_cells) return "";
-      var each = d.pools.filter(function (p) { return d.min_cells[p.id]; })
-        .map(function (p) { return d.min_cells[p.id] + " (" + lower(p.label) + ")"; });
-      return " A model has a relative score only where it shares at least " +
-        each.join(", ") + " cells with " + d.models[d.baseline].name + ".";
-    }
+    function sayBaseline() { note.textContent = scoreNote(d, baseline); }
     sayBaseline();
     var panes = h("div", { class: "chart-map" }, root);
     var chartDiv = h("div", {}, panes);
@@ -202,7 +205,6 @@
       metrics.push({ key: "rel_" + m.key, label: "Relative " + lower(m.label), ref: 1, log: true });
     });
     function joint() {
-      if (weeks() !== null) return {};
       var pool = d.pools.map(function (p) { return p.id; }).indexOf(selScale.value);
       var inRounds = summarise.inRounds(rounds.selected());
       return summariseEnergy(d, function (r) {
@@ -319,7 +321,7 @@
       drawMap();
       var chosen = byPlace && selPlace.value !== "all" ?
         [{ i: +selPlace.value }] : places();
-      var j = energy.length && weeks() === null ? joint() : null;
+      var j = energy.length ? joint() : null;
       var k2 = keep(set(chosen));
       table.textContent = "";
       var g2 = chosen.length === 1 && byPlace ? group("x" + chosen[0].i) : group(poolKey());

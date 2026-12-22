@@ -633,7 +633,8 @@ def test_the_note_says_raw_means_are_not_comparable() -> None:
     assert "at least 50 (health zones) cells" in note
     assert (
         "Means, coverage and bias are over each model's own cells, so they "
-        "are not comparable between models" in note
+        "are not comparable between models that forecast different cells"
+        in note
     )
 
 

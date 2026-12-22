@@ -148,6 +148,8 @@ def summary_rows(
     week_groups : mapping of str to (int or None, int or None), optional
         Label to the first and last horizon of a group of weeks the
         overall view offers, None for no limit. No horizon is in two.
+        The overall view then never pools them, so `energy`, whose scores
+        are over every horizon, cannot be given with it.
     round_groups : mapping of str to sequence of str, optional
         Label to the origins of a group of rounds the picker offers.
     min_cells : mapping of str to int, optional
@@ -169,6 +171,11 @@ def summary_rows(
         also `week_groups` (label and horizons), `round_groups` (label and
         origin indices) and `min_cells`.
     """
+    if week_groups and energy is not None:
+        raise ValueError(
+            "energy scores are over every horizon: give no energy with "
+            "week_groups"
+        )
     shown = [m for m in models if m in set(scores["model"])]
     s = scores.loc[scores["model"].isin(shown)]
     origins = sorted(set(s["origin"].astype(str)))

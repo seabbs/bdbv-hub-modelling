@@ -384,8 +384,8 @@ rule hub_comparison:
     # Every hub team's files and ours scored on the same truth, beside
     # `hub_rounds.models` as the fit store holds them for each round, with
     # their zone runs (`fit-store load --models`, then `compare-hub`). The
-    # fine-tuned model is keyed as the fit store's: at
-    # `hub_rounds.foundation_size`, by its run's released checkpoint. The
+    # fine-tuned model is keyed as the fit store's for past rounds: at the
+    # submission's fallback size, by its run's released checkpoint. The
     # data folder is also set as BDBV_DATA_DIR, which the hub's places are
     # read from.
     input:
@@ -405,9 +405,10 @@ rule hub_comparison:
         data=lambda wc, input: Path(input.target[0]).parent,
         out=lambda wc, output: Path(output.scores).parent,
         models=" ".join(config["hub_rounds"]["models"]),
-        size=config["hub_rounds"]["foundation_size"],
     shell:
-        "(export CHRONOS_SIZE={params.size} && "
+        "(CHRONOS_SIZE=$(uv run python -c 'from bdbvhub.store.store "
+        "import FALLBACK_SIZE; print(FALLBACK_SIZE)') && "
+        "export CHRONOS_SIZE && "
         "BDBV_CHRONOS_FT=$(uv run bdbvhub finetuned-checkpoint) && "
         "export BDBV_CHRONOS_FT && "
         "rm -rf {params.out}/store && "

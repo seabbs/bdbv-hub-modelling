@@ -370,9 +370,6 @@ hub_rounds:
   # Our models as the fit store holds them for each round, with their
   # zone runs (`fit-store load --models`), beside what we submitted.
   models: [renewalbvd, randomwalknowcast, randomwalk, foundation]
-  # The size of the fine-tuned Chronos-3 the fit store holds for every
-  # round (CHRONOS_SIZE in .github/workflows/fit-store.yml).
-  foundation_size: tiny
 
 ft_check:
   # The BDBV foundation-model check (rules/report.smk, bdbvhub.ftcheck):

@@ -2,7 +2,7 @@
 
 Reads the `compare-hub` output over the hub's own files (no model of ours
 is run) and writes one page with the docs site's interactive charts
-(`docs/javascripts`): the score summary (`scoresummary.js`), relative to
+(`docs/javascripts`): the score summary (`scoresummary.js`), scaled to
 `seabbs-rwnowcast`, and the forecast explorer (`explorer.js`) with its
 location, round and model controls. Every round is shown, and the last
 `N_ROUNDS` we submitted are a view of the score summary and the tables.
@@ -75,7 +75,7 @@ OURS = {
 """Our hub ids and the model whose colour each takes."""
 
 REFERENCE = "seabbs-rwnowcast"
-"""The hub id every relative score divides by."""
+"""The hub id every relative score is scaled to: its own is 1."""
 
 MATCH = ("reference_date", "truth_vintage", "location", "target_end_date")
 """What makes two models' scores the same cell."""
@@ -296,7 +296,8 @@ def is_ours(name: str) -> bool:
 def small_table(tab: pd.DataFrame) -> str:
     """Return the ranked models of one group of weeks and scale."""
     heads = ["model", "relative WIS", "relative log WIS", "cells", "shared",
-             "rounds", "50% cover", "90% cover"]  # fmt: skip
+             "rounds", "50% cover, own cells",
+             "90% cover, own cells"]  # fmt: skip
     out = ["<table><tr>" + "".join(f"<th>{h}</th>" for h in heads)]
     for r in tab.itertuples():
         name = html.escape(str(r.model))
@@ -429,7 +430,6 @@ def build(
     meta = json.loads((comparison / "summary.json").read_text())
     quantiles = as_submitted(pd.read_csv(comparison / "quantiles.csv.gz"))
     scores = as_submitted(pd.read_csv(comparison / "scores.csv"))
-    energy = as_submitted(pd.read_csv(comparison / "energy.csv"))
     table = (
         pd.read_csv(submissions, dtype=str, keep_default_na=False)
         if submissions.exists()
@@ -467,8 +467,6 @@ def build(
         s = s.assign(
             kind="real", vintage=s["origin"], origin=s["reference_date"]
         )
-        e = labelled(energy.loc[energy["target"] == kind], sizes)
-        e = e.assign(origin=e["reference_date"])
         write_score_chart(
             data / f"scores-{key}.json",
             summary_rows(
@@ -479,7 +477,6 @@ def build(
                 baseline=reference,
                 metrics=METRICS,
                 default_on=models,
-                energy=e,
                 week_groups=WEEKS,
                 round_groups={view: last},
                 min_cells=MIN_CELLS,
@@ -508,9 +505,9 @@ def build(
         tables = score_tables(tab)
         summary.append(scored_text(complete, rounds))
         ours_now = (
-            "<h2>Our models</h2><p class=mut>WIS relative to "
-            "seabbs-rwnowcast, below 1 is better. Too few marks too few "
-            f"shared cells to compare.</p>{ours_table(tab)}"
+            "<h2>Our models</h2><p class=mut>Pairwise relative WIS, "
+            "scaled so seabbs-rwnowcast is 1. Below 1 is better. Too few "
+            f"marks too few shared cells to compare.</p>{ours_table(tab)}"
         )
         if len(recent):
             tables += (
@@ -558,7 +555,9 @@ def build(
         "and week of one round, and only complete weeks count. A model "
         f"has a relative score where it shares {least} with "
         "seabbs-rwnowcast (shared). The others are listed under each "
-        "table and are in no pair.</p>",
+        "table and are in no pair. Coverage is over each model's own "
+        "cells, so it is not comparable between models that forecast "
+        "different cells.</p>",
         tables,
     ]
     return pages.write_page(

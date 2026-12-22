@@ -376,7 +376,7 @@ tasks:
 
   dashboard:
     dir: ..
-    desc: "Serve the dashboard's snapshot here on DASHBOARD_HOST:DASHBOARD_PORT, every run's (RUN= for one), kept current every 5 minutes: copied from the host CLUSTER names, or served from this machine's ROOT, written here while no run writes it"
+    desc: "Serve the dashboard's snapshot here on DASHBOARD_HOST:DASHBOARD_PORT, every run's (RUN= for one), kept current every 5 minutes: copied from the host CLUSTER names, or served from this machine's ROOT, written here while no run writes it; and this machine's hub reports at /hub/"
     cmds:
       - python3 workflow/scripts/hpc.py dashboard --run "{{.RUN}}"
 

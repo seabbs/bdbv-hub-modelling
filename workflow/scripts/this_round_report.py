@@ -37,7 +37,12 @@ import pandas as pd
 from bdbvhub import compare as hc
 from bdbvhub.reporting import pages
 from bdbvhub.reporting.warn_plots import warnings_figure
-from bdbvhub.store.store import CHECKPOINT_FILE, read_fit, store_path
+from bdbvhub.store.store import (
+    CHECKPOINT_FILE,
+    FALLBACK_SIZE,
+    read_fit,
+    store_path,
+)
 from nowcastbdbv.data.tidy import load_target
 from nowcasteval.explorer import (
     explorer_data,
@@ -88,30 +93,37 @@ def fit_file(fit: Any, name: str) -> bytes | None:
 def fine_tuned(
     store: Path, table: pd.DataFrame, origin: str
 ) -> tuple[str, str]:
-    """Return the size of the fine-tuned forecast shown, and a note on it.
+    """Return the label of the fine-tuned forecast shown, and a note on it.
 
     Read from the checkpoint kept with the stored forecast the candidates
-    `table` took. Both are empty when it holds none.
+    `table` took, which is the one the submission picks. The small
+    checkpoint's (`FALLBACK_SIZE`), taken when the round's own is not
+    there, is labelled as the fallback. With neither, the label is empty.
     """
+    pending = (
+        "The round's own fine-tuned forecast is not built yet for this code "
+        "and data. It is added by the first build after it lands."
+    )
     rows = table.loc[table["model"] == "foundation"]
     if rows.empty:
-        return "", ""
+        return "", f"<p><b>{pending}</b></p>"
     row = rows.iloc[0]
     fit = read_fit(store_path(store, "foundation", origin, str(row["key"])))
     made = json.loads(fit_file(fit, CHECKPOINT_FILE) or b"{}")
     size = str(made.get("size", "unknown size"))
-    why = (
-        "It is the base forecast in the round's own release, which the "
-        "round submits."
-        if size == "base"
-        else "The round's release holds no base forecast for this code and "
-        "data, so the round submits the small checkpoint's."
+    which = (
+        f"Chronos-3 {size}, checkpoint {html.escape(str(made.get('hash')))} "
+        f"of release {html.escape(str(made.get('tag')))}."
     )
     older = "" if bool(row["current"]) else " It was made by older code."
-    return size, (
-        f"<p class=mut>foundation is the fine-tuned Chronos-3 {size}, "
-        f"checkpoint {html.escape(str(made.get('hash')))} of release "
-        f"{html.escape(str(made.get('tag')))}. {why}{older}</p>"
+    if size == FALLBACK_SIZE:
+        return f"foundation ({size}, fallback)", (
+            f"<p><b>{pending}</b> Until then foundation is the fallback, "
+            f"which the round would submit in its place: {which}{older}</p>"
+        )
+    return f"foundation ({size})", (
+        "<p class=mut>foundation is the round's own fine-tuned forecast, "
+        f"which the round submits: {which}{older}</p>"
     )
 
 
@@ -295,12 +307,13 @@ def build(
     shown = [m for m in CANDIDATES if m in set(q["model"])]
     q = q.loc[q["model"].isin(shown)]
     q = q.iloc[q["model"].map(shown.index).argsort(kind="stable")]
-    missing = [m for m in CANDIDATES if m not in shown]
+    # The fine-tuned model has a note of its own.
+    missing = [m for m in CANDIDATES if m not in shown and m != "foundation"]
     teams = team_quantiles(candidates.parent, ref)
     names_t = sorted(set(teams["model"])) if len(teams) else []
-    # The fine-tuned model's label carries the size shown.
-    size, tuned = fine_tuned(store, table, origin)
-    labels = {"foundation": f"foundation ({size})"} if size else {}
+    # The fine-tuned model's label says which forecast is shown.
+    label, tuned = fine_tuned(store, table, origin)
+    labels = {"foundation": label} if label else {}
     q = q.assign(model=q["model"].replace(labels))
     colours = comparison_colours(
         {labels.get(m, m): m for m in shown}, {}, names_t

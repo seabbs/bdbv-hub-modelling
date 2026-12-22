@@ -107,7 +107,8 @@ def test_coverage_is_marked_as_each_model_s_own_cells(report):
     assert ahead.index(MINE) < ahead.index(REF) < ahead.index(RERUN)
 
 
-def test_no_size_or_checkpoint_is_set_by_hand(report):
+def test_no_size_or_checkpoint_is_set_by_hand():
+    pytest.importorskip("bdbvhub")
     import yaml
 
     from bdbvhub.store.store import FALLBACK_SIZE
