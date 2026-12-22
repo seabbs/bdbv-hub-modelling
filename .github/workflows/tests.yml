@@ -89,6 +89,7 @@ jobs:
       integration: ${{ steps.reach.outputs.integration }}
       full: ${{ steps.reach.outputs.full }}
       chronos: ${{ steps.reach.outputs.chronos }}
+      forecast-install: ${{ steps.reach.outputs.forecast-install }}
       r-live: ${{ steps.reach.outputs.r-live }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,6 +146,8 @@ jobs:
             tests packages/*/tests | sort)
           torch=$(printf '%s|' "${gated[@]}" | sed 's/|$//; s/\./\\./g')
           tier "^(packages/nowcastfoundation/|${torch})" chronos
+          # A pip install of what a forecast needs.
+          tier '^(packages/(nowcastutils|nowcastbaselines|nowcastfoundation)/(src/|pyproject\.toml)|\.github/scripts/forecast_install\.py)' forecast-install
           # The code R checks live, the R cases and the live tests; and
           # every push to next, so each merge is checked against R.
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/next ]; then
@@ -407,6 +410,35 @@ jobs:
           printf '%s\n' "${files[@]}"
           uv run --no-sync pytest -q -m "" -n auto --dist loadfile \
             --durations=30 "${files[@]}"
+
+  # What a forecast with a published checkpoint needs, installed with pip
+  # on Python 3.12 (the newest Hugging Face's ZeroGPU Spaces run), without
+  # the workspace, its lock file or the `train` extra.
+  forecast-install:
+    name: Pip install and forecast on Python 3.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: plan
+    if: ${{ needs.plan.outputs.forecast-install == 'true' }}
+    env:
+      DEVICE: cpu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install with pip
+        run: |
+          uv venv --no-project --seed --python 3.12 forecast
+          forecast/bin/python -m pip install \
+            --extra-index-url https://download.pytorch.org/whl/cpu \
+            ./packages/nowcastutils ./packages/nowcastbaselines \
+            ./packages/nowcastfoundation \
+            chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"
+      - name: Forecast with the published tiny model
+        # Outside the checkout, so the packages come from the install.
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$GITHUB_WORKSPACE/forecast/bin/python" -I \
+            "$GITHUB_WORKSPACE/.github/scripts/forecast_install.py"
 
   # Live checks against the R packages our code stands in for
   # (tests/model/r_live.py): epinowcast's own Stan functions and
