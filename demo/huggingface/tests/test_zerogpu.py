@@ -70,9 +70,10 @@ def test_a_model_failure_leaves_the_task_without_its_text(monkeypatch):
 
 
 def test_a_failed_task_raises_its_type_alone(monkeypatch):
-    import model
     from test_model import simulated
 
+    import model
+
     monkeypatch.setattr(model, "_quantiles", lambda *_: "RuntimeError")
-    with pytest.raises(model.RunError, match="^RuntimeError$"):
+    with pytest.raises(model.RunError, match=r"^RuntimeError$"):
         model.forecast(simulated(), 1, "tiny")

@@ -130,6 +130,12 @@ CSS = """
 #csv-text textarea { font-family: ui-monospace, monospace; font-size: 12px; }
 """
 
+GPU_BUSY = {
+    "ZeroGPUQuotaExceeded": "**No GPU time left.** Hugging Face gives each visitor a few minutes a day. Sign in to Hugging Face for more, or try again tomorrow.",
+    "ZeroGPUQueueTimeout": "**The GPUs are busy.** Please try again in a few minutes.",
+}
+"""What to say when ZeroGPU gives no GPU, by its error's type."""
+
 Result = tuple[str, go.Figure | None, pd.DataFrame | None, str]
 
 
@@ -201,7 +207,12 @@ def run(text: str, counts: str, weeks: float, size: str) -> Result:
         return f"**Please check the data.** {escape(str(err))}", None, None, ""
     except Exception as err:
         # The error's text can hold the data, so only its type is logged.
-        log.error("a run failed: %s", type(err).__name__)
+        kind = (
+            str(err) if isinstance(err, model.RunError) else type(err).__name__
+        )
+        log.error("a run failed: %s", kind)
+        if kind in GPU_BUSY:
+            return GPU_BUSY[kind], None, None, ""
         return (
             "**Something went wrong** and there is no result. Please "
             f"[open an issue]({REPO}/issues) without attaching your data.",
@@ -214,7 +225,12 @@ def run(text: str, counts: str, weeks: float, size: str) -> Result:
 def build() -> gr.Blocks:
     """Return the page, showing the first example's run."""
     first = next(iter(EXAMPLES.values()))
-    message, figure, table, quantiles = run(example(first), NEW, 2, "Tiny")
+    # On ZeroGPU a run needs a visitor's GPU time, so none is made here.
+    message, figure, table, quantiles = (
+        ("Press Run to nowcast the example.", None, None, "")
+        if model.ZERO
+        else run(example(first), NEW, 2, "Tiny")
+    )
     with gr.Blocks(
         title="Nowcast a reporting triangle", analytics_enabled=False
     ) as page:
@@ -287,4 +303,6 @@ def build() -> gr.Blocks:
 
 
 if __name__ == "__main__":
+    if model.ZERO:
+        model.preload()
     build().launch(css=CSS, ssr_mode=False, footer_links=["gradio"])

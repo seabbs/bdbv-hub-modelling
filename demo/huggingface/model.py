@@ -14,12 +14,24 @@ used here.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-# The package never guesses the device; the Space has only a CPU.
-os.environ.setdefault("DEVICE", "cpu")
+ZERO = os.environ.get("SPACES_ZERO_GPU", "").lower() in ("1", "t", "true")
+"""Whether this is a ZeroGPU Space, by the flag the `spaces` package reads."""
+
+if ZERO:
+    # Before torch, which it patches so models can be placed on a GPU that
+    # is only lent for each call.
+    import spaces
+
+# The package never guesses the device.
+os.environ.setdefault("DEVICE", "cuda" if ZERO else "cpu")
+if ZERO:
+    # As on the CPU, so both kinds of Space give the same numbers.
+    os.environ.setdefault("PRECISION", "fp32")
 # A Space names its share of the host's cores, which torch does not read.
 if os.environ.get("CPU_CORES", "").isdigit():
     os.environ.setdefault("TORCH_THREADS", os.environ["CPU_CORES"])
@@ -47,6 +59,14 @@ COLUMNS = (
 
 MAX_SERIES = 500
 """Most series of one block: each location's count and its lags."""
+
+
+GPU_SECONDS = 15
+"""Longest GPU time asked of ZeroGPU for a run; it counts the time used."""
+
+
+class RunError(RuntimeError):
+    """The model failed; the message is the error's type, never its text."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +117,32 @@ def pipeline(size: str) -> Any:
     return forecaster._chronos(checkpoint)
 
 
+def _on_gpu(task: Callable[..., Any]) -> Callable[..., Any]:
+    """Run a function on ZeroGPU's card, or as it is on any other host."""
+    return spaces.GPU(duration=GPU_SECONDS)(task) if ZERO else task
+
+
+@_on_gpu
+def _quantiles(size: str, block: Any, horizon: int) -> np.ndarray | str:
+    """Return the block's quantiles, or the type of the error met.
+
+    ZeroGPU runs this in a process of its own, which logs the traceback of
+    an error that leaves it. It is given counts and place codes, not names.
+    """
+    try:
+        (q,) = _predict(pipeline(size), [block], horizon, np.array(LEVELS))
+        q = q.float().cpu().numpy() if hasattr(q, "cpu") else np.asarray(q)
+    except Exception as err:
+        return type(err).__name__
+    return np.sort(q, axis=-1)
+
+
+def preload() -> None:
+    """Load every size, as ZeroGPU needs before the first call."""
+    for size in CHECKPOINTS:
+        pipeline(size)
+
+
 def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
     """Nowcast the steps still filling in and forecast `ahead` more.
 
@@ -119,6 +165,8 @@ def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
     ------
     InputError
         If the block is over `MAX_SERIES`.
+    RunError
+        If the model fails.
     """
     n = len(tri.dates)
     n_places = len(tri.places)
@@ -152,9 +200,9 @@ def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
     codes = [f"P{i + 1}" for i in range(n_places)]
     block = forecaster.layout_block(padded, "ragged", codes, start)
     horizon = len(dates) - start
-    (q,) = _predict(pipeline(size), [block], horizon, np.array(LEVELS))
-    q = q.float().cpu().numpy() if hasattr(q, "cpu") else np.asarray(q)
-    q = np.sort(q, axis=-1)
+    q = _quantiles(size, block, horizon)
+    if isinstance(q, str):
+        raise RunError(q)
     steps = np.arange(start, len(dates)) - (n - 1)
     index = pd.MultiIndex.from_product(
         [tri.places, steps, LEVELS],

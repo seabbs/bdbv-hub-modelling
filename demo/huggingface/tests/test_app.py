@@ -116,3 +116,15 @@ def test_two_places_run_end_to_end():
     tri = simulated()
     out = model.forecast(tri, 7, "tiny")
     assert set(out["location"]) == {"A", "B"}
+
+
+def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
+    class ZeroGPUQuotaExceeded(Exception):  # noqa: N818
+        """As the `spaces` package names it."""
+
+    def fail(*_):
+        raise ZeroGPUQuotaExceeded("60s requested")
+
+    monkeypatch.setattr(model, "forecast", fail)
+    message, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    assert "No GPU time left" in message
