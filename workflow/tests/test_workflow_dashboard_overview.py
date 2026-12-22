@@ -203,7 +203,8 @@ def test_a_model_missing_a_group_is_missing_there(tmp_path):
 
 
 def test_a_group_with_no_table_is_missing_and_says_why(tmp_path):
-    got = _payload(tmp_path, cache=tmp_path / "none")
+    rs, refs, _ = _fixture(tmp_path)
+    got = overview.payload(rs, refs, tmp_path / "none", [], "R")
     by = {g["key"]: g for g in got["groups"]}
     # The validation table scores no random walk nowcast.
     assert "random walk" in by["validation"]["missing"]
@@ -212,9 +213,10 @@ def test_a_group_with_no_table_is_missing_and_says_why(tmp_path):
     assert by["ebola:national"]["missing"] == ""
     shutil.rmtree(tmp_path / "a" / "scores")
     shutil.rmtree(tmp_path / "b" / "scores")
-    got = _payload(tmp_path, cache=tmp_path / "none")
+    got = overview.payload(rs, refs, tmp_path / "none", [], "R")
     by = {g["key"]: g for g in got["groups"]}
-    assert by["ebola:national"]["missing"]
+    assert by["ebola:national"]["missing"] == overview.NO_TABLE
+    assert "ebola:national" not in got["values"]
 
 
 def test_a_zero_shot_at_another_size_is_its_sized_series(tmp_path):

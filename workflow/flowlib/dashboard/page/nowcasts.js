@@ -329,7 +329,10 @@ function draw(){
  $("ghzl").hidden=!(C.ranges||[]).length;var hr=HZR();
  $("ghz").innerHTML=(C.ranges||[]).map(function(r){return '<option value="'+r[0]+'"'+(hr&&r[0]==hr[0]?' selected':'')+'>'+(r[3]||r[0])+' ('+(r[1]===null?'':r[1])+' to '+(r[2]===null?'':r[2])+' days)</option>'}).join("");
  $("gtgt").innerHTML=(C.targets||[]).map(function(v){return '<option value="'+v+'"'+(v==TGT()?' selected':'')+'>'+tlab(v)+'</option>'}).join("");
- chips();locBtns();plots();save()}
+ chips();locBtns();plots();save();share()}
+// Each run's chosen checkpoints' simulations, for the overview (page/overview.js).
+function share(){var o={};RUNS.forEach(function(r){o[r.key]=chosen(r.key).map(function(id){var m=C.meta.find(function(x){return x.id==id});return m?m.n:null}).filter(function(n){return n})});
+ if(JSON.stringify(o)===JSON.stringify(window.ftChosenN||null))return;window.ftChosenN=o;window.dispatchEvent(new Event("ftchosen"))}
 function build(){
  if(DSS.length>1){$("gdsl").hidden=false;$("gds").innerHTML=DSS.map(function(d){return '<option value="'+d.key+'"'+(d.key==S.ds?' selected':'')+'>'+d.label+(d.empty?' (no nowcasts yet)':'')+'</option>'}).join("");
   $("gds").onchange=function(){S.ds=this.value;C=cur();S.locs=C.locs.length?[C.locs[0]]:[];S.oi=ORI().length-1;S.latest=true;$("gsl").max=Math.max(0,S.oi);draw()}}

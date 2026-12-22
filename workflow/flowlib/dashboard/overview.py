@@ -1,0 +1,319 @@
+"""One overview of relative skill across the validation set, Germany and Ebola.
+
+Each model's pairwise relative WIS on the log scale (sample CRPS for
+Ebola), scaled to the random walk nowcast (`REFERENCE_MODEL`), by group:
+the synthetic validation set, Germany's levels and Ebola's levels
+(`GROUPS`). Read from the score tables the workflow writes, never
+rescored here:
+
+- Germany: the scoring cache's score table (`scores.read`) and each
+  run's own (`RUN_TABLE`), `rel_log_wis` on the cells every model in
+  the table shares (`nowcastgermany.checkpoint.germany_rows`).
+- Ebola: the reference models' skill tables in the scoring cache and
+  each run's checkpoints' (`EBOLA_SKILL`), `rel_log_crps` from
+  `nowcasteval.scoring.pairwise_skill` on the forecasts the models
+  share (`bdbvhub.devunit.skill_rows`).
+- The validation set: its table (`page.VALIDATION_SCORES`) scores no
+  random walk nowcast, so the group is missing (`MISSING`).
+
+A checkpoint is `<run>#<simulations>`; a reference its selector key,
+at a Chronos-3 size other than the default `<key>@<size>`
+(`nowcasts.sized`). A group with no table is missing, with why.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from nowcasteval import labels
+
+from . import logs, nowcasts, paperstyle
+from .runs import Classifier, Reference, Run
+
+REFERENCE_MODEL = "randomwalknowcast"
+"""The model every value is scaled to: every dataset has it."""
+
+GROUPS: dict[str, str] = {
+    "validation": "Synthetic validation",
+    "germany:national": "Germany national",
+    "germany:age": "Germany by age",
+    "germany:states": "Germany by state",
+    "ebola:national": "Ebola national",
+    "ebola:provinces": "Ebola provinces",
+}
+"""The groups, in page order: the levels the score tables have."""
+
+MISSING = {
+    "validation": "the validation table scores no random walk nowcast",
+}
+"""Why a group has no values where its tables do not give them."""
+
+NO_TABLE = "no score table yet"
+"""Why a group with no table written has no values."""
+
+RUN_TABLE = "reports/checkpoint-scores.csv"
+"""A run's own German table (workflow rule run_table)."""
+
+EBOLA_SKILL = "ebola-skill"
+"""The Ebola skill tables' folder: the reference models' in the scoring
+cache, each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
+
+GERMAN_TARGET = "7day"
+"""The German view scored: the hub's 7-day sums."""
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    try:
+        with path.open() as f:
+            return list(csv.DictReader(f))
+    except FileNotFoundError:
+        return []
+
+
+def _num(v: Any) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and x > 0 else None
+
+
+def _count(v: Any) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _sizes(run: Run) -> dict[str, int]:
+    """Return a run's checkpoints' simulations by name (`n<N>`)."""
+    if run.folder is None:
+        return {}
+    out = {}
+    for name, s, _ in logs.checkpoints(run.folder):
+        n = s.get("n_outbreaks")
+        out[name] = int(n) if n else int(name[1:] or 0)
+    return out
+
+
+def _reference(
+    model: str, size: str | None, references: Sequence[Reference]
+) -> str | None:
+    """Return a reference model's series at Chronos-3 size `size`.
+
+    A configured reference's key, else `model:<name>` for a model
+    `nowcasteval.labels` names; sized for Chronos-3's own models.
+    """
+    row = {"model": model, "checkpoint": "zero-shot"}
+    key = next((r.key for r in references if r.matches(row)), None)
+    if key is None:
+        if not nowcasts.known(model):
+            return None
+        key = f"model:{model}"
+    if not model.startswith(nowcasts.SIZED_MODELS):
+        return key
+    return nowcasts.sized(key, size)
+
+
+class _Values:
+    """Values by group and series: the first one given is kept."""
+
+    def __init__(self) -> None:
+        self.by: dict[str, dict[str, list[float | int]]] = {
+            g: {} for g in GROUPS
+        }
+
+    def add(self, group: str, series: str | None, value: Any, n: Any) -> None:
+        v = _num(value)
+        if group not in self.by or series is None or v is None:
+            return
+        self.by[group].setdefault(series, [round(v, 4), _count(n)])
+
+
+def _german_row(row: Mapping[str, str], rule: str) -> bool:
+    return (
+        row.get("study") == "germany"
+        and row.get("rule") == rule
+        and (row.get("target") or GERMAN_TARGET) == GERMAN_TARGET
+        and not (row.get("layout") or "").strip()
+    )
+
+
+def german(
+    values: _Values,
+    run_list: Sequence[Run],
+    references: Sequence[Reference],
+    score_rows: Iterable[Mapping[str, str]],
+    rule: str,
+) -> None:
+    """Add Germany's values: each run's own table, then the cache's."""
+    for r in run_list:
+        if r.folder is None:
+            continue
+        for row in _rows(Path(r.folder) / RUN_TABLE):
+            if not _german_row(row, rule):
+                continue
+            ck = row.get("checkpoint", "")
+            if ck == "zero-shot":
+                series = _reference(row.get("model", ""), r.size, references)
+            else:
+                series = f"{r.key}#{_count(row.get('outbreaks'))}"
+            values.add(
+                f"germany:{row.get('level')}",
+                series,
+                row.get("rel_log_wis"),
+                row.get("n"),
+            )
+    which = Classifier(run_list, references)
+    keys = {r.key for r in references}
+    for row in score_rows:
+        if not _german_row(row, rule):
+            continue
+        series = which.series(row)
+        if series is None and row.get("checkpoint") == "zero-shot":
+            series = _reference(row.get("model", ""), None, references)
+        elif series is not None and series not in keys:
+            series = f"{series}#{_count(row.get('outbreaks'))}"
+        values.add(
+            f"germany:{row.get('level')}",
+            series,
+            row.get("rel_log_wis"),
+            row.get("n"),
+        )
+
+
+def ebola(
+    values: _Values,
+    run_list: Sequence[Run],
+    references: Sequence[Reference],
+    cache: Path,
+) -> None:
+    """Add Ebola's values: the reference models', then each checkpoint's."""
+    folder = Path(cache) / EBOLA_SKILL
+    for path in sorted(folder.glob(f"{nowcasts.REFERENCE}*.csv")):
+        size = nowcasts.folder_size(path.stem)
+        for row in _rows(path):
+            values.add(
+                f"ebola:{row.get('level')}",
+                _reference(row.get("model", ""), size, references),
+                row.get("rel_log_crps"),
+                row.get("n"),
+            )
+    for r in run_list:
+        if r.folder is None:
+            continue
+        sizes = _sizes(r)
+        for path in sorted(
+            Path(r.folder, "scores", EBOLA_SKILL).glob("n*.csv")
+        ):
+            n = sizes.get(path.stem) or _count(path.stem[1:])
+            for row in _rows(path):
+                model = row.get("model", "")
+                if model == path.stem:
+                    series = f"{r.key}#{n}"
+                elif model == REFERENCE_MODEL:
+                    series = _reference(model, r.size, references)
+                else:
+                    continue
+                values.add(
+                    f"ebola:{row.get('level')}",
+                    series,
+                    row.get("rel_log_crps"),
+                    row.get("n"),
+                )
+
+
+def _series(
+    values: Mapping[str, Mapping[str, Any]],
+    references: Sequence[Reference],
+) -> dict[str, dict[str, str]]:
+    """Return each reference series' label and colour, as the selector's."""
+    refs = {r.key: r for r in references}
+    out = {}
+    for got in values.values():
+        for s in got:
+            if "#" in s or s in out:
+                continue
+            base, size = nowcasts.unsized(s)
+            if base in refs:
+                label = nowcasts.zero_shot_label(refs[base], size)
+                colour = refs[base].colour
+            else:
+                model = base.removeprefix("model:")
+                label = labels.model_label(model)
+                if model.startswith(nowcasts.SIZED_MODELS):
+                    label = nowcasts.size_label(label, size)
+                colour = paperstyle.model_colour(model)
+            out[s] = {"label": label, "color": colour}
+    return out
+
+
+def payload(
+    run_list: Sequence[Run],
+    references: Sequence[Reference],
+    cache: Path,
+    score_rows: Iterable[Mapping[str, str]],
+    rule: str,
+) -> dict[str, Any]:
+    """Return the overview's data.
+
+    `groups`: each group's key, label and why it is missing (empty when
+    it has values); `values`: by group, each series' [value, forecasts
+    scored]; `runs`: each run's key, label and colour; `series`: each
+    reference series' label and colour; `reference`: the random walk's
+    series.
+    """
+    values = _Values()
+    german(values, run_list, references, score_rows, rule)
+    ebola(values, run_list, references, cache)
+    by = values.by
+    return {
+        "groups": [
+            {
+                "key": g,
+                "label": label,
+                "missing": "" if by[g] else MISSING.get(g, NO_TABLE),
+            }
+            for g, label in GROUPS.items()
+        ],
+        "values": {g: v for g, v in by.items() if v},
+        "runs": [
+            {"key": r.key, "label": r.label, "color": r.colour}
+            for r in run_list
+        ],
+        "series": _series(by, references),
+        "reference": _reference(REFERENCE_MODEL, None, references) or "",
+    }
+
+
+def section(
+    run_list: Sequence[Run],
+    references: Sequence[Reference],
+    cache: Path,
+    score_rows: Iterable[Mapping[str, str]],
+    rule: str,
+    tip: str = "",
+    script: str = "",
+) -> str:
+    """Return the overview section: its note, chart, key and data.
+
+    `tip` is the note's info marker and `script` the page's chart
+    script (page/overview.js).
+    """
+    data = json.dumps(
+        payload(run_list, references, cache, score_rows, rule),
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
+    return (
+        "<p class=mut>Relative WIS on the log scale against the random "
+        "walk nowcast, on the forecasts each model shares with the "
+        f"others; below 1 beats it.{tip}</p>"
+        "<div class=card><div id=ovplot></div>"
+        "<div id=ovleg class=leg></div></div>"
+        f'<script type="application/json" id=ovdata>{data}</script>'
+        f"<script>{script}</script>"
+    )
