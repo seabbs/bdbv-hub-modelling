@@ -1,13 +1,14 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Use our fine-tuned Chronos-3 on your own reporting triangle.
 
-`load` downloads a checkpoint release of seabbs/bdbv-hub-modelling, the
-main fine-tuning run's or a pinned one, and checks each adapter
-file against the release's `sha256sums.txt`. `forecast_triangle` gives a
+`load` downloads a checkpoint, a size's from the Hugging Face Hub
+(`PUBLISHED`) or a release of seabbs/bdbv-hub-modelling, and checks each
+adapter file against its `sha256sums.txt`. `forecast_triangle` gives a
 reporting triangle to Chronos-3 as the `foundation` model does and
 returns quantiles of each row's settled count, the count it was trained
 on (as reported by its 98% reporting delay), for the rows still being
 reported and for rows ahead.
+Both work from a pip install, with no checkout of the repository.
 See the "Using the fine-tuned Chronos-3" docs page.
 Needs the Chronos-3 dependency group (`uv sync --group chronos`).
 
@@ -17,21 +18,74 @@ not change any stored fit's key.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import contextlib
+import os
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 
 from nowcastfoundation import forecaster as foundation
+from nowcastfoundation.backends import chronos3
+from nowcastfoundation.backends.runtime import _predict
 from nowcastfoundation.forecaster import Checkpoint, HubTriangle
+from nowcastutils import codekey
 
-__all__ = ["FineTunedChronos", "forecast_triangle", "load"]
+__all__ = [
+    "PUBLISHED",
+    "FineTunedChronos",
+    "Published",
+    "forecast_triangle",
+    "load",
+]
 
 COLUMNS = ("place", "reference", "step", "quantile_level", "value")
 """Columns of `forecast_triangle`'s output."""
+
+MAIN_RELEASE: Final = "checkpoint-finetuned"
+"""The main fine-tuning run's release, `"latest"` in a pip install, which
+has no configuration to name the run."""
+
+
+@dataclass(frozen=True)
+class Published:
+    """A fine-tuned adapter on the Hugging Face Hub, pinned.
+
+    Attributes
+    ----------
+    repo : str
+        The repository id, `<owner>/<name>`.
+    revision : str
+        The commit read.
+    hash : str
+        The checkpoint that commit holds, `slots-<settings hash>`.
+    """
+
+    repo: str
+    revision: str
+    hash: str
+
+
+PUBLISHED: Final[Mapping[str, Published]] = {
+    "tiny": Published(
+        "seabbs/chronos-3-tiny-nowcast",
+        "99245f72b2b815aef16c2ebcd01323e6e0655065",
+        "slots-e6100d40e726",
+    ),
+    "mini": Published(
+        "seabbs/chronos-3-mini-nowcast",
+        "96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc",
+        "slots-7a2ba4b6d801",
+    ),
+}
+"""Each Chronos-3 size's published adapter, which `load` takes by size."""
+
+DEFAULT: Final = "mini"
+"""The size `load` takes by default, the largest in `PUBLISHED`."""
 
 
 @dataclass(frozen=True)
@@ -52,15 +106,17 @@ class FineTunedChronos:
     adapter: Path
 
 
-def load(spec: str = "latest") -> FineTunedChronos:
+def load(spec: str = DEFAULT) -> FineTunedChronos:
     """Download a fine-tuned checkpoint and check its SHA-256.
 
     Parameters
     ----------
     spec : str
+        A Chronos-3 size of `PUBLISHED`, such as `"tiny"`, read from the
+        Hugging Face Hub at its pinned commit, `DEFAULT` unless given;
         `"latest"`, the main fine-tuning run's released checkpoint (its
-        release `checkpoint-<run>`), a run's release such as
-        `"checkpoint-finetuned"`, or a settings hash, staged on this
+        release `checkpoint-<run>`); a run's release such as
+        `"checkpoint-finetuned"`; or a settings hash, staged on this
         machine or held by the main run's release.
 
     Returns
@@ -75,20 +131,77 @@ def load(spec: str = "latest") -> FineTunedChronos:
     Raises
     ------
     LookupError
-        If no checkpoint of the main fine-tuning run is released.
+        If the size has no published adapter, or no checkpoint of the
+        main fine-tuning run is released.
     FileNotFoundError
-        If the release lacks an asset.
+        If the release or repository lacks a file.
     ValueError
-        If an adapter file's SHA-256 is not the one in the release's
-        `sha256sums.txt`, or the release holds another checkpoint.
+        If an adapter file's SHA-256 is not the one in its
+        `sha256sums.txt`, or it is of another checkpoint than the one
+        pinned.
     ConnectionError
-        If GitHub cannot be reached. Set `GH_TOKEN` or `GITHUB_TOKEN` to
-        avoid the anonymous rate limit.
+        If GitHub or the Hub cannot be reached. Set `GH_TOKEN` or
+        `GITHUB_TOKEN` to avoid GitHub's anonymous rate limit.
     """
-    checkpoint = foundation.resolve_checkpoint(spec)
+    if spec in PUBLISHED:
+        checkpoint = _published(PUBLISHED[spec])
+    elif spec in chronos3.SIZES:
+        raise LookupError(
+            f"no fine-tuned adapter of size {spec} is published; the sizes "
+            f"published are {', '.join(PUBLISHED)}."
+        )
+    else:
+        if spec == "latest" and not _checkout():
+            spec = MAIN_RELEASE
+        checkpoint = foundation.resolve_checkpoint(spec)
     return FineTunedChronos(
         checkpoint, foundation.finetuned_adapter(checkpoint)
     )
+
+
+def _published(pin: Published) -> Checkpoint:
+    """Return a published checkpoint, once it is the one pinned."""
+    checkpoint = foundation.hub_checkpoint(pin.repo, pin.revision)
+    if checkpoint.hash != pin.hash:
+        raise ValueError(
+            f"{pin.repo}@{pin.revision} holds the checkpoint "
+            f"{checkpoint.hash}, not {pin.hash}."
+        )
+    return checkpoint
+
+
+def _checkout() -> bool:
+    """Return whether the package runs from a checkout of the repository."""
+    return (codekey.PACKAGES / "nowcastfoundation" / "src").is_dir()
+
+
+def _installed_code() -> str:
+    """Name the installed code by the package's version."""
+    return f"nowcastfoundation-{metadata.version('nowcastfoundation')}"
+
+
+@contextlib.contextmanager
+def _settings(device: str | None) -> Iterator[None]:
+    """Run on `device`, with or without a checkout.
+
+    The device is `device`, else `DEVICE`, else the CPU. A pipeline is
+    named by a digest of the code it runs, read from the checkout's
+    source (`chronos3.code_digest`). A pip install has none, so there it
+    is named by the package's version.
+    """
+    held = os.environ.get("DEVICE")
+    digest = chronos3.code_digest
+    os.environ["DEVICE"] = device or held or "cpu"
+    if not _checkout():
+        chronos3.code_digest = _installed_code
+    try:
+        yield
+    finally:
+        chronos3.code_digest = digest
+        if held is None:
+            del os.environ["DEVICE"]
+        else:
+            os.environ["DEVICE"] = held
 
 
 def _pipeline(checkpoint: Checkpoint | None) -> Any:
@@ -177,8 +290,9 @@ def _references(index: pd.Index, horizon: int) -> list[Any]:
 def forecast_triangle(
     triangle: pd.DataFrame | Mapping[str, pd.DataFrame],
     horizon: int = 0,
-    model: str | FineTunedChronos | None = "latest",
+    model: str | FineTunedChronos | None = DEFAULT,
     quantile_levels: Sequence[float] | None = None,
+    device: str | None = None,
 ) -> pd.DataFrame:
     """Nowcast and forecast a reporting triangle with Chronos-3.
 
@@ -196,7 +310,9 @@ def forecast_triangle(
         one column per delay from 0, holding the counts first reported at
         that delay. Row t of T is reported up to delay T - 1 - t; later
         cells are ignored and may be NaN. A mapping gives several places,
-        each the same rows and delays, forecast as one group.
+        each the same rows and delays, forecast as one group. A place
+        named with another's name and a "-" before its own (`N-1` in `N`)
+        is read as part of it.
     horizon : int
         Rows to forecast past the last.
     model : str, FineTunedChronos or None
@@ -204,6 +320,9 @@ def forecast_triangle(
         pretrained Chronos-3.
     quantile_levels : sequence of float, optional
         Levels to return, Chronos-3's own by default.
+    device : str, optional
+        `cpu`, `cuda` or `mps`; by default the environment variable
+        `DEVICE`, else `cpu`.
 
     Returns
     -------
@@ -247,15 +366,16 @@ def forecast_triangle(
     checkpoint = (
         model.checkpoint if isinstance(model, FineTunedChronos) else model
     )
-    pipeline = _pipeline(checkpoint)
-    # Sorted, so the quantiles (sorted below) keep their levels.
-    levels = sorted(
-        pipeline.quantiles if quantile_levels is None else quantile_levels
-    )
     length = len(tri.times) - start
-    (q,), _ = pipeline.predict_quantiles(
-        [dict(group)], prediction_length=length, quantile_levels=levels
-    )
+    with _settings(device):
+        pipeline = _pipeline(checkpoint)
+        # Sorted, so the quantiles (sorted below) keep their levels.
+        levels = sorted(
+            pipeline.quantiles if quantile_levels is None else quantile_levels
+        )
+        # Not the pipeline alone: the group attention and the adapter's
+        # biases need each row's place, which `_predict` gives them.
+        (q,) = _predict(pipeline, [group], length, np.asarray(levels))
     q = q.float().cpu().numpy() if hasattr(q, "cpu") else np.asarray(q)
     q = np.sort(q, axis=-1)
     n_rows = len(index)

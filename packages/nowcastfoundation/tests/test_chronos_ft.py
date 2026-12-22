@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import runpy
@@ -15,6 +16,7 @@ import pytest
 
 from nowcastfoundation import checkpoints as chronos_ft
 from nowcastfoundation import forecaster as foundation
+from nowcastfoundation.backends import chronos3
 
 CHRONOS3_CONFIG = json.dumps(
     {"base_model_name_or_path": "amazon/chronos-3-base"}
@@ -49,7 +51,7 @@ def releases(
 
 @pytest.mark.usefixtures("releases")
 def test_load_takes_the_main_run_s_checkpoint(tmp_path: Path) -> None:
-    model = chronos_ft.load()
+    model = chronos_ft.load("latest")
     assert model.checkpoint.hash == "new"
     assert model.adapter == tmp_path / "cache" / "checkpoint-finetuned"
     sums = dict(model.checkpoint.sha256)
@@ -323,3 +325,21 @@ def test_published_sizes_are_the_configured_repositories() -> None:
         for key in ("revision", "hash"):
             assert table[key] in ("", getattr(pin, key))
     assert conf["run"] in chronos_ft.MAIN_RELEASE
+
+
+def test_the_default_is_the_largest_published_size() -> None:
+    order = [s for s in chronos3.SIZES if s in chronos_ft.PUBLISHED]
+    assert order[-1] == chronos_ft.DEFAULT
+
+
+def test_latest_is_the_main_run_s_release_without_a_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = []
+    monkeypatch.setattr(chronos_ft, "_checkout", lambda: False)
+    monkeypatch.setattr(
+        foundation, "resolve_checkpoint", functools.cache(seen.append)
+    )
+    monkeypatch.setattr(foundation, "finetuned_adapter", lambda _: tmp_path)
+    chronos_ft.load("latest")
+    assert seen == ["checkpoint-finetuned"]
