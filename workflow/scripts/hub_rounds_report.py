@@ -562,7 +562,7 @@ def build(
         tables,
     ]
     return pages.write_page(
-        out, pages.page("Hub rounds", parts, pages.SCORE_SCRIPTS, ROOT)
+        out, pages.page("Hub rounds", parts, pages.SCORE_SCRIPTS, ROOT, data)
     )
 
 
