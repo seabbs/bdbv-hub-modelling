@@ -1,0 +1,52 @@
+---
+title: Nowcast a Reporting Triangle
+colorFrom: blue
+colorTo: yellow
+sdk: gradio
+sdk_version: 6.34.0
+python_version: "3.13"
+app_file: app.py
+license: mit
+short_description: Nowcasts from reporting triangles with Chronos-3
+suggested_hardware: cpu-basic
+models:
+  - seabbs/chronos-3-tiny-nowcast
+  - seabbs/chronos-3-mini-nowcast
+  - amazon/chronos-3-tiny
+  - amazon/chronos-3-mini
+preload_from_hub:
+  - amazon/chronos-3-tiny config.json,model.safetensors 2e83f1493447bff4ff28c9e810298afca3d52273
+  - amazon/chronos-3-mini config.json,model.safetensors 5cb6b99d5bc3d8c2817dd54045e683835aba4746
+  - seabbs/chronos-3-tiny-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt 99245f72b2b815aef16c2ebcd01323e6e0655065
+  - seabbs/chronos-3-mini-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt 96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc
+tags:
+  - nowcasting
+  - forecasting
+  - epidemiology
+  - time-series
+---
+
+# Nowcast a reporting triangle
+
+Recent counts of cases look low because reports are still coming in.
+This Space estimates what they will be once the reports are in (a nowcast) and goes on past the last report (a forecast).
+It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simulated outbreaks in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
+
+## Limits
+
+- This is a research demo, not a tool for clinical or public health decisions on its own.
+- The adapters were trained on simulated outbreaks only, so real reporting may differ from anything they have seen.
+- It takes at most 10 locations, 365 days or weeks and 40,000 rows.
+
+## Your data
+
+The browser reads your file and sends its text to the Space, which uses it in memory for the one run and then drops it.
+It is not saved or logged.
+Do not give data that could identify anyone.
+
+## Examples and licences
+
+`examples/simulated-daily.csv` and `examples/simulated-weekly.csv` are simulated outbreaks that were not used in training.
+`examples/german-hospitalisations.csv` holds German COVID-19 hospitalisations for three age groups as reported by 1 December 2021, from the Robert Koch Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub).
+The rows were cut to those dates and put in the demo's columns.
+The code is under the MIT licence, and the models are under Apache-2.0.
