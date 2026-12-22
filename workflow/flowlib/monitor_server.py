@@ -1,7 +1,8 @@
 """The monitor's server: Panoptes, with the workflow's DAG beside it.
 
 It is each machine's one entry: the fine-tuning dashboard is served under
-`/finetune/` and the simulations under `/sims/` (`add_finetune`).
+`/finetune/`, the simulations under `/sims/` and the hub reports at
+`/hub/` (`add_finetune`).
 
 Panoptes (`panoptes-ui`) shows each run's jobs; `/dag/` adds the rule
 graph and job DAG of the targets `MONITOR_DAG` names (flowlib.dag),
@@ -55,6 +56,8 @@ LINK = (
     '<i class="nav-icon icon-graph"></i>Fine-tuning</a>'
     '<a class="nav-link" href="/sims/">'
     '<i class="nav-icon icon-chart"></i>Simulations</a>'
+    '<a class="nav-link" href="/hub/">'
+    '<i class="nav-icon icon-globe"></i>Hub reports</a>'
     '<a class="nav-link" href="/dag/">'
     '<i class="nav-icon icon-share"></i>DAG</a>'
 )
@@ -426,7 +429,8 @@ def add_finetune(app, cfg: Mapping[str, str]) -> None:
     DASHBOARD_HOST:DASHBOARD_PORT, by default this machine only, with
     the fine-tuning dashboard at `/` and the simulations at `/sims/`;
     each request under `/finetune/` or `/sims/` is passed to it, so the
-    monitor's port is the one entry.
+    monitor's port is the one entry. `/hub/` goes to `/finetune/hub/`,
+    the hub reports, whose links are relative to the dashboard.
     """
     import urllib.error
     import urllib.request
@@ -472,6 +476,11 @@ def add_finetune(app, cfg: Mapping[str, str]) -> None:
         app.add_url_rule(f"/{prefix}/", f"{prefix}_index", proxied)
         app.add_url_rule(f"/{prefix}/<path:path>", f"{prefix}_path", proxied)
 
+    def hub():
+        return redirect("/finetune/hub/", code=308)
+
+    app.add_url_rule("/hub", "hub_bare", hub)
+    app.add_url_rule("/hub/", "hub_index", hub)
     proxy(
         "finetune",
         "/",

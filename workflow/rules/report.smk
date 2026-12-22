@@ -277,9 +277,10 @@ rule rt_check:
         """
 
 
-# The hub rounds report: our hub submissions against every hub team on
-# the hub's latest data (workflow/scripts/hub_rounds_report.py). It reads
-# the hub's files as submitted and runs no model of ours. It reruns when
+# The hub rounds report: our hub submissions and our stored models against
+# every hub team, over every hub round, on the hub's latest data
+# (workflow/scripts/hub_rounds_report.py). It reads the hub's files as
+# submitted and the fit store, and runs no model of ours. It reruns when
 # <ROOT>/hub/head.txt changes: workflow/scripts/hub_watch.sh writes the
 # hub's data commit there when it moves and then builds `hub_rounds`.
 # Not part of `all`.
@@ -383,6 +384,8 @@ rule hub_comparison:
     # Every hub team's files and ours scored on the same truth, beside
     # `hub_rounds.models` as the fit store holds them for each round, with
     # their zone runs (`fit-store load --models`, then `compare-hub`). The
+    # fine-tuned model is keyed as the fit store's for past rounds: at the
+    # submission's fallback size, by its run's released checkpoint. The
     # data folder is also set as BDBV_DATA_DIR, which the hub's places are
     # read from.
     input:
@@ -392,6 +395,7 @@ rule hub_comparison:
         scores=f"{HUB}/comparison/scores.csv",
         quantiles=f"{HUB}/comparison/quantiles.csv.gz",
         summary=f"{HUB}/comparison/summary.json",
+        status=f"{HUB}/comparison/results/fit-store.json",
     log:
         f"{HUB}/logs/comparison.log",
     localrule: True
@@ -402,7 +406,12 @@ rule hub_comparison:
         out=lambda wc, output: Path(output.scores).parent,
         models=" ".join(config["hub_rounds"]["models"]),
     shell:
-        "(rm -rf {params.out}/store && "
+        "(CHRONOS_SIZE=$(uv run python -c 'from bdbvhub.store.store "
+        "import FALLBACK_SIZE; print(FALLBACK_SIZE)') && "
+        "export CHRONOS_SIZE && "
+        "BDBV_CHRONOS_FT=$(uv run bdbvhub finetuned-checkpoint) && "
+        "export BDBV_CHRONOS_FT && "
+        "rm -rf {params.out}/store && "
         "uv run fit-store-artifact fetch {params.out}/store && "
         "BDBV_DATA_DIR={params.data} uv run bdbvhub fit-store load "
         "--data {params.data} --store {params.out}/store "
@@ -421,6 +430,7 @@ rule hub_rounds_report:
         target=rules.hub_data.output,
         table=rules.hub_submissions_table.output,
         scores=rules.hub_comparison.output.scores,
+        status=rules.hub_comparison.output.status,
     output:
         f"{HUB}/hub-rounds.html",
     log:
@@ -639,9 +649,11 @@ rule ft_check:
 # the round, with the wk R_t quantiles, the gate's pick and the renewal
 # fits' convergence (workflow/scripts/this_round_report.py). No scores.
 # It reruns when <ROOT>/hub/round/run.txt (the run and its status),
-# <ROOT>/hub/round/store.txt (the fit store's version) or
-# <ROOT>/hub/round/submissions.txt (the hub's newest model-output commit)
-# changes, which workflow/scripts/hub_watch.sh writes. Not part of `all`.
+# <ROOT>/hub/round/store.txt (the fit store's version),
+# <ROOT>/hub/round/foundation.txt (the forecasts in the newest round's
+# checkpoint release) or <ROOT>/hub/round/submissions.txt (the hub's newest
+# model-output commit) changes, which workflow/scripts/hub_watch.sh writes.
+# Not part of `all`.
 
 
 rule this_round_inputs:
@@ -649,6 +661,7 @@ rule this_round_inputs:
         target=rules.hub_data.output,
         run=f"{HUB}/round/run.txt",
         store=f"{HUB}/round/store.txt",
+        foundation=f"{HUB}/round/foundation.txt",
         submissions=f"{HUB}/round/submissions.txt",
     output:
         candidates=f"{HUB}/round/candidates.csv.gz",

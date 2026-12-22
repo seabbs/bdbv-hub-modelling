@@ -1,0 +1,188 @@
+"""Serve the dashboard's snapshot, with the hub reports at `/hub/`.
+
+    site.py -b HOST -d SNAPSHOT --hub HUB PORT
+
+`task workflow:dashboard` runs it. `/` is the snapshot folder's files:
+the fine-tuning page and the simulations at `/sims/`. `/hub/` lists the
+two hub reports (`REPORTS`) the workflow builds in `<ROOT>/hub/` and
+serves each with its data folder. Nothing else in that folder is served,
+as it also holds other teams' files. Files are read on each request and
+browsers check for a newer one, so a refresh shows the newest build.
+Without a snapshot, `/` goes to `/hub/`.
+
+Links between the pages are added as they are sent, as the pages are also
+read as files and published, where the others are not beside them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import html
+import re
+from datetime import datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+REPORTS = {
+    "this-round": "This round's forecasts",
+    "hub-rounds": "Every hub round, scored",
+}
+"""The hub reports' file stems and names, in order."""
+
+STYLE = (
+    "<style>body{font:15px/1.5 system-ui,sans-serif;max-width:1200px;"
+    "margin:0 auto;padding:16px}:root{color-scheme:light dark}</style>"
+)
+"""The style of the list of reports."""
+
+LINKS = {
+    "/": {"hub/": "Hub reports"},
+    "/index.html": {"hub/": "Hub reports"},
+    "/sims/": {"../hub/": "Hub reports"},
+    "/sims/index.html": {"../hub/": "Hub reports"},
+}
+"""The links added to the snapshot's pages, relative so that they hold
+under the monitor's `/finetune/` and `/sims/` too."""
+
+HUB_LINKS = {
+    "../": "Fine-tuning",
+    "../sims/": "Simulations",
+    **{f"{stem}.html": name for stem, name in REPORTS.items()},
+}
+"""The links added to each hub report."""
+
+
+def linked(doc: str, links: dict[str, str]) -> str:
+    """Return a page with a line of links first in its body."""
+    each = " · ".join(
+        f'<a href="{to}">{html.escape(name)}</a>' for to, name in links.items()
+    )
+    line = f"<p>{each}</p>"
+    return re.sub(r"<body[^>]*>", lambda m: m[0] + line, doc, count=1)
+
+
+def report_file(hub: Path, name: str) -> Path | None:
+    """Return the file `name` under `/hub/` is, None if not served.
+
+    A report, or a file inside its data folder once links are followed.
+    """
+    top, _, rest = name.partition("/")
+    if not rest:
+        path = hub / top
+        ours = top in {f"{stem}.html" for stem in REPORTS}
+        return path if ours and path.is_file() else None
+    if top not in {f"{stem}-data" for stem in REPORTS}:
+        return None
+    folder = (hub / top).resolve()
+    path = (folder / rest).resolve()
+    return path if path.is_relative_to(folder) and path.is_file() else None
+
+
+def index_page(hub: Path) -> str:
+    """Return the list of the hub reports, with when each was built."""
+    rows = []
+    for stem, name in REPORTS.items():
+        path = report_file(hub, f"{stem}.html")
+        if path is None:
+            rows.append(f"<li>{html.escape(name)}: not built yet</li>")
+            continue
+        built = datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+        rows.append(
+            f'<li><a href="{stem}.html">{html.escape(name)}</a>, built '
+            f"{built:%Y-%m-%d %H:%M %Z}</li>"
+        )
+    links = {k: v for k, v in HUB_LINKS.items() if k.startswith("../")}
+    return linked(
+        "<!doctype html><html lang=en><meta charset=utf-8>"
+        f"<title>Hub reports</title>{STYLE}<body><h1>Hub reports</h1>"
+        f"<ul>{''.join(rows)}</ul>"
+        "<p><code>task workflow:hub-reports</code> builds them.</p>"
+        "</body></html>",
+        links,
+    )
+
+
+class Handler(SimpleHTTPRequestHandler):
+    """The snapshot's files, and the hub reports under `/hub/`."""
+
+    def __init__(self, *args: Any, hub: Path, **kwargs: Any) -> None:
+        self.hub = hub
+        super().__init__(*args, **kwargs)
+
+    def end_headers(self) -> None:
+        """Have browsers ask for a newer file on each visit."""
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def _send(self, body: bytes, kind: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _go(self, to: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        """Answer from the hub reports or the snapshot."""
+        path = unquote(urlsplit(self.path).path)
+        page = "text/html; charset=utf-8"
+        if path == "/hub":
+            self._go("hub/")
+        elif path in ("/hub/", "/hub/index.html"):
+            self._send(index_page(self.hub).encode(), page)
+        elif path.startswith("/hub/"):
+            found = report_file(self.hub, path.removeprefix("/hub/"))
+            if found is None:
+                self.send_error(404)
+            elif found.suffix == ".html":
+                doc = linked(found.read_text(), HUB_LINKS)
+                self._send(doc.encode(), page)
+            else:
+                self._send(found.read_bytes(), self.guess_type(str(found)))
+        elif path in LINKS:
+            file = Path(self.directory) / path.lstrip("/")
+            file = file if file.suffix else file / "index.html"
+            if file.is_file():
+                self._send(linked(file.read_text(), LINKS[path]).encode(), page)
+            elif path == "/":
+                self._go("hub/")
+            else:
+                self.send_error(404)
+        else:
+            super().do_GET()
+
+    def log_message(self, *_args: object) -> None:
+        """Log nothing."""
+
+
+def server(
+    host: str, port: int, snapshot: Path, hub: Path
+) -> ThreadingHTTPServer:
+    """Return the server of a snapshot folder and a hub folder."""
+    return ThreadingHTTPServer(
+        (host, port),
+        functools.partial(Handler, directory=str(snapshot), hub=hub),
+    )
+
+
+def main() -> None:
+    """Serve until stopped."""
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("-b", "--bind", default="127.0.0.1")
+    p.add_argument("-d", "--directory", type=Path, required=True)
+    p.add_argument("--hub", type=Path, required=True)
+    p.add_argument("port", type=int)
+    a = p.parse_args()
+    server(a.bind, a.port, a.directory, a.hub).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

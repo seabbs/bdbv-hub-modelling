@@ -9,14 +9,18 @@
 # RUN_FILE holds the run id first (workflow/scripts/hub_watch.sh writes
 # it). Writes OUT_DIR/run/ (the run's `inputs`, `gate` and
 # `baseline-gate` artefacts, the renewal gate's pick's `candidate-<id>`
-# artefact under candidates/<id>/ and run.json), OUT_DIR/store/ and
-# OUT_DIR/candidates.csv.gz. A model with no good stored fit at the
-# round's origin, such as a failed Chronos-3 fit, is left out.
+# artefact under candidates/<id>/ and run.json), OUT_DIR/store/,
+# OUT_DIR/chronos.env and OUT_DIR/candidates.csv.gz. A model with no good
+# stored fit at the round's origin, such as a failed Chronos-3 fit, is
+# left out. `foundation` is the forecast the submission picks
+# (packages/bdbvsubmission/steps/pin_finetuned.sh): the base forecast in
+# the round's release, else the small checkpoint's. chronos.env holds the
+# size and checkpoint it was picked at.
 set -eu
 out=$1 data=$2 run_file=$3
 repo=${REPO:-seabbs/bdbv-hub-modelling}
 models=(renewalbvd renewalsp renewal randomwalknowcast randomwalk
-  foundation_zeroshot foundation)
+  foundation_zeroshot)
 run=$(awk '{print $1; exit}' "$run_file")
 rm -rf "$out/run" && mkdir -p "$out/run"
 for name in inputs gate baseline-gate; do
@@ -44,10 +48,38 @@ origin=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["as_of"
 ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["reference_date"])' "$ctx")
 rm -rf "$out/store"
 uv run fit-store-artifact fetch "$out/store"
-BDBV_DATA_DIR=$data uv run bdbvhub fit-store archive --store "$out/store" \
-  --data "$data" --origin "$origin" --reference-date "$ref" \
-  --models "${models[@]}" --out "$out/candidates.csv.gz" ||
-  echo "some candidates have no good stored fit at $origin"
+export BDBV_DATA_DIR=$data
+# Archive the hub tables of the models after $1, the file.
+archive() {
+  local file=$1
+  shift
+  uv run bdbvhub fit-store archive --store "$out/store" \
+    --data "$data" --origin "$origin" --reference-date "$ref" \
+    --models "$@" --out "$file" ||
+    echo "not every one of $* has a forecast at $origin"
+}
+archive "$out/candidates.csv.gz" "${models[@]}"
+# The base forecast is added to the fetched store only.
+rm -f "$out/chronos.env" "$out/foundation.csv.gz"
+if STORE=$out/store AS_OF=$origin REFERENCE_DATE=$ref SIZE='' \
+  GITHUB_ENV=$out/chronos.env \
+  bash packages/bdbvsubmission/steps/pin_finetuned.sh; then
+  (
+    set -a
+    # shellcheck disable=SC1091
+    . "$out/chronos.env"
+    archive "$out/foundation.csv.gz" foundation
+  )
+else
+  echo "no fine-tuned checkpoint for $ref"
+fi
+if [ -s "$out/foundation.csv.gz" ]; then
+  { gzip -dc "$out/candidates.csv.gz"
+    gzip -dc "$out/foundation.csv.gz" | tail -n +2; } |
+    gzip > "$out/candidates.tmp"
+  mv "$out/candidates.tmp" "$out/candidates.csv.gz"
+  rm "$out/foundation.csv.gz"
+fi
 test -s "$out/candidates.csv.gz"
 # Every hub team's files (read-only from the hub repo), for the round's
 # submissions beside ours: openly licensed ones in hub/, others in

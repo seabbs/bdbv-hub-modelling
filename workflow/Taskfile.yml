@@ -376,7 +376,7 @@ tasks:
 
   dashboard:
     dir: ..
-    desc: "Serve the dashboard's snapshot here on DASHBOARD_HOST:DASHBOARD_PORT, every run's (RUN= for one), kept current every 5 minutes: copied from the host CLUSTER names, or served from this machine's ROOT, written here while no run writes it"
+    desc: "Serve the dashboard's snapshot here on DASHBOARD_HOST:DASHBOARD_PORT, every run's (RUN= for one), kept current every 5 minutes: copied from the host CLUSTER names, or served from this machine's ROOT, written here while no run writes it; and this machine's hub reports at /hub/"
     cmds:
       - python3 workflow/scripts/hpc.py dashboard --run "{{.RUN}}"
 
@@ -436,14 +436,14 @@ tasks:
   # The hub reports (workflow/README.md, "Reports").
   hub-reports:
     dir: ..
-    desc: "Build the hub reports now: <ROOT>/hub/hub-rounds.html (our rounds against every hub team) and this-round.html (this week's candidates), copied to REVIEW_DIR"
+    desc: "Build the hub reports now: <ROOT>/hub/hub-rounds.html (every hub round, our models against every hub team) and this-round.html (this week's candidates), copied to REVIEW_DIR"
     cmds:
       - ALWAYS=true ONCE=true bash workflow/scripts/hub_watch.sh
 
 
   hub-watch:
     dir: ..
-    desc: "Keep the hub reports current: rebuild them when the hub's data, the latest Submit run, the fit store or a team's submission moves (every POLL seconds, 600 by default); runs until stopped"
+    desc: "Keep the hub reports current: rebuild them when the hub's data, the latest Submit run, the fit store, the round's released forecast or a team's submission moves (every POLL seconds, 600 by default); runs until stopped"
     cmds:
       - bash workflow/scripts/hub_watch.sh
 

@@ -198,3 +198,15 @@ def test_explorer_defaults_are_the_hub_s() -> None:
     assert (data["outer"], data["unit"]) == ("90%", "cases")
     assert data["data_label"] == "2026-10-24"
     assert data["asof"] == []
+
+
+def test_explorer_has_a_key_of_the_points_only_when_given_one() -> None:
+    quantiles, target = _inputs()
+    plain = explorer.explorer_data(quantiles, target, {}, 3, COLOURS)
+    assert "point_key" not in plain
+    keyed = explorer.explorer_data(
+        quantiles, target, {}, 3, COLOURS, point_key=("done", "filling in")
+    )
+    assert keyed["point_key"] == ["done", "filling in"]
+    # A week 3 weeks before the release is complete, as in the backtest.
+    assert keyed["complete_through"] == "2026-10-03"

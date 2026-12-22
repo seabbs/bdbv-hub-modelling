@@ -8,7 +8,9 @@ forecasts and, for relative metrics, its pairwise relative skill
 (`nowcasteval.scoring.pairwise_skill`). The skill is computed here, once,
 as each model's geometric mean of ratios (`skill`) for every selection
 the page offers: each round or all rounds, by scale or by place, overall
-or at each horizon. The page divides one model's by the chosen baseline's,
+or at each horizon, and any groups of rounds or of horizons given (such as
+the weeks ahead and the past weeks). The page divides one model's by the
+chosen baseline's,
 which only rescales them. A model with fewer forecasts than the baseline
 is marked partial (`mark_partial`). A new metric is a score column and a
 label.
@@ -28,6 +30,7 @@ __all__ = [
     "ENERGY_SUMMARY",
     "SUMMARY_METRICS",
     "mark_partial",
+    "shared_cells",
     "skill_key",
     "summary_html",
     "summary_rows",
@@ -115,6 +118,9 @@ def summary_rows(
     energy: pd.DataFrame | None = None,
     pool_of: Callable[[str], str] = _pool,
     pool_labels: Mapping[str, str] = _POOLS,
+    week_groups: Mapping[str, tuple[int | None, int | None]] | None = None,
+    round_groups: Mapping[str, Sequence[str]] | None = None,
+    min_cells: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     """Return the per-forecast rows and their labels for one target.
 
@@ -139,6 +145,17 @@ def summary_rows(
     energy : pandas.DataFrame, optional
         Energy scores (`energy_scores`) with `model`, `origin`,
         `truth_vintage`, `scale` and the `ENERGY_SUMMARY` columns.
+    week_groups : mapping of str to (int or None, int or None), optional
+        Label to the first and last horizon of a group of weeks the
+        overall view offers, None for no limit. No horizon is in two.
+        The overall view then never pools them, so `energy`, whose scores
+        are over every horizon, cannot be given with it.
+    round_groups : mapping of str to sequence of str, optional
+        Label to the origins of a group of rounds the picker offers.
+    min_cells : mapping of str to int, optional
+        By pool, the cells a model must share with the baseline
+        (`shared_cells`) in a selection to have a relative score there. A
+        model with fewer is left out before the models are paired.
 
     Returns
     -------
@@ -150,8 +167,15 @@ def summary_rows(
         place and week indices, then each metric, `horizons`, each row's
         horizon, and `skill` (`_skill`). With `energy`, also `energy`:
         `metrics` (key and label) and `rows` of model, origin, release and
-        pool indices, then each energy score.
+        pool indices, then each energy score. With groups or a minimum,
+        also `week_groups` (label and horizons), `round_groups` (label and
+        origin indices) and `min_cells`.
     """
+    if week_groups and energy is not None:
+        raise ValueError(
+            "energy scores are over every horizon: give no energy with "
+            "week_groups"
+        )
     shown = [m for m in models if m in set(scores["model"])]
     s = scores.loc[scores["model"].isin(shown)]
     origins = sorted(set(s["origin"].astype(str)))
@@ -180,6 +204,18 @@ def summary_rows(
         ]
         for r in cols.itertuples(index=False)
     ]
+    weeks_of = {
+        label: [
+            h
+            for h in sorted(set(horizons))
+            if (low is None or h >= low) and (high is None or h <= high)
+        ]
+        for label, (low, high) in (week_groups or {}).items()
+    }
+    rounds_of = {
+        label: [origins.index(o) for o in chosen if o in origins]
+        for label, chosen in (round_groups or {}).items()
+    }
     out: dict[str, object] = {
         "models": [
             {
@@ -214,8 +250,21 @@ def summary_rows(
             pools,
             pool_of,
             [k for k, _, _, rel in metrics if rel],
+            list(weeks_of.values()),
+            list(rounds_of.values()),
+            min_cells or {},
         ),
     }
+    if weeks_of:
+        out["week_groups"] = [
+            {"label": k, "horizons": v} for k, v in weeks_of.items()
+        ]
+    if rounds_of:
+        out["round_groups"] = [
+            {"label": k, "rounds": v} for k, v in rounds_of.items()
+        ]
+    if min_cells:
+        out["min_cells"] = dict(min_cells)
     if energy is not None:
         out["energy"] = _energy_rows(energy, idx, pools)
     return out
@@ -225,12 +274,53 @@ SKILL_MATCH = ("origin", "truth_vintage", "location", "target_end_date")
 """What makes two models' scores the same forecast in a summary."""
 
 
-def skill_key(round_: int | None, select: str, horizon: int | None) -> str:
+def shared_cells(
+    scores: pd.DataFrame,
+    baseline: str,
+    by: Sequence[str] = (),
+    match_on: Sequence[str] = SKILL_MATCH,
+) -> pd.Series:
+    """Return how many cells each row's model shares with the baseline.
+
+    Parameters
+    ----------
+    scores : pandas.DataFrame
+        One row per model and forecast, with the `match_on` and `by`
+        columns.
+    baseline : str
+        The model relative scores divide by.
+    by : sequence of str
+        Columns the cells are counted within.
+    match_on : sequence of str
+        Columns that identify the same forecast across models.
+
+    Returns
+    -------
+    pandas.Series
+        On the index of `scores`: the cells both the row's model and the
+        baseline forecast, in the row's `by` group.
+    """
+    match = list(match_on)
+    cells = pd.MultiIndex.from_frame(scores[match])
+    both = cells.isin(cells[(scores["model"] == baseline).to_numpy()])
+    keys = [scores["model"], *(scores[c] for c in by)]
+    return (
+        pd.Series(both, index=scores.index)
+        .groupby(keys, observed=True)
+        .transform("sum")
+        .astype(int)
+    )
+
+
+def skill_key(
+    round_: int | str | None, select: str, horizon: int | str | None
+) -> str:
     """Return the key of one selection's skill in `summary_rows`.
 
-    `round_` is an origin index or None for every round; `select` is
-    `p<pool index>` or `x<place index>`; `horizon` a horizon or None for
-    every horizon.
+    `round_` is an origin index, `g<index>` of a round group or None for
+    every round; `select` is `p<pool index>` or `x<place index>`;
+    `horizon` a horizon, `w<index>` of a week group or None for every
+    horizon.
     """
     r = "all" if round_ is None else str(round_)
     h = "all" if horizon is None else str(horizon)
@@ -245,12 +335,17 @@ def _skill(
     pools: Sequence[str],
     pool_of: Callable[[str], str],
     keys: Sequence[str],
+    week_groups: Sequence[Sequence[int]] = (),
+    round_groups: Sequence[Sequence[int]] = (),
+    min_cells: Mapping[str, int] | None = None,
 ) -> dict[str, dict[str, list[float | None]]]:
     """Return each model's pairwise skill for every selection of the page.
 
-    One entry per `skill_key`: each round and all rounds, by scale (and at
-    each horizon) and by place. Each holds, per relative metric, the
-    models' `skill_<metric>` in `shown` order, None where a model has none.
+    One entry per `skill_key`: each round, each round group and all
+    rounds, by scale (and at each horizon and in each week group) and by
+    place. Each holds, per relative metric, the models' `skill_<metric>`
+    in `shown` order, None where a model has none or shares fewer than its
+    scale's `min_cells` with the baseline.
     """
     if not keys:
         return {}
@@ -258,24 +353,45 @@ def _skill(
     # page modules do not otherwise import.
     from nowcasteval.scoring import pairwise_skill
 
+    pool = scores["location"].map(pool_of)
+    group_of = {h: i for i, hs in enumerate(week_groups) for h in hs}
     t = scores.assign(
         _round=scores["origin"].astype(str).map(idx["origin"]),
-        _pool=scores["location"]
-        .map(pool_of)
-        .map({p: i for i, p in enumerate(pools)}),
+        _pool=pool.map({p: i for i, p in enumerate(pools)}),
         _place=scores["location"].astype(str).map(idx["location"]),
+        _weeks=scores["horizon"].map(group_of),
+        _least=pool.map(min_cells or {}).fillna(0),
     )
     at = {m: i for i, m in enumerate(shown)}
+    # The rows of each choice of rounds, the column that splits them into
+    # single rounds, and the key of a group.
+    chosen: list[tuple[pd.DataFrame, str | None, str | None]] = [
+        (t, None, None),
+        (t, "_round", None),
+        *(
+            (t.loc[t["_round"].isin(list(g))], None, f"g{i}")
+            for i, g in enumerate(round_groups)
+        ),
+    ]
+    views: list[tuple[str, str | None]] = [
+        ("_pool", None),
+        ("_pool", "horizon"),
+        ("_place", None),
+    ]
+    if week_groups:
+        views.append(("_pool", "_weeks"))
     out: dict[str, dict[str, list[float | None]]] = {}
-    for rounds in (None, "_round"):
-        for select, hz in (
-            ("_pool", None),
-            ("_pool", "horizon"),
-            ("_place", None),
-        ):
+    for rows, rounds, group in chosen:
+        for select, hz in views:
             by = [c for c in (rounds, select, hz) if c]
+            part = rows.dropna(subset=[hz]) if hz else rows
+            if min_cells:
+                n = shared_cells(part, baseline, by)
+                part = part.loc[n >= part["_least"]]
+            if part.empty:
+                continue
             skill = pairwise_skill(
-                t,
+                part,
                 baseline,
                 by=by,
                 metrics=keys,
@@ -284,10 +400,11 @@ def _skill(
             )
             tag = "p" if select == "_pool" else "x"
             for row in skill.to_dict("records"):
+                at_hz = int(row[hz]) if hz else None
                 key = skill_key(
-                    int(row["_round"]) if rounds else None,
+                    int(row["_round"]) if rounds else group,
                     f"{tag}{int(row[select])}",
-                    int(row["horizon"]) if hz else None,
+                    f"w{at_hz}" if hz == "_weeks" else at_hz,
                 )
                 entry = out.setdefault(
                     key, {k: [None] * len(shown) for k in keys}

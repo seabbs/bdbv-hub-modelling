@@ -127,6 +127,7 @@ def explorer_data(
     complete_through: str | None = None,
     data_label: str | None = None,
     asof: pd.DataFrame | None = None,
+    point_key: tuple[str, str] | None = None,
 ) -> dict[str, object]:
     """Collect what the explorer draws.
 
@@ -167,6 +168,9 @@ def explorer_data(
     asof : pandas.DataFrame, optional
         The data as each round saw it: `reference_date`, `location`,
         `target_end_date` and `total`. Drawn when one round is shown.
+    point_key : tuple of (str, str), optional
+        What the data's filled points (weeks to `complete_through`) and
+        hollow points (later weeks) are, for the key. No key if not given.
 
     Returns
     -------
@@ -272,6 +276,7 @@ def explorer_data(
         "q": rows,
         "traj": traj,
         "asof": seen,
+        **({"point_key": list(point_key)} if point_key else {}),
     }
 
 
