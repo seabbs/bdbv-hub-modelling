@@ -58,6 +58,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:render MODE=development` | Render the paper from a mode's results. |
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
 | `task workflow:release-hf RUN=<run>` | Upload a run's selected checkpoint to the Hugging Face Hub. |
+| `task workflow:release-hf-data` | Upload the simulations to the Hugging Face Hub as a dataset, without the test round. |
 | `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:hub-forecast ROUND=<date>` | Make a hub round's base forecast on a GPU, where the runs live. |
 | `task workflow:hub-forecast-upload ROUND=<date>` | Add that forecast to the round's release. |
@@ -272,6 +273,7 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, validation losses and `sha256sums.txt` |
 | `task workflow:release-hf RUN=<run>` | the checkpoint's size's repository, `[huggingface.<size>] repo`, revision `slots-<hash>` | the run's selected checkpoint as a Hugging Face Hub repository: the Chronos-3 LoRA adapter (its series biases are in its weights), `settings.json`, `sha256sums.txt` and a model card naming the base model (`amazon/chronos-3-<size>`), the recipe, the settings hash, the training data and its Hub dataset, the licence and the citation. It needs `HF_TOKEN` in the environment, never stored. `DRY_RUN=1` builds `<checkpoint>/huggingface/` only. A published revision is never moved, and a real-data checkpoint is refused |
+| `task workflow:release-hf-data` | the dataset `huggingface.dataset` (`workflow/config.yaml`), revision `grid-<hash>` | the grid's training and validation rounds as a Hugging Face Hub dataset ([below](#the-simulations-dataset)). It needs `HF_TOKEN` as `release-hf` does. `DRY_RUN=1` builds `<ROOT>/huggingface/simulations/` only |
 | `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
@@ -304,6 +306,26 @@ The rule takes the same path as `task workflow:release-checkpoint` (`release_end
 It uploads only when the release does not already hold the checkpoint's settings hash, and records what it did in `<run>/train/auto-release.json`.
 It runs on the controller (the login node or laptop), where `gh` is signed in, never on a GPU node.
 On a cluster whose login node has no `gh`, leave it off: `task workflow:release-checkpoint RUN=<run>` on the laptop brings the run home and releases it with the laptop's `gh`.
+
+### The simulations dataset
+
+`task workflow:release-hf-data` (`workflow/scripts/release_hf_data.py`) writes the simulations as Parquet, with a dataset card, the grid file and `sha256sums.txt`.
+Run it where the rounds' simulations and records are, which is the rounds host.
+
+| Config | Holds |
+|---|---|
+| `counts` | each outbreak's reporting triangle, as the change in each reference date's count on each report date |
+| `latent` | its infections, reference events and reproduction numbers |
+| `settings` | its drawn design and parameters, one row an outbreak |
+
+- Training and top-up rounds are the `train` split, and the validation round is `validation`.
+- The test round is held back and never read. There is no option to include it.
+- A round with an unrecorded batch or no latent paths, and a retired grid's round, are refused.
+- The configs join on `outbreak`, `<seed>-<index>`. The simulator's counts files name it `<seed>-<index>-<draw>`, where the draw numbers the observation draws of one simulated epidemic, so the dataset holds `draw` as a column of `counts`.
+- The settings leave out the name of the machine that ran each batch.
+- The card has code that cuts training blocks from the dataset with `nowcastfoundation.finetune.stream.cut`.
+
+Upload the dataset before the checkpoints, as their model cards link it.
 
 ### Zenodo records
 
