@@ -90,6 +90,38 @@ def test_a_forecast_not_built_yet_is_said_so(report, tmp_path):
     assert "added by the first build after it lands" in note
 
 
+def _national(rows):
+    import pandas as pd
+
+    return pd.DataFrame(
+        [("CD", w, n) for w, n in rows] + [("CD-IT", "2026-12-19", 7)],
+        columns=["location", "target_end_date", "total"],
+    )
+
+
+def test_the_page_says_how_recent_the_data_are(report):
+    asof = _national([("2026-12-19", 1234), ("2026-12-12", 317)])
+    text = report.recency(asof, AS_OF)
+    assert "the hub's release of 2026-12-20" in text
+    assert "The last week reported is the week ending 2026-12-19" in text
+    assert "still filling in" in text
+    assert "1,234 cases so far for the week ending 2026-12-19" in text
+    assert "317 for the week before" in text
+
+
+def test_the_rt_chart_does_not_say_the_release_has_no_data(report):
+    assert "no data" not in report.RT_LABEL
+    assert "estimate" in report.RT_LABEL
+    text = (ROOT / "workflow/scripts/this_round_report.py").read_text()
+    assert "data_label=RT_LABEL" in text
+
+
+@pytest.mark.parametrize("name", ["this_round_report", "hub_rounds_report"])
+def test_both_reports_draw_the_zones_reported_counts(name):
+    text = (ROOT / "workflow" / "scripts" / f"{name}.py").read_text()
+    assert "reported_counts(data_dir" in text
+
+
 def _stub(folder: Path, name: str, body: str) -> None:
     path = folder / name
     path.write_text(f"#!/usr/bin/env bash\n{body}\n")

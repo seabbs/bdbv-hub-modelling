@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import gzip
+import json
 import tomllib
 from pathlib import Path
 
@@ -383,6 +384,53 @@ def test_zone_truth_fills_missing_zone_weeks_with_zero(
     assert week[("CD-IT-02", "2026-10-10")] == 0
     assert set(out["kind"]) == {"real"}
     assert set(out["vintage"]) == set(target["vintage"])
+
+
+def test_reported_counts_hold_every_zone_and_its_zero_weeks(
+    tmp_path: Path, target: pd.DataFrame
+) -> None:
+    # The hub lists every zone and week, zeros included. The tidy table
+    # drops the zeros, so a week it lacks was reported as none.
+    from bdbvhub.compare import reported_counts
+    from nowcasteval.explorer import explorer_data
+
+    (tmp_path / "hub-config").mkdir()
+    codes = ["CD-IT-01", "CD-IT-02"]
+    task = {"task_ids": {"location": {"optional": ["CD", "CD-IT", *codes]}}}
+    (tmp_path / "hub-config" / "tasks.json").write_text(
+        json.dumps({"rounds": [{"model_tasks": [task]}]})
+    )
+    target.to_csv(tmp_path / "target.csv", index=False)
+    pd.DataFrame(
+        {
+            "vintage": ["2026-10-24", "2026-10-17"],
+            "location": "CD-IT-01",
+            "target_end_date": "2026-10-10",
+            "total": [3, 9],
+        }
+    ).to_csv(tmp_path / "health_zones.csv.gz", index=False)
+    got = reported_counts(tmp_path, "2026-10-24")
+    assert set(got["vintage"].astype(str)) == {"2026-10-24"}
+    real = target.loc[
+        (target["kind"] == "real")
+        & (target["vintage"].astype(str) == "2026-10-24")
+    ]
+    assert set(got["location"]) == {*real["location"], *codes}
+    weeks = sorted(set(real["target_end_date"].astype(str)))
+    q = pd.DataFrame(
+        {
+            "model": "m",
+            "ours": True,
+            "reference_date": "2026-10-24",
+            "location": ["CD", *codes],
+            "target_end_date": "2026-10-24",
+            **dict.fromkeys(("q05", "q25", "q50", "q75", "q95"), 1.0),
+        }
+    )
+    drawn = explorer_data(q, got, {}, 0, {"m": ("#000", "#fff", "")})["data"]
+    assert dict(drawn["CD-IT-01"])["2026-10-10"] == 3
+    assert drawn["CD-IT-02"] == [[w, 0] for w in weeks]
+    assert set(drawn) == {"CD", *codes}
 
 
 def test_score_comparison_scores_hub_zones(
