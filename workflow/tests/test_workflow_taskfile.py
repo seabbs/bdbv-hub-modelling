@@ -354,11 +354,6 @@ def test_each_release_is_a_task_of_its_own(task, command):
         ),
         (["WHAT=outputs", "DRY_RUN=1"], "publish_zenodo.py outputs  --dry-run"),
         (
-            ["WHAT=sims", "TEST_ROUND=1"],
-            "publish_zenodo.py sims   --test-round",
-        ),
-        (["WHAT=sims", "TEST_ROUND=0"], "publish_zenodo.py sims  "),
-        (
             ["WHAT=sims", "PUBLISH=true", "DRY_RUN=0"],
             "publish_zenodo.py sims  ",
         ),

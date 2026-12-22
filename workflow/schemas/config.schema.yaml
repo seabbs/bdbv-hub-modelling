@@ -300,15 +300,12 @@ properties:
         items: {type: string}
   huggingface:
     description: >-
-      The Hugging Face Hub: dataset is the simulations' Hub dataset;
-      publish_hf (rules/publish.smk) with dry_run writes the Hub folder
-      without uploading; scores is a CSV of relative scores for the model
-      card.
+      publish_hf (rules/publish.smk): dry_run writes the Hub folder without
+      uploading; scores is a CSV of relative scores for the model card.
     type: object
     additionalProperties: false
-    required: [dataset, dry_run, scores]
+    required: [dry_run, scores]
     properties:
-      dataset: {type: string, pattern: "^[\\w.-]+/[\\w.-]+$"}
       dry_run: {type: boolean}
       scores: {type: string}
   ft_check:

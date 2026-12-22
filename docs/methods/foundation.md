@@ -158,7 +158,7 @@ Retraining from this repository gives the same hash.
 - With no release of the main run, the lookup fails rather than take another run's checkpoint.
 - A hub submission loads its round's own release, `foundation-hub-submission-<reference date>` ([Submission workflow](../submission/workflow.md#fine-tuned-checkpoint)).
 - A checkpoint staged on this machine is read first, then its release (`BDBV_OUTPUT_SOURCE`: `local`, `release` or `local-then-release`, the default).
-- `source` in `finetune.toml` says where to read it from: `github` (the release), `huggingface` (the Hugging Face Hub repository of the Chronos-3 size, at a pinned revision with the same files, refused unless it holds the pinned settings hash) or `local` (a training segment folder). A Hub copy keys the same stored fits as its release.
+- `source` in `finetune.toml` says where to read it from: `github` (the release), `huggingface` (a Hugging Face Hub repository at a pinned revision with the same files, refused unless it holds the pinned settings hash) or `local` (a training segment folder). A Hub copy keys the same stored fits as its release.
 
 ### Downloads and the fit store
 

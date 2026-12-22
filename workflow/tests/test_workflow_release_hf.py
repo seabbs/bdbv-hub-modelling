@@ -73,13 +73,12 @@ def test_a_dry_run_builds_the_repository(staged, monkeypatch):
     ep = _endpoint()
     monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
     monkeypatch.delenv(ep.hubpublish.HF_TOKEN_ENV, raising=False)
-    record = ep.release_hf(staged, dry_run=True)
+    record = ep.release_hf(staged, repo="", dry_run=True)
     folder = staged / "huggingface"
     assert record == {
         "folder": str(folder),
         "tag": "slots-abc123",
         "hash": "abc123",
-        "repo": "seabbs/chronos-3-base-nowcast",
         "dry_run": True,
     }
     assert sorted(p.name for p in folder.iterdir()) == sorted(FILES)
@@ -107,15 +106,12 @@ def test_a_dry_run_builds_the_repository(staged, monkeypatch):
     assert "@software{" in card
 
 
-def test_an_upload_needs_a_repository_of_its_size(staged, monkeypatch):
+def test_an_upload_needs_a_repository(staged, monkeypatch):
     ep = _endpoint()
-    (staged / "settings.json").write_text(
-        json.dumps({**SETTINGS, "size": "large"})
-    )
     monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
     monkeypatch.setenv(ep.hubpublish.HF_TOKEN_ENV, "hf_secret")
-    with pytest.raises(SystemExit, match=r"\[huggingface\.large\] repo"):
-        ep.release_hf(staged, dry_run=False)
+    with pytest.raises(SystemExit, match=r"\[huggingface\] repo"):
+        ep.release_hf(staged, repo="", dry_run=False)
 
 
 def test_an_upload_needs_a_token_from_the_environment(staged, monkeypatch):
@@ -123,20 +119,13 @@ def test_an_upload_needs_a_token_from_the_environment(staged, monkeypatch):
     monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
     monkeypatch.delenv(ep.hubpublish.HF_TOKEN_ENV, raising=False)
     with pytest.raises(SystemExit, match=ep.hubpublish.HF_TOKEN_ENV):
-        ep.release_hf(staged, dry_run=False)
+        ep.release_hf(staged, repo="org/m", dry_run=False)
     # Nothing is built before the token is checked.
     assert not (staged / "huggingface").exists()
 
 
-@pytest.mark.parametrize("size", ["tiny", "mini", "base"])
-def test_an_upload_is_a_tagged_revision_of_its_size_s_repository(
-    staged, monkeypatch, size
-):
+def test_an_upload_is_the_checkpoint_s_tagged_revision(staged, monkeypatch):
     ep = _endpoint()
-    repo = f"seabbs/chronos-3-{size}-nowcast"
-    (staged / "settings.json").write_text(
-        json.dumps({**SETTINGS, "size": size})
-    )
     seen = []
 
     def upload(folder, repo, tag, token):
@@ -145,10 +134,12 @@ def test_an_upload_is_a_tagged_revision_of_its_size_s_repository(
 
     monkeypatch.setattr(ep.hubpublish, "upload", upload)
     monkeypatch.setenv(ep.hubpublish.HF_TOKEN_ENV, "hf_secret")
-    record = ep.release_hf(staged, dry_run=False)
-    assert seen == [(staged / "huggingface", repo, "slots-abc123", "hf_secret")]
+    record = ep.release_hf(staged, repo="org/m", dry_run=False)
+    assert seen == [
+        (staged / "huggingface", "org/m", "slots-abc123", "hf_secret")
+    ]
     assert record["revision"] == "c0ffee"
-    assert record["repo"] == repo
+    assert record["repo"] == "org/m"
     # The token is never written out.
     assert "hf_secret" not in json.dumps(record)
     assert not any(
@@ -165,7 +156,7 @@ def test_a_real_data_checkpoint_is_refused(staged, monkeypatch):
         json.dumps({**SETTINGS, "data": "real"})
     )
     with pytest.raises(SystemExit, match="real data"):
-        ep.release_hf(staged, dry_run=True)
+        ep.release_hf(staged, repo="", dry_run=True)
 
 
 @NEEDS_TASK

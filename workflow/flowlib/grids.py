@@ -39,22 +39,6 @@ def all_rounds(table: Mapping[str, Any]) -> list[int]:
     return sorted({int(r) for r in own if r is not None})
 
 
-def roles(table: Mapping[str, Any]) -> dict[int, str]:
-    """Return each of the grid's rounds with its role, in round order.
-
-    `training`, `validation`, `test` or `top-up`.
-    """
-    out = dict.fromkeys(map(int, table["rounds"]), "training")
-    for key, role in (
-        ("validation_round", "validation"),
-        ("test_round", "test"),
-        ("topup_round", "top-up"),
-    ):
-        if table.get(key) is not None:
-            out[int(table[key])] = role
-    return dict(sorted(out.items()))
-
-
 def owner(
     round_: int,
     table: Mapping[str, Any],

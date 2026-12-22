@@ -124,7 +124,7 @@ def test_the_config_picks_the_source(
     conf = _config(
         tmp_path,
         'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-        '[huggingface.base]\nrepo = "org/m"\nrevision = "v2"\nhash = "abc"\n',
+        '[huggingface]\nrepo = "org/m"\nrevision = "v2"\nhash = "abc"\n',
     )
     assert fc.finetuned_checkpoint(conf).hub == ("org/m", "v2")
     seen = []
@@ -132,7 +132,7 @@ def test_the_config_picks_the_source(
     conf = _config(
         tmp_path,
         'source = "github"\nhash = "slots-abc"\nlocal = ""\n'
-        '[huggingface.base]\nrepo = ""\nrevision = ""\n',
+        '[huggingface]\nrepo = ""\nrevision = ""\n',
     )
     assert fc.finetuned_checkpoint(conf) == "slots-abc"
     segment = tmp_path / "n100"
@@ -141,7 +141,7 @@ def test_the_config_picks_the_source(
     conf = _config(
         tmp_path,
         f'source = "local"\nhash = "x"\nlocal = "{segment}"\n'
-        '[huggingface.base]\nrepo = ""\nrevision = ""\n',
+        '[huggingface]\nrepo = ""\nrevision = ""\n',
     )
     assert fc.finetuned_checkpoint(conf).path == str(segment / "finetuned-ckpt")
 
@@ -156,7 +156,7 @@ def test_the_environment_pins_the_checkpoint(
     conf = _config(
         tmp_path,
         'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-        '[huggingface.base]\nrepo = "org/m"\nrevision = "v2"\nhash = "abc"\n',
+        '[huggingface]\nrepo = "org/m"\nrevision = "v2"\nhash = "abc"\n',
     )
     monkeypatch.setenv(fc.FINETUNED_ENV, "abc")
     assert fc.finetuned_checkpoint(conf).hub == ("org/m", "v2")
@@ -169,27 +169,27 @@ def test_the_environment_pins_the_checkpoint(
     [
         (
             'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-            '[huggingface.base]\nrepo = ""\nrevision = ""\n',
+            '[huggingface]\nrepo = ""\nrevision = ""\n',
             "repo",
         ),
         (
             'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-            '[huggingface.base]\nrepo = "org/m"\nrevision = ""\n',
+            '[huggingface]\nrepo = "org/m"\nrevision = ""\n',
             "revision",
         ),
         (
             'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-            '[huggingface.base]\nrepo = "org/m"\nrevision = "v1"\nhash = ""\n',
+            '[huggingface]\nrepo = "org/m"\nrevision = "v1"\nhash = ""\n',
             "hash",
         ),
         (
             'source = "local"\nhash = "x"\nlocal = ""\n'
-            '[huggingface.base]\nrepo = ""\nrevision = ""\n',
+            '[huggingface]\nrepo = ""\nrevision = ""\n',
             "local",
         ),
         (
             'source = "s3"\nhash = "x"\nlocal = ""\n'
-            '[huggingface.base]\nrepo = ""\nrevision = ""\n',
+            '[huggingface]\nrepo = ""\nrevision = ""\n',
             "source",
         ),
     ],
@@ -211,49 +211,11 @@ def test_the_repository_s_config_names_a_source() -> None:
 
     got = tomllib.loads(conf)
     assert got["source"] in fc.FINETUNED_SOURCES
-    # One repository a size, and GitHub releases stay the source until the
-    # main size's revision is pinned.
-    hub = got["huggingface"]
-    assert {size: hub[size]["repo"] for size in hub} == {
-        size: f"seabbs/chronos-3-{size}-nowcast"
-        for size in ("tiny", "mini", "base")
-    }
-    assert all(set(h) == {"repo", "revision", "hash"} for h in hub.values())
-    if not hub["base"]["revision"]:
+    # The Hub repository is empty until one is set, so GitHub releases
+    # stay the source.
+    assert set(got["huggingface"]) == {"repo", "revision", "hash"}
+    if not got["huggingface"]["repo"]:
         assert got["source"] == "github"
-
-
-@pytest.mark.parametrize("size", ["tiny", "mini", "base"])
-def test_the_hub_source_reads_the_repository_of_the_size_set(
-    hub: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: str
-) -> None:
-    # Each size has a repository, revision and hash of its own.
-    monkeypatch.delenv(fc.FINETUNED_ENV, raising=False)
-    monkeypatch.setenv("CHRONOS_SIZE", size)
-    sizes = ("tiny", "mini", "base")
-    for s in sizes:
-        _write(hub / "org" / s / f"v-{s}", {"hash": s}, ADAPTER)
-    conf = _config(
-        tmp_path,
-        'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-        + "".join(
-            f'[huggingface.{s}]\nrepo = "org/{s}"\n'
-            f'revision = "v-{s}"\nhash = "{s}"\n'
-            for s in sizes
-        ),
-    )
-    got = fc.finetuned_checkpoint(conf)
-    assert got.hub == (f"org/{size}", f"v-{size}")
-    assert got.hash == size
-
-
-def test_a_size_with_no_hub_repository_is_an_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv(fc.FINETUNED_ENV, raising=False)
-    monkeypatch.setenv("CHRONOS_SIZE", "small")
-    with pytest.raises(ValueError, match=r"\[huggingface\.small\] repo"):
-        fc.finetuned_checkpoint(_hub_config(tmp_path, "abc"))
 
 
 @pytest.mark.parametrize(
@@ -338,7 +300,7 @@ def _hub_config(tmp_path: Path, pinned: str) -> Path:
     return _config(
         tmp_path,
         'source = "huggingface"\nhash = "latest"\nlocal = ""\n'
-        '[huggingface.base]\nrepo = "org/chronos-3-nowcast"\n'
+        '[huggingface]\nrepo = "org/chronos-3-nowcast"\n'
         f'revision = "v1"\nhash = "{pinned}"\n',
     )
 

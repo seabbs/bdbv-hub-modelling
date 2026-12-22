@@ -534,17 +534,3 @@ test = "packages/nowcastutils/tests/test_stages.py::test_a_module_that_runs_noth
 
 [equivalence.parts]
 "nowcastfoundation.backends.served:<module>" = ["", "e3b0c44298fc1c14"]
-
-# Each Chronos-3 size has a Hugging Face Hub source of its own
-# (`[huggingface.<size>]`), which only the forecasts read; every setting
-# the real-data trainer reads is as it was.
-[[equivalence]]
-test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_settings_besides_the_main_run_are_as_they_were"
-parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["6ee385ec1f35df07", "0d4e0bb270cde421"] }
-
-# A Hugging Face Hub source is read by the size the forecasts run at; the
-# GitHub and local sources give the checkpoint they gave: every forecast
-# as it was.
-[[equivalence]]
-test = "packages/nowcastfoundation/tests/test_checkpoint_sources.py::test_the_config_picks_the_source"
-parts = { "nowcastfoundation.forecaster:finetuned_checkpoint" = ["8091467102cf43ee", "990c0c43cfbf3e0e"] }

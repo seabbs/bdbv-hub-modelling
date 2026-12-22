@@ -204,7 +204,7 @@ tasks:
 
   publish-hf:
     dir: ..
-    desc: "Publish checkpoint CK (for example CK=n6400) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN; to the repository of the checkpoint's size, [huggingface.<size>] repo); a checkpoint not saved yet is never trained"
+    desc: "Publish checkpoint CK (for example CK=n6400) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN and [huggingface] repo); a checkpoint not saved yet is never trained"
     requires:
       vars: [CK]
     vars:
@@ -241,11 +241,10 @@ tasks:
 
   # Zenodo records (workflow/README.md, "Zenodo records"): the archival
   # copy. WHAT=sims, checkpoints or outputs; a draft unless PUBLISH=1,
-  # nothing uploaded with DRY_RUN=1. WHAT=sims leaves the grid's test round
-  # out unless TEST_ROUND=1. Only the value 1 counts.
+  # nothing uploaded with DRY_RUN=1. Only the value 1 counts.
   publish-zenodo:
     dir: ..
-    desc: "Deposit Zenodo record WHAT (sims: the grid's training and validation rounds, and its test round only with TEST_ROUND=1; checkpoints: every checkpoint of each trained run; outputs: the staged paper sets), new or as a new version of the record in workflow/zenodo.yaml, refusing an incomplete round, a retired grid or a run with no reported checkpoint (writes to Zenodo with ZENODO_TOKEN, ZENODO_SANDBOX=1 for the sandbox; a draft unless PUBLISH=1, DRY_RUN=1 to preview)"
+    desc: "Deposit Zenodo record WHAT (sims: every round of the grid; checkpoints: every checkpoint of each trained run; outputs: the staged paper sets), new or as a new version of the record in workflow/zenodo.yaml, refusing an incomplete round, a retired grid or a run with no reported checkpoint (writes to Zenodo with ZENODO_TOKEN, ZENODO_SANDBOX=1 for the sandbox; a draft unless PUBLISH=1, DRY_RUN=1 to preview)"
     requires:
       vars: [WHAT]
     cmds:
@@ -253,7 +252,6 @@ tasks:
         uv run python workflow/scripts/publish_zenodo.py {{.WHAT}}
         {{if eq (.PUBLISH | default "0") "1"}}--publish{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
-        {{if eq (.TEST_ROUND | default "0") "1"}}--test-round{{end}}
 
 
   release-checkpoint:
@@ -270,21 +268,12 @@ tasks:
 
   release-hf:
     dir: ..
-    desc: "Build the Hugging Face Hub repository of the checkpoint RUN reports (staged), <checkpoint>/huggingface/ with its adapter, settings, sha256sums.txt and model card, and upload it to its size's repository ([huggingface.<size>] repo in packages/nowcastfoundation/config/finetune.toml) as the revision tagged with its spec (needs HF_TOKEN from the environment; DRY_RUN=1 builds only)"
+    desc: "Build the Hugging Face Hub repository of the checkpoint RUN reports (staged), <checkpoint>/huggingface/ with its adapter, settings, sha256sums.txt and model card, and upload it to [huggingface] repo in packages/nowcastfoundation/config/finetune.toml as the revision tagged with its spec (needs HF_TOKEN from the environment; DRY_RUN=1 builds only)"
     requires:
       vars: [RUN]
     cmds:
       - >-
         uv run --group chronos python workflow/scripts/release_endpoint.py hf {{.RUN}}
-        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
-
-
-  release-hf-data:
-    dir: ..
-    desc: "Build the simulations' Hugging Face dataset, <ROOT>/huggingface/simulations/, from the grid's training and validation rounds (Parquet counts, latent and settings, a dataset card and sha256sums.txt), and upload it to huggingface.dataset in workflow/config.yaml as the revision tagged with the grid's hash; the test round is never read and an incomplete round is refused (needs HF_TOKEN from the environment; DRY_RUN=1 builds only)"
-    cmds:
-      - >-
-        uv run --group chronos python workflow/scripts/release_hf_data.py
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
 

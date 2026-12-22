@@ -572,14 +572,12 @@ rt_check:
   out_dir: results/rt-check
 
 huggingface:
-  # The Hub repository of each checkpoint is its size's
-  # ([huggingface.<size>] repo in
-  # packages/nowcastfoundation/config/finetune.toml). `dataset` is the Hub
-  # dataset of the simulations (`task workflow:release-hf-data`), which the
-  # model cards link. `dry_run` has `publish_hf` (rules/publish.smk) write
-  # the repository folder without uploading. `scores` is a CSV of the checkpoint's scores
+  # `publish_hf` (rules/publish.smk): the Hub repository is
+  # [huggingface] repo in packages/nowcastfoundation/config/finetune.toml.
+  # `dry_run` writes the
+  # repository folder without uploading; it is also a dry run while the
+  # repository is empty. `scores` is a CSV of the checkpoint's scores
   # relative to reference models for the model card
   # (nowcastfoundation.modelcard.SCORE_COLUMNS); empty leaves them out.
-  dataset: seabbs/simulated-outbreak-reporting
   dry_run: true
   scores: ""
