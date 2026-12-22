@@ -290,6 +290,31 @@ tasks:
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
 
+  hub-forecast:
+    dir: ..
+    desc: "Make hub round ROUND's fine-tuned Chronos-3 base forecast on a GPU, with the checkpoint in its release foundation-hub-submission-<ROUND>, where the runs live: one GPU job on Slurm, at the code of REF (origin/main). ORIGIN is the hub release it forecasts from (the newest by default); DRY_RUN=1 sets it up and prints the job, submitting nothing"
+    requires:
+      vars: [ROUND]
+    cmds:
+      - >-
+        {{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}uv run python workflow/scripts/hub_forecast.py make
+        --round {{.ROUND}}{{if .ORIGIN}} --origin {{.ORIGIN}}{{end}}{{if .REF}} --ref {{.REF}}{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
+  hub-forecast-upload:
+    dir: ..
+    desc: "Bring hub round ROUND's base forecast (hub-forecast) here and add it to its release foundation-hub-submission-<ROUND>, where the submission reads it, refusing one of other code, data or checkpoint than this checkout asks for (writes a GitHub release asset; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    requires:
+      vars: [ROUND]
+    cmds:
+      - >-
+        {{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}uv run python workflow/scripts/hub_forecast.py upload
+        --round {{.ROUND}}{{if .ORIGIN}} --origin {{.ORIGIN}}{{end}}
+        {{if eq (.FORCE | default "0") "1"}}--force{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
   release-paper-inputs:
     dir: ..
     desc: "Upload the staged paper input sets (SETS, default every staged set of synthetic finetune simulations germany) to their releases paper-<set>; a set named in SETS but not staged, or no set staged, fails the task after releasing the rest (writes GitHub releases; FORCE=1 to replace, DRY_RUN=1 to preview)"

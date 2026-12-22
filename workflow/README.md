@@ -59,6 +59,8 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
 | `task workflow:release-hf RUN=<run>` | Upload a run's selected checkpoint to the Hugging Face Hub. |
 | `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
+| `task workflow:hub-forecast ROUND=<date>` | Make a hub round's base forecast on a GPU, where the runs live. |
+| `task workflow:hub-forecast-upload ROUND=<date>` | Add that forecast to the round's release. |
 | `task workflow:release-paper-inputs` | Upload the staged paper inputs. |
 | `task workflow:release-sims ROUNDS="34 35"` | Upload complete simulation rounds. |
 | `task workflow:publish-zenodo WHAT=sims` | Deposit a Zenodo record: `sims`, `checkpoints` or `outputs`. |

@@ -11,7 +11,7 @@ To try it locally, run `task submission:dry`.
 ## Weekly routine
 
 1. Sunday or Monday: read the round's report and decide go or no-go.
-2. Tuesday: release the round's fine-tuned checkpoint with `task workflow:release-hub-checkpoint ROUND=<date>`, then run the submission.
+2. Tuesday: release the round's fine-tuned checkpoint, make its forecast on the HPC and upload it ([Base forecast](#base-forecast)), then run the submission.
 
 ## Jobs
 
@@ -75,12 +75,34 @@ The releases of the rounds from 2026-12-05 to 2026-12-19 hold fine-tuned Chronos
 - The `foundation-release` job checks the release (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too. `chronos` does not wait for it.
 - The release is Chronos-3 base, which the HPC forecasts with at the open round's origin (`BDBV_CHRONOS_ROUND`). That one fit forecasts the round and fits its copula from the checkpoint's forecasts at the earlier releases. The store keeps the forecast with the checkpoint and the copula fit.
 - CI's fit store forecasts at the small size `CHRONOS_SIZE` (`tiny`), with that size's run's checkpoint at every origin. A small size never loads the round's release.
-- `await-fits` picks the forecast to submit (`steps/pin_finetuned.sh`, `fit-store round-size`): the HPC's base forecast of the round's release when the store holds it, else the small checkpoint's, which it waits for. The hub model id is the same either way.
+- `await-fits` picks the forecast to submit (`steps/pin_finetuned.sh`, `fit-store round-size`): the HPC's base forecast when the round's release holds it for this code and data, else the small checkpoint's, which it waits for. The hub model id is the same either way.
 - The `chronos` job pins that checkpoint and reads only its stored forecast for this code and data (`fit-store unpack --current-only`, `nowcast --stored`). It never forecasts.
 - If the store has no such forecast the round is skipped, and the log says to run Fit store. No other model is submitted under the id.
 - The PR body and the round's `run.json` in the ledger name the stored forecast and its copula (`copula-source.json`).
 - The PR body and the ledger record the release, the size (base or the small one), the settings hash and the adapter's SHA-256.
 - A round's record names the release it loaded, `foundation-hub-submission-<date>` or `checkpoint-<run>`, which resolves again (`nowcastfoundation.forecaster.recorded_checkpoint`).
+
+### Base forecast
+
+The HPC makes the round's base forecast, and the round's release carries it to the submission.
+Run these from a laptop checkout of `main`, with `CLUSTER` set in `config/local.env` ([Run on a Slurm cluster](../foundation/slurm.md)), once the hub's data for the round is out:
+
+```sh
+task workflow:results RUN=finetuned                                        # bring the run's checkpoints here
+task workflow:release-hub-checkpoint ROUND=<date> RUN=finetuned CK=n<N>    # release the round's checkpoint
+task workflow:hub-forecast ROUND=<date> DRY_RUN=1                          # set up on the HPC and print the job
+task workflow:hub-forecast ROUND=<date>                                    # submit the job: one GPU
+task workflow:hub-forecast-upload ROUND=<date>                             # once it ends, add the forecast to the release
+gh workflow run submit.yml -R seabbs/bdbv-hub-modelling -f force=true      # submit with it
+```
+
+- The forecast is the fit store's own fit at the newest hub release (`ORIGIN=` for another), made from `origin/main` (`REF=` for another commit) in a worktree of its own on the HPC.
+- The job asks for one GPU, 8 cores, 32 GB and 2 hours. The memory and time are estimates.
+- The job and its log are in `<ROOT>/hub-forecast/foundation-hub-submission-<date>/` on the HPC.
+- The upload adds one asset, `foundation-forecast-<origin>-<key>.json.gz`. It refuses a failed forecast, and one of other code, data or checkpoint than the laptop's checkout asks for.
+- The submission adds the asset to its copy of the fit store after each fetch (`bdbvhub.store.round_forecast`). It takes only the forecast at the exact base key of its code, the data and the release, made without error. It ignores any other with a warning and submits the small checkpoint's.
+- A change on `main` to the model's code, or a new hub release, changes the key, so the forecast is made and uploaded again.
+- The fit store artifact does not hold the forecast, so pruning the store never drops it. Replacing the round's checkpoint (`REPLACE=1`) deletes it with the old checkpoint.
 
 ## Checks
 
