@@ -37,7 +37,7 @@ import pandas as pd
 from bdbvhub import compare as hc
 from bdbvhub.reporting import pages
 from bdbvhub.reporting.warn_plots import warnings_figure
-from bdbvhub.store.store import read_fit
+from bdbvhub.store.store import CHECKPOINT_FILE, read_fit, store_path
 from nowcastbdbv.data.tidy import load_target
 from nowcasteval.explorer import (
     explorer_data,
@@ -83,6 +83,36 @@ def fit_file(fit: Any, name: str) -> bytes | None:
     """Return one of a stored fit's files, decoded."""
     data = fit.files.get(name)
     return None if data is None else base64.b64decode(data)
+
+
+def fine_tuned(
+    store: Path, table: pd.DataFrame, origin: str
+) -> tuple[str, str]:
+    """Return the size of the fine-tuned forecast shown, and a note on it.
+
+    Read from the checkpoint kept with the stored forecast the candidates
+    `table` took. Both are empty when it holds none.
+    """
+    rows = table.loc[table["model"] == "foundation"]
+    if rows.empty:
+        return "", ""
+    row = rows.iloc[0]
+    fit = read_fit(store_path(store, "foundation", origin, str(row["key"])))
+    made = json.loads(fit_file(fit, CHECKPOINT_FILE) or b"{}")
+    size = str(made.get("size", "unknown size"))
+    why = (
+        "It is the base forecast in the round's own release, which the "
+        "round submits."
+        if size == "base"
+        else "The round's release holds no base forecast for this code and "
+        "data, so the round submits the small checkpoint's."
+    )
+    older = "" if bool(row["current"]) else " It was made by older code."
+    return size, (
+        f"<p class=mut>foundation is the fine-tuned Chronos-3 {size}, "
+        f"checkpoint {html.escape(str(made.get('hash')))} of release "
+        f"{html.escape(str(made.get('tag')))}. {why}{older}</p>"
+    )
 
 
 def rt_quantiles(
@@ -268,7 +298,13 @@ def build(
     missing = [m for m in CANDIDATES if m not in shown]
     teams = team_quantiles(candidates.parent, ref)
     names_t = sorted(set(teams["model"])) if len(teams) else []
-    colours = comparison_colours({m: m for m in shown}, {}, names_t)
+    # The fine-tuned model's label carries the size shown.
+    size, tuned = fine_tuned(store, table, origin)
+    labels = {"foundation": f"foundation ({size})"} if size else {}
+    q = q.assign(model=q["model"].replace(labels))
+    colours = comparison_colours(
+        {labels.get(m, m): m for m in shown}, {}, names_t
+    )
     if len(teams):
         q = pd.concat([q, teams], ignore_index=True)
 
@@ -305,7 +341,7 @@ def build(
             ),
         )
     note = (
-        f"<p class=mut>Not shown, with no good stored fit at {origin}: "
+        f"<p class=mut>Not shown, with no forecast at {origin}: "
         f"{html.escape(', '.join(missing))}.</p>"
         if missing
         else ""
@@ -329,6 +365,7 @@ def build(
         "as each submitted it (read from the hub; toggle each in the "
         "key). Pick the location (grouped by national, province and "
         "zone), the models and the view.</p>",
+        tuned,
         note,
         explorer_html(f"{rel}/cases.json", "Candidate forecasts"),
         "<h2>wk R_t</h2>",

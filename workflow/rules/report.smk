@@ -639,9 +639,11 @@ rule ft_check:
 # the round, with the wk R_t quantiles, the gate's pick and the renewal
 # fits' convergence (workflow/scripts/this_round_report.py). No scores.
 # It reruns when <ROOT>/hub/round/run.txt (the run and its status),
-# <ROOT>/hub/round/store.txt (the fit store's version) or
-# <ROOT>/hub/round/submissions.txt (the hub's newest model-output commit)
-# changes, which workflow/scripts/hub_watch.sh writes. Not part of `all`.
+# <ROOT>/hub/round/store.txt (the fit store's version),
+# <ROOT>/hub/round/foundation.txt (the forecasts in the newest round's
+# checkpoint release) or <ROOT>/hub/round/submissions.txt (the hub's newest
+# model-output commit) changes, which workflow/scripts/hub_watch.sh writes.
+# Not part of `all`.
 
 
 rule this_round_inputs:
@@ -649,6 +651,7 @@ rule this_round_inputs:
         target=rules.hub_data.output,
         run=f"{HUB}/round/run.txt",
         store=f"{HUB}/round/store.txt",
+        foundation=f"{HUB}/round/foundation.txt",
         submissions=f"{HUB}/round/submissions.txt",
     output:
         candidates=f"{HUB}/round/candidates.csv.gz",
