@@ -346,20 +346,20 @@ def test_the_card_configures_the_viewer(built):
             assert list(built.glob(path)), (config, split)
     assert "@software{" in body
     assert "CC-BY-4.0" in body
-    assert "seabbs/chronos-3-base-nowcast" in body
+    assert "seabbs/chronos-3-tiny-nowcast" in body
     # Every column of the two tables, and the outbreak's id.
     for name in ("counts", "latent"):
         for column in _read(built, name, "train").columns:
             assert f"`{column}`" in body
 
 
-def test_the_sums_cover_every_file(built):
+def test_the_sums_cover_every_file_but_the_card(built):
     lines = (built / "sha256sums.txt").read_text().splitlines()
     sums = {name: sha for sha, name in (x.split("  ") for x in lines)}
     files = {
         p.relative_to(built).as_posix()
         for p in built.rglob("*")
-        if p.is_file() and p.name != "sha256sums.txt"
+        if p.is_file() and p.name not in ("sha256sums.txt", "README.md")
     }
     assert set(sums) == files
     assert "grid.yaml" in files

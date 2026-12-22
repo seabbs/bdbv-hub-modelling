@@ -33,14 +33,15 @@ calls this.
 `sha256sums.txt` and the model card. Unless `--dry-run`, it uploads it to
 the repository of its Chronos-3 size (`[huggingface.<size>] repo` in
 packages/nowcastfoundation/config/finetune.toml) as the revision tagged
-with the checkpoint's spec, with the token in `HF_TOKEN`.
+with the checkpoint's spec, with the token in `HF_TOKEN` or the one
+`hf auth login` stored. `--card-only` (CARD_ONLY=1) changes the card of
+the published revision alone.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -168,6 +169,7 @@ def release_hf(
     scores: Path | None = None,
     checkpoints_doi: str = "",
     dataset: str = "",
+    card_only: bool = False,
 ) -> dict[str, Any]:
     """Build staged checkpoint `where`'s Hub repository and upload it.
 
@@ -176,14 +178,17 @@ def release_hf(
     card (`nowcastfoundation.hubpublish.build_folder`). Unless a dry run,
     it is uploaded to its size's repository (`hubpublish.repository`) as
     the revision tagged with the checkpoint's spec (`hubpublish.upload`),
-    with the token from `hubpublish.HF_TOKEN_ENV`, which is never written
-    out. A real-data checkpoint is refused (`hubpublish.refuse_real`).
+    with the token of `hubpublish.hub_token`, which is never written
+    out. With `card_only` the card alone is uploaded, to a repository that
+    holds that revision (`hubpublish.refresh_card`). A real-data
+    checkpoint is refused (`hubpublish.refuse_real`).
 
     Returns
     -------
     dict
         The folder, the tag, the settings hash, the repository and whether
-        it was a dry run; for an upload also the commit.
+        it was a dry run; for an upload also the commit (`revision`, or
+        `card_revision` for the card alone).
     """
     settings = json.loads((where / "settings.json").read_text())
     try:
@@ -198,12 +203,9 @@ def release_hf(
                 f"No Hub repository: set [huggingface.{settings.get('size')}]"
                 f" repo in {FINETUNED_CONFIG}, or pass DRY_RUN=1."
             )
-        token = os.environ.get(hubpublish.HF_TOKEN_ENV, "")
+        token = hubpublish.hub_token()
         if not token:
-            raise SystemExit(
-                f"Set {hubpublish.HF_TOKEN_ENV} to a Hub token with write "
-                "access to upload, or pass DRY_RUN=1."
-            )
+            raise SystemExit(f"{hubpublish.NO_TOKEN}, or pass DRY_RUN=1.")
     citation = ROOT / "CITATION.cff"
     folder = hubpublish.build_folder(
         where,
@@ -221,7 +223,11 @@ def release_hf(
         "repo": repo,
         "dry_run": dry_run,
     }
-    if not dry_run:
+    if not dry_run and card_only:
+        record["card_revision"] = hubpublish.refresh_card(
+            folder, repo, tag, token
+        )
+    elif not dry_run:
         record["revision"] = hubpublish.upload(folder, repo, tag, token)
     return record
 
@@ -241,6 +247,7 @@ def _release_hf(args: argparse.Namespace) -> int:
         scores=Path(scores) if scores else None,
         checkpoints_doi=zenodo.concept_doi("checkpoints"),
         dataset=hf.get("dataset", ""),
+        card_only=args.card_only,
     )
     print(json.dumps(record))
     if args.dry_run:
@@ -249,7 +256,8 @@ def _release_hf(args: argparse.Namespace) -> int:
             "nothing uploaded"
         )
     else:
-        print(f"{record['tag']} uploaded to {record['repo']}")
+        what = "the card of " if args.card_only else ""
+        print(f"{what}{record['tag']} uploaded to {record['repo']}")
     return 0
 
 
@@ -327,6 +335,11 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--card-only",
+        action="store_true",
+        help="hf: replace the published revision's card, nothing else",
+    )
     # `auto`: the AUTO_RELEASE mode, and the record it writes.
     parser.add_argument("--mode", default="off")
     parser.add_argument("--out", type=Path)

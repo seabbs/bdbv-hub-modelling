@@ -15,7 +15,9 @@ with the checkpoint's spec (`slots-<hash>`), so each published version is
 a tagged revision. Each Chronos-3 size has a repository of its own
 (`repository`). A checkpoint trained on real data is refused
 (`refuse_real`). With `--dry-run` only the folder is written. The token
-is read from `HF_TOKEN_ENV` and never written out. OUT records what was done.
+is `HF_TOKEN_ENV`'s, else the one `hf auth login` stored (`hub_token`),
+and is never written out. `refresh_card` changes a published
+repository's card alone. OUT records what was done.
 """
 
 from __future__ import annotations
@@ -51,9 +53,12 @@ from .sidecar import SIDECAR
 
 __all__ = [
     "HF_TOKEN_ENV",
+    "NO_TOKEN",
     "SEVEN_DAY_FILE",
     "build_folder",
+    "hub_token",
     "main",
+    "refresh_card",
     "refuse_real",
     "repository",
     "upload",
@@ -61,6 +66,12 @@ __all__ = [
 
 HF_TOKEN_ENV: Final = "HF_TOKEN"
 """The environment variable holding the Hub token `upload` uses."""
+
+NO_TOKEN: Final = (
+    f"no Hub token with write access: set {HF_TOKEN_ENV} or run `uv run "
+    "--group chronos hf auth login`"
+)
+"""What a caller says when `hub_token` finds none."""
 
 SEVEN_DAY_FILE: Final = "seven-day.json"
 """A checkpoint's 7-day check, beside its settings (rules/evaluate.smk)."""
@@ -72,6 +83,20 @@ CITATION_FILE: Final = Path("CITATION.cff")
 def _json(path: Path) -> dict[str, Any]:
     """Return a JSON file's object, or an empty one if it is not there."""
     return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def hub_token() -> str:
+    """Return the Hub token: `HF_TOKEN_ENV`'s, else the login's.
+
+    The login's is the one `hf auth login` stored on this machine. Empty
+    if there is neither.
+    """
+    held = os.environ.get(HF_TOKEN_ENV, "")
+    if held:
+        return held
+    from huggingface_hub import get_token
+
+    return get_token() or ""
 
 
 def repository(
@@ -242,6 +267,75 @@ def upload(
     return str(commit.oid)
 
 
+def refresh_card(
+    folder: Path | str,
+    repo: str,
+    tag: str,
+    token: str,
+    *,
+    repo_type: str = "model",
+) -> str:
+    """Commit a built folder's card to a published repository, alone.
+
+    The Hub shows the card of the repository's head. The tag `tag`, and
+    so the revision readers pin, stays where it is, and no other file
+    changes, except that a line for the card in `SUMS_FILE` is dropped,
+    as it would no longer hold.
+
+    Parameters
+    ----------
+    folder, repo, tag, token, repo_type
+        As `upload` takes them; `tag` is the version the card describes.
+
+    Returns
+    -------
+    str
+        The commit's hash.
+
+    Raises
+    ------
+    ValueError
+        If the repository has no tag `tag`, or its head holds another
+        version's files.
+    """
+    from huggingface_hub import CommitOperationAdd, HfApi
+
+    api = HfApi(token=token)
+    refs = api.list_repo_refs(repo, repo_type=repo_type)
+    if tag not in {t.name for t in refs.tags}:
+        raise ValueError(f"{repo} has no revision {tag}: upload it first.")
+
+    def sums(revision: str) -> list[str]:
+        path = api.hf_hub_download(
+            repo, SUMS_FILE, revision=revision, repo_type=repo_type
+        )
+        return Path(path).read_text().splitlines(keepends=True)
+
+    def files(lines: list[str]) -> list[str]:
+        return [x for x in lines if x.split()[1:] != [CARD_FILE]]
+
+    head = sums("main")
+    kept = files(head)
+    if kept != files(sums(tag)):
+        raise ValueError(
+            f"{repo} holds a newer version than {tag}, so its card is not "
+            "replaced."
+        )
+    changes = {CARD_FILE: (Path(folder) / CARD_FILE).read_bytes()}
+    if kept != head:
+        changes[SUMS_FILE] = "".join(kept).encode()
+    commit = api.create_commit(
+        repo,
+        repo_type=repo_type,
+        commit_message=f"Update the card of {tag}",
+        operations=[
+            CommitOperationAdd(path_in_repo=name, path_or_fileobj=data)
+            for name, data in changes.items()
+        ],
+    )
+    return str(commit.oid)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Build a checkpoint's Hub folder and, unless a dry run, upload it."""
     parser = argparse.ArgumentParser(prog="publish-hf")
@@ -279,15 +373,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = json.loads((args.checkpoint / "settings.json").read_text())
     refuse_real(settings)
     repo = repository(settings)
-    token = os.environ.get(HF_TOKEN_ENV, "")
+    token = ""
     if not args.dry_run:
         if not repo:
             parser.error(
                 f"no Hub repository for {base_model(settings)}: set its "
                 f"size's [huggingface.<size>] repo in {FINETUNED_CONFIG}"
             )
+        token = hub_token()
         if not token:
-            parser.error(f"set {HF_TOKEN_ENV} to a Hub token with write access")
+            parser.error(NO_TOKEN)
     folder = args.folder or args.checkpoint / "huggingface"
     build_folder(
         args.checkpoint,
