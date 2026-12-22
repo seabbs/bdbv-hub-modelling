@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import re
 import runpy
 import tomllib
 from collections.abc import Iterator
@@ -343,3 +344,22 @@ def test_latest_is_the_main_run_s_release_without_a_checkout(
     monkeypatch.setattr(foundation, "finetuned_adapter", lambda _: tmp_path)
     chronos_ft.load("latest")
     assert seen == ["checkpoint-finetuned"]
+
+
+def _blocks(page: str) -> list[str]:
+    """The Python blocks of a page of the site."""
+    text = (EXAMPLE.parents[1] / page).read_text()
+    return re.findall(r"```python\n(.*?)```", text, flags=re.DOTALL)
+
+
+@pytest.mark.usefixtures("hub", "fake")
+def test_the_foundation_page_s_example_runs() -> None:
+    (code,) = _blocks("foundation/index.md")
+    ns = {"triangle": _triangle()}
+    exec(code, ns)
+    assert ns["forecast"].attrs["checkpoint"] == "slots-abc"
+
+
+def test_the_usage_page_shows_the_example() -> None:
+    page = _blocks("methods/finetuned-chronos.md")
+    assert '--8<-- "chronos_ft.py"\n' in page
