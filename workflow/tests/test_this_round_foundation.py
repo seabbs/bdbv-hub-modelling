@@ -90,6 +90,18 @@ def test_a_forecast_not_built_yet_is_said_so(report, tmp_path):
     assert "added by the first build after it lands" in note
 
 
+def test_weeks_still_filling_in_are_marked_by_the_backtest_s_rule(report):
+    from nowcasteval.backtest import load_config
+
+    weeks = load_config(
+        ROOT / "packages/nowcastbdbv/config/backtest.toml"
+    ).complete_after_weeks
+    assert report.complete_after() == weeks
+    done, filling = report.point_key(weeks)
+    assert f"{weeks} or more weeks before the release" in done
+    assert "still filling in" in filling
+
+
 def _national(rows):
     import pandas as pd
 
