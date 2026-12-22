@@ -94,7 +94,7 @@ def test_a_model_with_few_shared_cells_is_listed_apart(report):
     html = report.score_tables(tab)
     ranked, apart = html.split("Too few cells", 1)
     assert "Team-small" not in ranked
-    assert "Team-small (4 cells, 1 round)" in apart
+    assert "Team-small (4 cells, 4 shared, 1 round)" in apart
 
 
 def test_the_summary_says_which_weeks_are_scored(report):
@@ -107,13 +107,19 @@ def test_the_summary_says_which_weeks_are_scored(report):
     assert "No week ahead is complete" in none
 
 
-def test_the_summary_gives_ours_by_weeks_and_scale(report):
-    text = report.ours_text(report.pairwise(_scores(), REF))
-    # Submitted and rerun apart, each with both kinds of week.
-    assert "seabbs-renewal (submitted)" in text
-    assert "0.50 over provinces" in text
-    assert "2.00 over provinces" in text
-    assert RERUN in text
+def test_our_models_are_summed_up_by_weeks_and_scale(report):
+    html = report.ours_table(report.pairwise(_scores(), REF))
+    rows = {
+        r.split("</td>")[0].split("<td>")[-1]: r for r in html.split("<tr>")
+    }
+    # Submitted and rerun apart, each score with its cells and rounds.
+    ahead, past = rows[MINE].split("</td>")[2], rows[MINE].split("</td>")[5]
+    assert "0.50" in ahead
+    assert "60 cells, 1 round" in ahead
+    assert "2.00" in past
+    assert "180 cells, 3 rounds" in past
+    assert RERUN in rows
+    assert "Team-small" not in html
 
 
 def test_all_rounds_are_shown_and_the_last_are_a_view(report):

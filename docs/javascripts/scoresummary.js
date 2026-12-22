@@ -319,7 +319,7 @@
       drawMap();
       var chosen = byPlace && selPlace.value !== "all" ?
         [{ i: +selPlace.value }] : places();
-      var j = energy.length ? joint() : null;
+      var j = energy.length && weeks() === null ? joint() : null;
       var k2 = keep(set(chosen));
       table.textContent = "";
       var g2 = chosen.length === 1 && byPlace ? group("x" + chosen[0].i) : group(poolKey());
@@ -329,13 +329,15 @@
         emptyNote(d, baseline, k2));
     }
 
-    // With groups of weeks, open on the first scale where a model other than
-    // the baseline has a relative score, as a scale may have too few cells.
-    if (selWeeks) {
+    // With a minimum of cells, open on the first scale where a model other
+    // than the baseline has a relative score, as a scale may have too few.
+    if (d.min_cells && !byPlace) {
       var open = d.pools.filter(function (p, i) {
-        var s = d.skill[group("p" + i)];
-        return s && Object.keys(s).some(function (k) {
-          return s[k].filter(function (v) { return v !== null; }).length > 1;
+        return (byHorizon ? horizons : [undefined]).some(function (hz) {
+          var s = d.skill[group("p" + i, hz)];
+          return s && Object.keys(s).some(function (k) {
+            return s[k].filter(function (v) { return v !== null; }).length > 1;
+          });
         });
       })[0];
       if (open) selScale.value = open.id;

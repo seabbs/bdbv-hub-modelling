@@ -295,15 +295,15 @@ def is_ours(name: str) -> bool:
 
 def small_table(tab: pd.DataFrame) -> str:
     """Return the ranked models of one group of weeks and scale."""
-    heads = ["model", "relative WIS", "relative log WIS", "cells", "rounds",
-             "50% cover", "90% cover"]  # fmt: skip
+    heads = ["model", "relative WIS", "relative log WIS", "cells", "shared",
+             "rounds", "50% cover", "90% cover"]  # fmt: skip
     out = ["<table><tr>" + "".join(f"<th>{h}</th>" for h in heads)]
     for r in tab.itertuples():
         name = html.escape(str(r.model))
         if is_ours(str(r.model)):
             name = f"<b>{name}</b>"
         cells = [name, fmt(r.relative_wis), fmt(r.relative_log_wis),
-                 str(r.cells), str(r.rounds), fmt(r.coverage_50),
+                 str(r.cells), str(r.shared), str(r.rounds), fmt(r.coverage_50),
                  fmt(r.coverage_90)]  # fmt: skip
         out.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells))
     return "\n".join([*out, "</table>"])
@@ -333,6 +333,7 @@ def score_tables(tab: pd.DataFrame) -> str:
             if len(few):
                 each = ", ".join(
                     f"{r.model} ({count(r.cells, 'cell')}, "
+                    f"{r.shared} shared, "
                     f"{count(r.rounds, 'round')})"
                     for r in few.sort_values(
                         "cells", ascending=False
@@ -386,33 +387,34 @@ def scored_text(scores: pd.DataFrame, rounds: Sequence[str]) -> str:
     return text
 
 
-def ours_text(tab: pd.DataFrame) -> str:
-    """Give each of our models' relative WIS by weeks and scale."""
-    out = []
-    names = [m for m in dict.fromkeys(tab["model"]) if is_ours(str(m))]
-    reference = f"{REFERENCE} (submitted)"
-    for name in sorted(names, key=lambda m: ("(submitted)" not in m, m)):
-        if name == reference:
-            continue
-        parts = []
-        for w in WEEKS:
-            rows = tab.loc[(tab["model"] == name) & (tab["weeks"] == w)]
-            rows = rows.dropna(subset=["relative_wis"]).set_index("scale")
-            each = [
-                f"{fmt(rows.loc[s, 'relative_wis'])} "
-                + (
-                    "nationally"
-                    if s == "national"
-                    else f"over {SCALES[s].lower()}"
-                )
-                for s in SCALES
-                if s in rows.index
-            ]
-            if each:
-                parts.append(f"{', '.join(each)} on {w.lower()}")
-        if parts:
-            out.append(f"{name}: {'; '.join(parts)}.")
-    return " ".join(out)
+def ours_table(tab: pd.DataFrame) -> str:
+    """Return our models' relative WIS, a column per weeks and scale.
+
+    What we submitted first, then the reruns. Each score has its cells and
+    rounds, and one with too few shared cells says so.
+    """
+    names = sorted(
+        (m for m in set(tab["model"]) if is_ours(str(m))),
+        key=lambda m: ("(submitted)" not in m, m),
+    )
+    at = tab.set_index(["model", "weeks", "scale"])
+    heads = [f"{w}, {s.lower()}" for w in WEEKS for s in SCALES.values()]
+    out = ["<table><tr>" + "".join(f"<th>{h}</th>" for h in ["model", *heads])]
+    for name in names:
+        cells = [html.escape(name)]
+        for key in ((name, w, s) for w in WEEKS for s in SCALES):
+            if key not in at.index:
+                cells.append("none")
+                continue
+            r = at.loc[key]
+            cells.append(
+                f"{fmt(r['relative_wis']) or 'too few'}<br><span class=mut>"
+                f"{count(int(r['cells']), 'cell')}, "
+                f"{count(int(r['rounds']), 'round')}"
+                "</span>"
+            )
+        out.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells))
+    return "\n".join([*out, "</table>"])
 
 
 def build(
@@ -500,15 +502,16 @@ def build(
     complete = labelled(scores.loc[scores["target"] == "complete"], sizes)
     recent = complete.loc[complete["reference_date"].astype(str).isin(last)]
     summary = [rounds_text(table, rounds, len(submitted))]
-    tables = "<p>Nothing scored yet.</p>"
+    tables, ours_now = "<p>Nothing scored yet.</p>", ""
     if len(complete):
         tab = pairwise(complete, reference)
         tables = score_tables(tab)
-        summary += [
-            scored_text(complete, rounds),
-            "WIS relative to seabbs-rwnowcast, below 1 is better. "
-            + ours_text(tab),
-        ]
+        summary.append(scored_text(complete, rounds))
+        ours_now = (
+            "<h2>Our models</h2><p class=mut>WIS relative to "
+            "seabbs-rwnowcast, below 1 is better. Too few marks too few "
+            f"shared cells to compare.</p>{ours_table(tab)}"
+        )
         if len(recent):
             tables += (
                 f"<details><summary>{view}: {last[0]} to {last[-1]}</summary>"
@@ -530,6 +533,7 @@ def build(
         f"Built {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC, again "
         "whenever the hub's data change.</p>",
         *(f"<p>{html.escape(p)}</p>" for p in summary),
+        ours_now,
         "<h2>Scores</h2>",
         "<p class=mut>Weeks ahead are the round's own week and later. Past "
         "weeks ended before it and were partly reported when the forecast "
@@ -553,8 +557,8 @@ def build(
         "included, scaled so seabbs-rwnowcast is 1. A cell is one place "
         "and week of one round, and only complete weeks count. A model "
         f"has a relative score where it shares {least} with "
-        "seabbs-rwnowcast. The others are listed under each table and are "
-        "in no pair.</p>",
+        "seabbs-rwnowcast (shared). The others are listed under each "
+        "table and are in no pair.</p>",
         tables,
     ]
     return pages.write_page(
