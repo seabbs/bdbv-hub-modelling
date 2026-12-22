@@ -128,3 +128,9 @@ def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
     monkeypatch.setattr(model, "forecast", fail)
     message, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
     assert "No GPU time left" in message
+
+
+def test_the_page_gives_the_measured_coverage_and_the_low_medians():
+    assert "should fall" not in app.NOTES
+    assert "**How well it does.**" in app.NOTES
+    assert "too low" in app.NOTES

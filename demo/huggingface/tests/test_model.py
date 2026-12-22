@@ -202,3 +202,45 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
         assert list(block[part]) == list(want[part])
         for key, row in want[part].items():
             np.testing.assert_array_equal(block[part][key], row)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", list(model.CHECKPOINTS))
+def test_the_quantiles_are_the_hub_model_s_own(size):
+    from nowcastutils.base import ForecastTask
+
+    from nowcastfoundation import forecaster as fc
+
+    folder = Path(model.__file__).parent / "examples"
+    tri = tr.read((folder / "simulated-weekly.csv").read_text())
+    ahead = 2
+    ours = model.forecast(tri, ahead, size)
+    history = releases(tri).assign(location="CD")
+    last = tri.dates[-1]
+    ends = pd.date_range(
+        ours["reference_date"].min(),
+        periods=ours["steps_ahead"].nunique(),
+        freq="7D",
+    )
+    cutoff = str(last.date())
+    task = ForecastTask(
+        vintage=cutoff,
+        reference_date=last.date(),
+        kind="real",
+        cutoff=cutoff,
+        target=history[history["vintage"] == cutoff],
+        delays=None,
+        locations=(),
+        target_end_dates=tuple(str(d.date()) for d in ends),
+        target_history=history,
+    )
+    pin = model.CHECKPOINTS[size]
+    full = fc.FoundationModel(
+        name="foundation",
+        source="weekly",
+        layout="ragged",
+        checkpoint=fc.hub_checkpoint(pin.repo, pin.revision),
+        coupling=False,
+    ).quantiles(task, model.LEVELS)
+    want = full.sort_values(["target_end_date", "quantile"])["value"]
+    np.testing.assert_array_equal(ours["value"], want)

@@ -67,8 +67,14 @@ NOTES = f"""
 Filled points are dates whose reports are in, going by the reporting delays in the data.
 Hollow points are still filling in, and the blue nowcast covers them.
 The orange forecast starts after the last report date.
-Half of settled counts should fall in the darker band and nine in ten in the lighter one, if the model suits the data.
+The darker band is the 50% interval and the lighter one the 90% interval.
 Nothing holds the nowcast at or above the count so far, so it can fall below it.
+
+**How well it does.**
+We checked nowcasts at one date in each of about 370 simulated validation outbreaks.
+Mini's 90% intervals held 87% of daily and 88% of weekly counts, and Tiny's 77% and 78%.
+The medians are often too low, most of all for weekly data and Tiny.
+They were below the count already reported for 46% of weeks with Mini and 61% with Tiny (28% and 38% of days).
 
 **What is estimated.**
 Each date's count as it stands once reports have mostly settled (the delay by which 98% of dates have), so very late reports are left out.
