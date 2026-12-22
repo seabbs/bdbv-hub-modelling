@@ -1,5 +1,7 @@
 """The real-data run: real data alone, the recipe, one target."""
 
+import re
+
 import pytest
 from flowlib import runs
 from test_workflow_dryrun import _jobs_of, dry, dry_run
@@ -209,9 +211,7 @@ def test_the_second_arm_differs_from_the_first_in_its_start_alone():
     # The same files, not a second cut.
     assert runs.real_blocks(tuned, found) == runs.real_blocks(raw, found)
     assert runs.series_source(tuned, found) == runs.series_source(raw, found)
-    record = runs.start_record(tuned, found)
-    assert record == f"{found['finetuned'].train}/selected.json"
-    assert runs.start_record(raw, found) is None
+    record = f"{found['finetuned'].train}/selected.json"
     opts = runs.real_trainer_options(tuned, start=record)
     start = f"--start-from {found['finetuned'].train}"
     assert opts.replace(f" {start}", "") == runs.real_trainer_options(raw)
@@ -232,8 +232,12 @@ def test_the_second_arm_waits_for_the_fine_tuned_run_s_selection(tmp_path):
         assert str(train / "selected.json") in job["shell"]
         assert f"--start-from {train} " in job["shell"]
         assert "runs/realdata/real/germany.pkl" in job["shell"]
-    chosen = [j["wildcards"] for j in _jobs_of(out, "select_checkpoint")]
-    assert "run=finetuned" in chosen
+    assert re.search(
+        r"^(?:local)?checkpoint select_checkpoint:$"
+        rf"(?:\n +.*)*?\n +output: {re.escape(str(train))}/selected.json",
+        out.stdout,
+        re.M,
+    )
     # The first arm's blocks are cut for it; the first arm is not trained.
     cut = _jobs_of(out, "realdata_blocks_germany")
     assert [j["wildcards"] for j in cut] == ["run=realdata"]

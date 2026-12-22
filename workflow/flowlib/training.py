@@ -593,14 +593,18 @@ class Training:
     def real_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a real run's checkpoint's blocks and the one before.
 
-        Its own run's block files (`runs.real_blocks`), the final
+        Its run's block files (`runs.real_blocks`), the selection record
+        of the run whose reported checkpoint it starts from
+        (`start_from`), so it trains once that is chosen, the final
         checkpoint whose series it aims at (`runs.series_source`), so it
         trains after that run, after the first the previous checkpoint,
         whose state it resumes from, and the last checkpoint of the run
         it waits its turn on (`run_before`).
         """
         run, n = self.runs[wc.run], int(wc.n)
-        out: dict[str, Any] = dict(runs.real_blocks(run))
+        out: dict[str, Any] = dict(runs.real_blocks(run, self.runs))
+        if start := run.ft.get("start_from"):
+            out["start"] = self.selection(start)
         if series := runs.series_source(run, self.runs):
             out["series"] = series
         if run.prev[n] is not None:

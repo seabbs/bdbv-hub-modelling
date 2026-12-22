@@ -143,7 +143,47 @@ def resolve(
             raise ValueError(
                 f"run {name} takes its steps from {source}, not in `runs`"
             )
+        _check_real(run, out)
     return out
+
+
+def _check_real(run: Run, found: Mapping[str, Run]) -> None:
+    """Raise if a run's `start_from` or `blocks_from` does not fit it.
+
+    Both are a real run's. It starts from another run's adapter, of its
+    size and biases, and reads another real run's blocks, cut for its
+    size and block limit.
+    """
+    start, blocks = run.ft.get("start_from"), run.ft.get("blocks_from")
+    if (start or blocks) and not run.real:
+        raise ValueError(
+            f"run {run.name} sets start_from or blocks_from, which only a "
+            "run on real data takes"
+        )
+    if start == run.name:
+        raise ValueError(f"run {run.name} starts from itself")
+    if start and start not in found:
+        raise ValueError(f"run {run.name} starts from {start}, not in `runs`")
+    if blocks and blocks not in found:
+        raise ValueError(
+            f"run {run.name} reads the blocks of {blocks}, not in `runs`"
+        )
+    if blocks and (
+        not found[blocks].real or found[blocks].ft.get("blocks_from")
+    ):
+        raise ValueError(
+            f"run {run.name} reads the blocks of {blocks}, which cuts none: "
+            "blocks_from names a run on real data that cuts its own"
+        )
+    for other, keys in (
+        (start, ("size", "series_bias")),
+        (blocks, ("size", "block_limit")),
+    ):
+        differ = [k for k in keys if other and found[other].ft[k] != run.ft[k]]
+        if differ:
+            raise ValueError(
+                f"run {run.name} and {other} differ in {', '.join(differ)}"
+            )
 
 
 ZERO_SHOT_MODEL = "foundation_zeroshot"
@@ -243,12 +283,17 @@ def real_training_blocks(run: Run) -> str:
     return f"{run.dir}/real-training.pkl"
 
 
-def real_blocks(run: Run) -> dict[str, str]:
-    """Return a real run's block files (rules realdata_blocks_*)."""
+def real_blocks(run: Run, found: Mapping[str, Run]) -> dict[str, str]:
+    """Return a real run's block files (rules realdata_blocks_*).
+
+    Those of the run `blocks_from` names, else its own.
+    """
+    name = run.ft.get("blocks_from")
+    where = (found[name] if name else run).dir
     return {
-        "germany": f"{run.dir}/real/germany.pkl",
-        "bdbv": f"{run.dir}/real/bdbv.pkl",
-        "sierra_leone": f"{run.dir}/real/sierra-leone.pkl",
+        "germany": f"{where}/real/germany.pkl",
+        "bdbv": f"{where}/real/bdbv.pkl",
+        "sierra_leone": f"{where}/real/sierra-leone.pkl",
     }
 
 
@@ -285,17 +330,20 @@ def precision_option(f: Mapping[str, Any]) -> str:
     return option("--precision", None if precision == "fp32" else precision)
 
 
-def real_trainer_options(run: Run, settings: str | None = None) -> str:
+def real_trainer_options(
+    run: Run, settings: str | None = None, start: str | None = None
+) -> str:
     """Return a real run's `finetune-real` options from its recipe.
 
     Its checkpoints (`prefixes`, thousandths of the whole training), the
     model size, series bias and its rate, the scale where not place,
     the learning rate, batch size, the final checkpoint whose series its
     passes aim at (`settings`, `series_source`, read by the trainer) and
-    their cap, the
-    German validation dates (`validation_split`), a training
-    precision other than fp32, and `--no-worst-block-check` where the
-    run turns the trainer's check off.
+    their cap, the train folder of the run whose reported checkpoint it
+    starts from (`start`, that run's selection record), the German
+    validation dates (`validation_split`), a training precision other
+    than fp32, and `--no-worst-block-check` where the run turns the
+    trainer's check off.
     """
     f = run.ft
     dates = validation_split()
@@ -312,6 +360,7 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             f"--batch-size {f['batch_size']}",
             option("--series-from", settings),
             option("--max-passes", f.get("max_passes")),
+            option("--start-from", Path(start).parent if start else None),
             f"--validation-dates {dates}",
             precision_option(f),
             ""

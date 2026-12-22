@@ -656,12 +656,16 @@ def synthetic_device(device):
 
 # From realdata.smk: the runs on real data alone.
 def realdata_inputs(wc=None):
-    """What `finetune_realdata` asks of each real run: every checkpoint,
+    """What `finetune_realdata` asks of each real run in `train_runs`
+    (those `RUNS` names, where set): every checkpoint,
     its German unit, the run's tables and German report, the reported
     checkpoint's selection (its lowest validation loss on the validation
     real dates) and, once chosen, that checkpoint staged locally."""
     out = []
+    trained = TRAINING.trained_runs()
     for name in TRAINING.real_runs():
+        if name not in trained:
+            continue
         run = RUNS[name]
         ns = run.ft["prefixes"]
         out += [f"{run.train}/n{n}/settings.json" for n in ns]
