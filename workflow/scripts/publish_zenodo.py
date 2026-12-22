@@ -9,7 +9,7 @@ WHAT is one of three records (workflow/README.md, "Zenodo records"):
   (`grid_rounds`), one uncompressed archive per round, `sims-r<N>.tar`,
   of its batches, their manifest rows and the round's manifest. The test
   round is left out, and not read, unless `--test-round` (TEST_ROUND=1).
-  A round with a batch not recorded, or one of a retired grid's rounds
+  An incomplete round (`round_members`), or one of a retired grid's rounds
   (`flowlib.grids`), is refused. Its version is the grid file's hash,
   with `-test` when it holds the test round, so a new grid, or the test
   round joining, is a new version.
@@ -35,6 +35,7 @@ step calls this.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import sys
@@ -113,12 +114,26 @@ def _verify(what: str) -> str:
 # Simulations ---------------------------------------------------------------
 
 
-def round_members(rounds: Path, round_: int, seeds: list[int]) -> dict:
-    """Return a complete round's files by their name in its archive.
+RECORDED = "recorded"
+"""The check of a round whose manifest holds its batches' SHA-256."""
 
-    Raises SystemExit naming each batch not recorded.
+
+def round_members(
+    rounds: Path, round_: int, seeds: list[int]
+) -> tuple[dict[str, Path], str]:
+    """Return a complete round's files by archive name, and its check.
+
+    A round with a manifest needs each batch's record, and its counts and
+    settings must have the SHA-256 the manifest holds (`RECORDED`). A
+    round with neither manifest nor records needs every batch, holding
+    exactly the outbreaks of the round that a run trained on
+    (`trained_by`); its check is then the run's name.
+
+    Raises SystemExit naming each batch missing or changed.
     """
     here = rounds / f"r{round_}"
+    if not (here / "manifest.csv").exists() and not (here / "records").exists():
+        return _unrecorded(rounds, round_, seeds)
     members: dict[str, Path] = {}
     missing = []
     for seed in seeds:
@@ -146,8 +161,99 @@ def round_members(rounds: Path, round_: int, seeds: list[int]) -> dict:
         raise SystemExit(
             f"{here} is not complete: {what}, so nothing is deposited."
         )
+    with (here / "manifest.csv").open(newline="") as file:
+        held = {int(row["seed"]): row for row in csv.DictReader(file)}
+    changed = [
+        seed
+        for seed in seeds
+        if any(
+            zenodo.sha256(members[f"r{round_}/sims/{name}"])
+            != held.get(seed, {}).get(column)
+            for name, column in (
+                (f"counts-{seed}.csv.gz", "counts_sha256"),
+                (f"settings-{seed}.csv", "settings_sha256"),
+            )
+        )
+    ]
+    if changed:
+        raise SystemExit(
+            f"{here}: batches {', '.join(map(str, changed))} do not have "
+            "the SHA-256 in its manifest.csv, so nothing is deposited."
+        )
     members[f"r{round_}/manifest.csv"] = here / "manifest.csv"
-    return members
+    return members, RECORDED
+
+
+def trained_by(runs_dir: Path, seeds: list[int], ids: set[str]) -> str | None:
+    """Return a run that trained on exactly `ids` of the batches `seeds`.
+
+    From what each saved checkpoint of each run records it trained on
+    (`<run>/train/n<N>/outbreaks.txt`).
+    """
+    batches = {str(s) for s in seeds}
+    for path in sorted(runs_dir.glob("*/train/n*/outbreaks.txt")):
+        trained = path.read_text().split()
+        if {i for i in trained if i.split("-")[0] in batches} == ids:
+            return path.parents[2].name
+    return None
+
+
+def _unrecorded(
+    rounds: Path, round_: int, seeds: list[int]
+) -> tuple[dict[str, Path], str]:
+    """Return `round_members` of a round with no manifest or records."""
+    sims = rounds / f"r{round_}" / "sims"
+    names = {s: (f"counts-{s}.csv.gz", f"settings-{s}.csv") for s in seeds}
+    missing = [
+        s for s in seeds if not all((sims / n).is_file() for n in names[s])
+    ]
+    if missing:
+        raise SystemExit(
+            f"{sims.parent} is not complete: it has no manifest and no "
+            f"batches {', '.join(map(str, missing))}, so nothing is "
+            "deposited."
+        )
+    ids: set[str] = set()
+    for seed in seeds:
+        with (sims / f"settings-{seed}.csv").open(newline="") as file:
+            ids |= {row["outbreak"] for row in csv.DictReader(file)}
+    run_ = trained_by(rounds.parent / "runs", seeds, ids)
+    if run_ is None:
+        raise SystemExit(
+            f"{sims.parent} has no manifest, and no run under "
+            f"{rounds.parent / 'runs'} trained on exactly its outbreaks, so "
+            "it cannot be checked and nothing is deposited."
+        )
+    return {
+        f"r{round_}/sims/{n}": sims / n for s in seeds for n in names[s]
+    }, run_
+
+
+def _listed(rounds: list[int]) -> str:
+    """Return rounds as text: `Round 1`, `Rounds 1, 2 and 3`."""
+    if len(rounds) == 1:
+        return f"Round {rounds[0]}"
+    head = ", ".join(map(str, rounds[:-1]))
+    return f"Rounds {head} and {rounds[-1]}"
+
+
+def checked(checks: Mapping[int, str]) -> str:
+    """Return the lines on how each round was checked (`round_members`)."""
+    lines = []
+    for check in dict.fromkeys(checks.values()):
+        which = [r for r, c in checks.items() if c == check]
+        its = "its" if len(which) == 1 else "their"
+        lines.append(
+            f"- {_listed(which)}: "
+            + (
+                "the SHA-256 of each batch's counts and settings is the one "
+                "recorded when it was simulated."
+                if check == RECORDED
+                else f"{its} outbreaks are those the run `{check}` trained "
+                "on. No SHA-256 was recorded when simulated."
+            )
+        )
+    return "\n".join(lines)
 
 
 def round_seeds(config: Mapping[str, Any], every: list[int]) -> dict:
@@ -185,7 +291,8 @@ def sims_record(
     every = list(role)
     sim = config["simulate"]
     seeds = round_seeds(config, every)
-    members = {r: round_members(rounds, r, seeds[r]) for r in every}
+    found = {r: round_members(rounds, r, seeds[r]) for r in every}
+    members = {r: files for r, (files, _) in found.items()}
     out.mkdir(parents=True, exist_ok=True)
     files = [zenodo.archive(out / f"sims-r{r}.tar", members[r]) for r in every]
     grid = Path(sim["grid_file"])
@@ -223,8 +330,12 @@ Each `sims-r<N>.tar` holds `r<N>/`:
 - `sims/counts-<seed>.csv.gz`: each outbreak's reported counts.
 - `sims/settings-<seed>.csv`: each outbreak's drawn settings.
 - `records/record-<seed>.csv`: the batch's manifest row (each file's
-  SHA-256, the commit, the host and the time).
-- `manifest.csv`: the round's manifest, in seed order.
+  SHA-256, the commit, the host and the time), where kept.
+- `manifest.csv`: the round's manifest, in seed order, where kept.
+
+Before they were archived, the rounds were checked:
+
+{checked({r: check for r, (_, check) in found.items()})}
 
 ## Links
 
