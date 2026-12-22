@@ -25,6 +25,27 @@ def _rgba(colour: str, alpha: float) -> str:
     return f"rgba({red},{green},{blue},{alpha})"
 
 
+def _hover(
+    date: pd.Timestamp,
+    counts: dict[pd.Timestamp, float],
+    wide: pd.DataFrame,
+    last: pd.Timestamp,
+) -> str:
+    """Return what is known and estimated of one date."""
+    lines = [f"<b>{date.day} {date:%B %Y}</b>"]
+    if date in counts:
+        so_far = " so far" if date in wide.index else ""
+        lines.append(f"Reported{so_far}: {counts[date]:,.0f}")
+    if date in wide.index:
+        q = wide.loc[date]
+        lines += [
+            f"{'Forecast' if date > last else 'Nowcast'}: {q[0.5]:,.0f}",
+            f"50% interval: {q[0.25]:,.0f} to {q[0.75]:,.0f}",
+            f"90% interval: {q[0.05]:,.0f} to {q[0.95]:,.0f}",
+        ]
+    return "<br>".join(lines)
+
+
 def _place(
     figure: go.Figure, tri: Triangle, i: int, wide: pd.DataFrame, first: int
 ) -> None:
@@ -53,21 +74,12 @@ def _place(
                 **key,
                 **at,
             )
-        # The shared date is the nowcast's to report on hover.
-        text = [
-            f"{r[0.5]:,.0f} (50% {r[0.25]:,.0f} to {r[0.75]:,.0f}, "
-            f"90% {r[0.05]:,.0f} to {r[0.95]:,.0f})"
-            for _, r in part.iterrows()
-        ]
-        if kind == "forecast":
-            text[0] = "starts after this date"
         figure.add_scatter(
             x=part.index,
             y=part[0.5],
             mode="lines",
             line={"color": colour, "width": 2},
-            customdata=text,
-            hovertemplate="%{customdata}",
+            hoverinfo="skip",
             name=f"{name}, median",
             legendgroup=f"{kind}median",
             **key,
@@ -90,12 +102,26 @@ def _place(
                 "size": 5,
                 "line": {"color": INK, "width": 1},
             },
-            hovertemplate="%{y:,.0f}",
+            hoverinfo="skip",
             name=label,
             legendgroup=label,
             **key,
             **at,
         )
+    shown = dates.union(wide.index)
+    figure.add_scatter(
+        x=shown,
+        y=wide[0.5].reindex(shown).fillna(pd.Series(counts, dates)),
+        mode="markers",
+        marker={"opacity": 0, "size": 12},
+        customdata=[
+            _hover(d, dict(zip(dates, counts, strict=True)), wide, last)
+            for d in shown
+        ],
+        hovertemplate="%{customdata}<extra></extra>",
+        showlegend=False,
+        **at,
+    )
     top = max(counts.max(), wide[0.95].max(), 1)
     title = f"Count per {tri.step}"
     if tri.places != [ONE_PLACE]:
@@ -150,7 +176,10 @@ def draw(tri: Triangle, table: pd.DataFrame) -> go.Figure:
         paper_bgcolor=SURFACE,
         plot_bgcolor=SURFACE,
         font={"color": MUTED, "size": 13, "family": "system-ui, sans-serif"},
-        hovermode="x unified",
+        hovermode="x",
+        modebar={
+            "remove": ["select", "lasso", "zoomIn", "zoomOut", "autoScale"]
+        },
         hoverlabel={"bgcolor": SURFACE, "font": {"color": INK}},
         margin={"l": 80, "r": 20, "t": 10, "b": 60},
         legend={

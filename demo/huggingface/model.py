@@ -20,6 +20,9 @@ from typing import Any
 
 # The package never guesses the device; the Space has only a CPU.
 os.environ.setdefault("DEVICE", "cpu")
+# A Space names its share of the host's cores, which torch does not read.
+if os.environ.get("CPU_CORES", "").isdigit():
+    os.environ.setdefault("TORCH_THREADS", os.environ["CPU_CORES"])
 
 import numpy as np
 import pandas as pd

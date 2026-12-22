@@ -68,10 +68,10 @@ Filled points are dates whose reports are in, going by the reporting delays in t
 Hollow points are still filling in, and the blue nowcast covers them.
 The orange forecast starts after the last report date.
 Half of settled counts should fall in the darker band and nine in ten in the lighter one, if the model suits the data.
-The nowcast can be below the count so far, as reports can be withdrawn.
+Nothing holds the nowcast at or above the count so far, so it can fall below it.
 
 **What is estimated.**
-Each date's count once about 98% of dates like it have settled, not every report that ever arrives.
+Each date's count as it stands once reports have mostly settled (the delay by which 98% of dates have), so very late reports are left out.
 With several locations, the model reads them together but the results need not add up to a total.
 
 **Models.**
@@ -84,22 +84,25 @@ The German data are COVID-19 hospitalisations as reported by 1 December 2021, fr
 """
 
 PICK = """
-() => new Promise((resolve) => {
+(same, example) => new Promise((resolve) => {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = ".csv,text/csv,text/plain";
   input.id = "csv-file";
   input.style.display = "none";
-  const done = (text, note) => { input.remove(); resolve([text, note]); };
-  const same = document.querySelector("#csv-text textarea").value;
-  input.addEventListener("cancel", () => done(same, ""));
+  const done = (text, note, from) => {
+    input.remove();
+    resolve([text, note, from]);
+  };
+  input.addEventListener("cancel", () => done(same, "", example));
   input.addEventListener("change", async () => {
     const file = input.files[0];
-    if (!file) return done(same, "");
+    if (!file) return done(same, "", example);
     if (file.size > LIMIT) {
-      return done(same, "That file is too large: at most SIZE MB.");
+      return done(same, "That file is too large: at most SIZE MB.",
+        example);
     }
-    done(await file.text(), "File read. Press Run.");
+    done(await file.text(), "File read. Press Run.", null);
   });
   document.body.appendChild(input);
   input.click();
@@ -111,7 +114,7 @@ PICK = """
 
 SAVE = """
 (text) => {
-  if (!text) return;
+  if (!text) { alert("There is no result to download yet."); return; }
   const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
   const link = document.createElement("a");
   link.href = url;
@@ -258,9 +261,11 @@ def build() -> gr.Blocks:
                 gr.Markdown(NOTES)
         out = gr.Textbox(quantiles, visible="hidden")
         private: dict[str, Any] = {"api_visibility": "private"}
-        pick.click(None, None, [data, picked], js=PICK, **private)
+        pick.click(
+            None, [data, chosen], [data, picked, chosen], js=PICK, **private
+        )
         save.click(None, out, None, js=SAVE, **private)
-        chosen.change(
+        chosen.input(
             lambda name: (example(EXAMPLES[name]), NEW, ""),
             chosen,
             [data, counts, picked],
@@ -282,4 +287,4 @@ def build() -> gr.Blocks:
 
 
 if __name__ == "__main__":
-    build().launch(css=CSS, ssr_mode=False)
+    build().launch(css=CSS, ssr_mode=False, footer_links=["gradio"])

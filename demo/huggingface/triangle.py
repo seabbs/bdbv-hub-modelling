@@ -215,8 +215,7 @@ def read(text: str, cumulative: bool = False) -> Triangle:
                 "dates and location. Give one total for each."
             )
         notes.append(
-            "Rows with the same dates and location were added "
-            "together."
+            "Rows with the same dates and location were added together."
         )
     if weekly and ((rows["report"] - first).dt.days % 7).any():
         notes.append("Report dates were grouped into weeks.")
