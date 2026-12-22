@@ -2,6 +2,12 @@ extend = "../../pyproject.toml"
 
 [lint.per-file-ignores]
 "tests/**" = ["D", "PD101"]
+# The page's text keeps one sentence a line.
+"app.py" = ["E501"]
+# DEVICE is set before the package is imported.
+"model.py" = ["E402"]
 
 [lint.isort]
-known-first-party = ["app", "chart", "make_examples", "model", "triangle"]
+known-first-party = [
+  "app", "chart", "make_examples", "model", "nowcastfoundation", "triangle",
+]

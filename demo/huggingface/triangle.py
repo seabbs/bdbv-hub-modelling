@@ -190,7 +190,7 @@ def read(text: str, cumulative: bool = False) -> Triangle:
     notes = []
     first = rows["reference"].min()
     days = (rows["reference"] - first).dt.days
-    weekly = days.nunique() > 1 and not (days % 7).any()
+    weekly = bool((days > 0).any()) and not (days % 7).any()
     width, step = (7, "week") if weekly else (1, "day")
     rows["t"] = days // width
     rows["r"] = (rows["report"] - first).dt.days // width
@@ -214,7 +214,10 @@ def read(text: str, cumulative: bool = False) -> Triangle:
                 f"{_first(rows.duplicated(key))} repeats an earlier row's "
                 "dates and location. Give one total for each."
             )
-        notes.append("Rows with the same dates and location were added together.")
+        notes.append(
+            "Rows with the same dates and location were added "
+            "together."
+        )
     if weekly and ((rows["report"] - first).dt.days % 7).any():
         notes.append("Report dates were grouped into weeks.")
     if cumulative:
@@ -224,9 +227,7 @@ def read(text: str, cumulative: bool = False) -> Triangle:
     places = sorted(rows["place"].unique())
     place = rows["place"].map({p: i for i, p in enumerate(places)})
     new = np.zeros((len(places), n, n))
-    np.add.at(
-        new, (place, rows["t"], rows["r"] - rows["t"]), rows["count"]
-    )
+    np.add.at(new, (place, rows["t"], rows["r"] - rows["t"]), rows["count"])
     total = new.cumsum(axis=2)
     t, d = np.indices((n, n))
     if (total < 0).any():

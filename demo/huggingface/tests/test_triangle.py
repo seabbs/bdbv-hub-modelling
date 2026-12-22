@@ -140,9 +140,7 @@ def test_the_limits_are_stated_when_passed():
         tr.read("x" * (tr.MAX_CHARACTERS + 1))
     row = "2026-01-01,2026-01-02,1\n"
     with pytest.raises(tr.InputError, match=f"{tr.MAX_ROWS:,} rows"):
-        tr.read(
-            "reference_date,report_date,count\n" + row * (tr.MAX_ROWS + 1)
-        )
+        tr.read("reference_date,report_date,count\n" + row * (tr.MAX_ROWS + 1))
     with pytest.raises(tr.InputError, match=f"{tr.MAX_STEPS} days"):
         tr.read(csv(daily(tr.MAX_STEPS + 1, 1)))
     rows = [

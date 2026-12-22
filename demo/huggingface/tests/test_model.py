@@ -82,7 +82,8 @@ def test_place_names_never_reach_the_model(seen):
     assert seen[0][0]["places"] == ["P1", "P2"]
 
 
-def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after(seen):
+@pytest.mark.usefixtures("seen")
+def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after():
     tri = simulated()
     out = model.forecast(tri, ahead=7, size="tiny")
     assert list(out.columns) == list(model.COLUMNS)
@@ -93,7 +94,8 @@ def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after(seen):
     assert sorted(out["quantile_level"].unique()) == list(model.LEVELS)
 
 
-def test_the_size_limit_is_stated(monkeypatch, seen):
+@pytest.mark.usefixtures("seen")
+def test_the_size_limit_is_stated(monkeypatch):
     monkeypatch.setattr(model, "MAX_SERIES", 5)
     with pytest.raises(tr.InputError, match="at most 5"):
         model.forecast(simulated(), ahead=1, size="tiny")

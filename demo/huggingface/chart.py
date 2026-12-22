@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from html import escape
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -97,7 +99,7 @@ def _place(
     top = max(counts.max(), wide[0.95].max(), 1)
     title = f"Count per {tri.step}"
     if tri.places != [ONE_PLACE]:
-        title = f"{tri.places[i]}<br>{title}"
+        title = f"{escape(tri.places[i][:40])}<br>{title}"
     figure.update_yaxes(range=[0, top * 1.05], title_text=title, **at)
 
 

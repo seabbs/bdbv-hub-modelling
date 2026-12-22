@@ -33,7 +33,8 @@ def quick(monkeypatch):
 EXAMPLE = app.example("simulated-daily")
 
 
-def test_a_run_gives_a_plot_a_table_and_a_csv(quick):
+@pytest.mark.usefixtures("quick")
+def test_a_run_gives_a_plot_a_table_and_a_csv():
     message, figure, table, text = app.run(EXAMPLE, app.NEW, 2, "Tiny")
     assert "10 May 2026" in message
     assert figure.data
@@ -50,7 +51,8 @@ def test_bad_data_gives_its_message_and_nothing_else():
     assert rest == [None, None, ""]
 
 
-def test_a_place_name_is_shown_as_text_not_markup(quick):
+@pytest.mark.usefixtures("quick")
+def test_a_place_name_is_shown_as_text_not_markup():
     text = EXAMPLE.splitlines()
     rows = [f"{r},<img src=x onerror=alert(1)>" for r in text[1:]]
     out = app.run("\n".join([text[0] + ",location", *rows]), app.NEW, 1, "Tiny")
@@ -82,9 +84,10 @@ def test_the_front_matter_matches_the_code():
     front = yaml.safe_load((here / "README.md").read_text().split("---")[1])
     assert front["sdk"] == "gradio"
     assert (here / front["app_file"]).is_file()
-    assert f"gradio=={front['sdk_version']}" in (
-        here / "requirements-dev.txt"
-    ).read_text()
+    assert (
+        f"gradio=={front['sdk_version']}"
+        in (here / "requirements-dev.txt").read_text()
+    )
     preloaded = " ".join(front["preload_from_hub"])
     for pin in model.CHECKPOINTS.values():
         assert pin.repo in front["models"]
