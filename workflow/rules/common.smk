@@ -678,18 +678,29 @@ def realdata_inputs(wc=None):
 
 
 # The Hugging Face Hub upload (rules/publish.smk `publish_hf`).
+def hf_repo():
+    """The Hub repository `publish_hf` uploads to, from packages/nowcastfoundation/config/finetune.toml
+    ([huggingface] repo); empty until one is chosen."""
+    import tomllib
+
+    conf = tomllib.loads(
+        Path("packages/nowcastfoundation/config/finetune.toml").read_text()
+    )
+    return str(conf.get("huggingface", {}).get("repo", ""))
+
+
 def hf_args():
-    """`publish-hf`'s options: the simulations' dataset, the scores, the
-    Zenodo checkpoints record and the dry run. The repository is the
-    checkpoint's size's (`nowcastfoundation.hubpublish.repository`)."""
+    """`publish-hf`'s options: the repository, the scores, the Zenodo
+    checkpoints record and the dry run."""
     hf = config["huggingface"]
-    args = [f"--dataset {hf['dataset']}"]
+    repo = hf_repo()
+    args = [f"--repo {repo}"] if repo else []
     if hf["scores"]:
         args.append(f"--scores {hf['scores']}")
     # The card links the Zenodo checkpoints record once it is published.
     if doi := zenodo.concept_doi("checkpoints"):
         args.append(f"--checkpoints-doi {doi}")
-    if hf["dry_run"]:
+    if hf["dry_run"] or not repo:
         args.append("--dry-run")
     return " ".join(args)
 

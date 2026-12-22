@@ -12,8 +12,7 @@ and writes nothing. `task workflow:publish-zenodo`
 `archive` writes a tar whose bytes depend on its members' names and
 contents only, so a record's checksums can be made again. `settings`
 reads the records' creators, links and ids (workflow/zenodo.yaml) and
-`metadata` makes a record's deposit metadata from them, under the
-record's own licence (`licence`).
+`metadata` makes a record's deposit metadata from them.
 """
 
 from __future__ import annotations
@@ -249,7 +248,7 @@ def deposit(
 
 
 SETTINGS = Path(__file__).parents[1] / "zenodo.yaml"
-"""The records' creators, licences, links and ids (workflow/zenodo.yaml)."""
+"""The records' creators, licence, links and ids (workflow/zenodo.yaml)."""
 
 RECORDS = ("sims", "checkpoints", "outputs")
 """The records, by the name `task workflow:publish-zenodo WHAT=` takes."""
@@ -267,15 +266,6 @@ def concept_doi(what: str, path: Path = SETTINGS) -> str:
     return str((settings(path)["records"][what] or {}).get("doi") or "")
 
 
-def licence(what: str, path: Path = SETTINGS) -> str:
-    """Return record `what`'s licence, by its Zenodo id."""
-    return str(settings(path)["records"][what]["licence"])
-
-
-LICENCE_NAMES = {"cc-by-4.0": "CC-BY-4.0", "apache-2.0": "Apache-2.0"}
-"""Each licence's SPDX name, by its Zenodo id."""
-
-
 def metadata(
     config: Mapping[str, Any],
     what: str,
@@ -284,7 +274,7 @@ def metadata(
 ) -> dict[str, Any]:
     """Return record `what`'s deposit metadata, less its version.
 
-    Its creators, own licence and keywords from `config` (`settings`), and
+    Its creators, licence and keywords from `config` (`settings`), and
     links to the repository, the code's DOI and the other records' DOIs.
     """
     related = [
@@ -318,7 +308,7 @@ def metadata(
         "title": title,
         "description": description,
         "creators": creators,
-        "license": config["records"][what]["licence"],
+        "license": config["licence"],
         "access_right": "open",
         "keywords": list(config.get("keywords") or []),
         "related_identifiers": related,

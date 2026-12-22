@@ -27,7 +27,6 @@ __all__ = [
     "NOT_EVALUATED",
     "SCORE_COLUMNS",
     "CardEvaluation",
-    "base_model",
     "citation_bibtex",
     "model_card",
 ]
@@ -52,8 +51,6 @@ TAGS: Final = (
     "chronos-3",
     "lora",
     "nowcasting",
-    "forecasting",
-    "reporting-delays",
     "epidemiology",
     "infectious-disease",
     "time-series",
@@ -144,32 +141,30 @@ def citation_bibtex(path: Path | str) -> str:
     return f"@software{{holt_bdbv_hub_modelling,\n{body}\n}}"
 
 
-def base_model(settings: Mapping[str, Any]) -> str:
+def _base_model(settings: Mapping[str, Any]) -> str:
     """Return the Hugging Face model the adapter is of, from its settings."""
     return str(
         settings.get("chronos_model") or MODELS[str(settings.get("size", SIZE))]
     )
 
 
-def _front_matter(settings: Mapping[str, Any], dataset: str) -> str:
+def _front_matter(settings: Mapping[str, Any]) -> str:
     """Return the Hub's metadata block of the card."""
     meta = {
-        "base_model": base_model(settings),
+        "base_model": _base_model(settings),
         "base_model_relation": "adapter",
         "library_name": LIBRARY,
         "pipeline_tag": PIPELINE_TAG,
         "license": LICENSE,
         "tags": list(TAGS),
     }
-    if dataset:
-        meta["datasets"] = [dataset]
     return "---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n"
 
 
 def _adapter(settings: Mapping[str, Any]) -> list[str]:
     """Return the lines on the base model and the adapter."""
     lora = settings.get("lora", {})
-    model = base_model(settings)
+    model = _base_model(settings)
     lines = [
         "## Base model and adapter",
         "",
@@ -203,7 +198,7 @@ def _count(value: Any) -> str:
     return f"{value:,}" if isinstance(value, int) else str(value)
 
 
-def _training(settings: Mapping[str, Any], dataset: str = "") -> list[str]:
+def _training(settings: Mapping[str, Any]) -> list[str]:
     """Return the lines on the training data."""
     # Checkpoints record the grid in their code key's variant, or, before
     # code keys, by the path it had when they were trained.
@@ -219,13 +214,7 @@ def _training(settings: Mapping[str, Any], dataset: str = "") -> list[str]:
         "",
         f"- {_count(settings.get('n_outbreaks'))} simulated outbreaks from "
         "the joint renewal and reporting simulator"
-        + (f", grid version `{grid[:12]}`." if grid else ".")
-        + (
-            f" They are published as [{dataset}]"
-            f"(https://huggingface.co/datasets/{dataset})."
-            if dataset
-            else ""
-        ),
+        + (f", grid version `{grid[:12]}`." if grid else "."),
         f"- Lag rule: {settings.get('lags')}.",
     ]
     layer = settings.get("release_layer")
@@ -384,7 +373,6 @@ def model_card(
     evaluation: CardEvaluation,
     citation: str,
     checkpoints_doi: str = "",
-    dataset: str = "",
 ) -> str:
     """Return the model card of a fine-tuned checkpoint.
 
@@ -405,9 +393,6 @@ def model_card(
         The concept DOI of the Zenodo record of every checkpoint of the
         fine-tuning runs (workflow/zenodo.yaml); empty leaves the section
         out.
-    dataset : str
-        The Hub dataset of the simulations, `<owner>/<name>`; empty leaves
-        its links out.
 
     Returns
     -------
@@ -415,17 +400,15 @@ def model_card(
         The card, Markdown with the Hub's YAML metadata first.
     """
     lines = [
-        "# Chronos-3 fine-tuned for infectious disease reporting delays",
+        f"# Chronos-3 fine-tuned for nowcasting (`{settings.get('hash')}`)",
         "",
-        "This model nowcasts and forecasts infectious disease counts that "
-        "are subject to reporting delays.",
-        f"It is a LoRA adapter of {base_model(settings)}, fine-tuned on "
-        "simulated outbreaks to predict from reporting triangles "
-        f"(settings hash `{settings.get('hash')}`).",
+        f"A LoRA adapter of {_base_model(settings)} fine-tuned on simulated "
+        "outbreaks to nowcast and forecast counts from reporting "
+        "triangles.",
         "",
         *_adapter(settings),
         "",
-        *_training(settings, dataset),
+        *_training(settings),
         "",
         *_layout(settings),
         "",
@@ -444,7 +427,7 @@ def model_card(
         "## Licence",
         "",
         f"The adapter is released under the {BASE_LICENSE} licence, as "
-        f"{base_model(settings)} is.",
+        f"{_base_model(settings)} is.",
         f"The code that trained it ({REPOSITORY}) is under the MIT licence.",
     ]
     if checkpoints_doi:
@@ -458,4 +441,4 @@ def model_card(
         ]
     if citation:
         lines += ["", "## Citation", "", "```bibtex", citation, "```"]
-    return _front_matter(settings, dataset) + "\n" + "\n".join(lines) + "\n"
+    return _front_matter(settings) + "\n" + "\n".join(lines) + "\n"

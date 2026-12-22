@@ -21,7 +21,7 @@ pytest.importorskip("snakemake")
 
 UPLOADS = re.compile(
     r"gh release (create|upload|edit|delete)|git push|upload_folder"
-    r"|publish_zenodo|release_hf_data"
+    r"|publish_zenodo"
 )
 """A command that writes to GitHub, the Hugging Face Hub or Zenodo."""
 
