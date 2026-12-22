@@ -1904,12 +1904,25 @@ def test_each_checkpoint_is_scored_on_the_validation_simulations(tmp_path):
     assert len(_jobs_of(out, "validation_synthetic_base")) == 1
     # Zero-shot on the random walk nowcast, a further reference row.
     assert len(_jobs_of(out, "validation_synthetic_reference_shard")) == 3
-    assert len(_jobs_of(out, "validation_synthetic_reference")) == 1
+    assert len(_jobs_of(out, "validation_synthetic_reference")) == 2
     (scores,) = _jobs_of(out, "validation_scores")
     assert "--held-out-seeds" in scores["shell"]
     assert "--checkpoint n500=500=" in scores["shell"]
-    (walk,) = re.findall(r"--reference (\S+)", scores["shell"])
-    assert "/validation-synthetic/baselinenowcast-zero-shot-" in walk
+    zero, walk = re.findall(r"--reference (\S+)", scores["shell"])
+    assert "/validation-synthetic/baselinenowcast-zero-shot-" in zero
+    # The random walk nowcast itself, forecast on the CPU.
+    assert "/validation-synthetic/randomwalknowcast-" in walk
+    walks = _jobs_of(out, "validation_synthetic_random_walk_shard")
+    assert len(walks) == 3
+    for job in walks:
+        assert "--models randomwalknowcast " in job["shell"]
+        assert "--aggregations weekly " in job["shell"]
+        assert "JAX_PLATFORMS=cpu " in job["shell"]
+        assert not re.search(r"\bgpu=[1-9]", job["resources"])
+        # The validation round's scored seeds, never the test round's.
+        seeds = re.search(r"--seeds ([\d ]+) --", job["shell"])[1]
+        assert f"--seeds {seeds} --" in scores["shell"]
+        assert set(seeds.split()) == {str(36900 + k) for k in range(4)}
     shards = _jobs_of(out, "validation_synthetic_shard")
     shells = [j["shell"] for j in shards]
     assert all("BDBV_CHRONOS_FT=" in s for s in shells)
@@ -1950,7 +1963,9 @@ def test_zero_shot_is_run_once_for_every_run_on_the_same_simulations(
     assert out.returncode == 0, out.stderr + out.stdout
     assert len(_jobs_of(out, "validation_synthetic_base")) == 1
     assert len(_jobs_of(out, "validation_synthetic_base_shard")) == 2
-    assert len(_jobs_of(out, "validation_synthetic_reference")) == 1
+    assert len(_jobs_of(out, "validation_synthetic_random_walk_shard")) == 2
+    # The two further references, once each.
+    assert len(_jobs_of(out, "validation_synthetic_reference")) == 2
     assert len(_jobs_of(out, "validation_synthetic_shard")) == 2 * 2 * 2
     bases = {
         re.search(r"--base (\S+)", j["shell"])[1]

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
+from paperfigs.scores import relative_scores, summarise_scores
 from paperpipe.validation import (
+    COLUMNS,
     HORIZON_PARTS,
     check_seeds,
     synthetic_level,
@@ -251,3 +254,144 @@ def test_the_step_scores_the_further_zero_shot_models_once(tmp_path) -> None:
         "foundation_zeroshot",
         "foundation_zeroshot_baselinenowcast",
     ]
+
+
+def _varied(model: str, seed: int) -> pd.DataFrame:
+    """Scores that differ from cell to cell, on both scales."""
+    rng = np.random.default_rng(seed)
+    out = _scores(model, 1.0)
+    n = len(out)
+    return out.assign(
+        score=rng.gamma(2.0, 3.0, n),
+        log_score=rng.gamma(2.0, 0.2, n),
+        coverage_50=rng.integers(0, 2, n).astype(float),
+        coverage_90=rng.integers(0, 2, n).astype(float),
+    )
+
+
+NATURAL = (
+    "run",
+    "checkpoint",
+    "outbreaks",
+    "model",
+    "horizons",
+    "level",
+    "n",
+    "wis",
+    "rel_wis",
+    "coverage_50",
+    "coverage_90",
+)
+"""The columns that do not depend on the random walk nowcast's scores."""
+
+
+def _varied_rows(walk: pd.DataFrame | None) -> pd.DataFrame:
+    """Two untuned references' and a checkpoint's rows, with `walk`'s."""
+    return validation_rows(
+        _varied("foundation", 1),
+        _varied("foundation_zeroshot", 2),
+        "finetuned",
+        "n1600",
+        1600,
+        references=[
+            _varied("foundation_zeroshot_baselinenowcast", 3),
+            *([] if walk is None else [walk]),
+        ],
+    )
+
+
+def test_the_random_walk_changes_no_other_model_s_values() -> None:
+    # It skips a cell, as it skips an outbreak with nothing to start from.
+    walk = _varied("randomwalknowcast", 4).iloc[1:]
+    without, given = _varied_rows(None), _varied_rows(walk)
+    assert tuple(COLUMNS[: len(NATURAL)]) == NATURAL
+    others = given.loc[given["model"] != "randomwalknowcast"]
+    pd.testing.assert_frame_equal(
+        others[list(NATURAL)].reset_index(drop=True),
+        without[list(NATURAL)],
+        check_exact=True,
+    )
+    # Each value is the mean, and its ratio to zero-shot's, bit for bit.
+    scores = pd.concat(
+        [
+            _varied("foundation", 1),
+            _varied("foundation_zeroshot", 2),
+            _varied("foundation_zeroshot_baselinenowcast", 3),
+        ],
+        ignore_index=True,
+    )
+    scores = scores.assign(level=scores["location"].map(synthetic_level))
+    for part, keep in HORIZON_PARTS.items():
+        rows = scores.loc[keep(scores["horizon"])]
+        got = others.loc[
+            (others["horizons"] == part) & (others["level"] != "all")
+        ].set_index(["model", "level"])
+        mean = summarise_scores(rows, by=["level"])
+        rel = relative_scores(rows, ["level"], "foundation_zeroshot")
+        want = mean.set_index(["model", "level"])
+        ratio = rel.set_index(["model", "level"])["rel_score"]
+        assert got["wis"].to_dict() == want["score"].to_dict()
+        assert got["rel_wis"].to_dict() == ratio.to_dict()
+        for c in ("n", "coverage_50", "coverage_90"):
+            assert got[c].to_dict() == want[c].to_dict()
+
+
+def test_the_step_adds_the_random_walk_and_moves_no_other_value(
+    tmp_path,
+) -> None:
+    from paperpipe.__main__ import main
+
+    base = _runner_file(tmp_path, "base", "foundation_zeroshot", 3.0)
+    tuned = _runner_file(tmp_path, "n1", "foundation", 10.0)
+    walk = _runner_file(tmp_path, "walk", "randomwalknowcast", 7.0)
+    tables = {}
+    for name, more in (("without", []), ("with", ["--reference", str(walk)])):
+        out = tmp_path / f"{name}.csv"
+        args = ["--run-name", "finetuned", "--base", str(base), *more]
+        args += ["--checkpoint", f"n1=1={tuned}", "--seeds", "9"]
+        main(["validation-scores", *args, "--out", str(out)])
+        # As text: the file's own digits.
+        tables[name] = pd.read_csv(out, dtype=str, keep_default_na=False)
+    given = tables["with"]
+    walks = given["model"] == "randomwalknowcast"
+    assert walks.any()
+    pd.testing.assert_frame_equal(
+        given.loc[~walks, list(NATURAL)].reset_index(drop=True),
+        tables["without"][list(NATURAL)],
+    )
+
+
+def test_the_random_walk_is_a_reference_row_of_its_own() -> None:
+    out = _varied_rows(_varied("randomwalknowcast", 4))
+    rows = out.loc[out["model"] == "randomwalknowcast"]
+    assert len(rows) == len(HORIZON_PARTS) * 3
+    assert set(rows["checkpoint"]) == {"zero-shot"}
+    assert set(rows["outbreaks"]) == {0}
+    assert (rows["rel_log_wis_random_walk"] == 1.0).all()
+
+
+def test_the_log_scale_wis_is_relative_on_the_forecasts_both_made() -> None:
+    walk = _varied("randomwalknowcast", 4).iloc[1:]
+    out = _varied_rows(walk)
+    one = out.loc[(out["horizons"] == "all") & (out["level"] == "all")]
+    row = one.set_index("model").loc["foundation"]
+    tuned, base = _varied("foundation", 1), _varied("foundation_zeroshot", 2)
+    kept = tuned["horizon"] <= 28
+    log = tuned.loc[kept, "log_score"]
+    assert row["log_wis"] == pytest.approx(log.mean())
+    assert row["rel_log_wis"] == pytest.approx(
+        log.sum() / base.loc[kept, "log_score"].sum()
+    )
+    # Against the random walk, only on the cells it forecast.
+    assert row["n"] == 8
+    assert row["n_random_walk"] == 7
+    assert row["rel_log_wis_random_walk"] == pytest.approx(
+        log.iloc[1:].sum() / walk.loc[walk["horizon"] <= 28, "log_score"].sum()
+    )
+
+
+def test_with_no_random_walk_the_columns_against_it_are_empty() -> None:
+    out = _varied_rows(None)
+    assert out["rel_log_wis"].notna().all()
+    assert out["rel_log_wis_random_walk"].isna().all()
+    assert out["n_random_walk"].isna().all()

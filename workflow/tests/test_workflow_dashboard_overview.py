@@ -7,6 +7,7 @@ table is missing; a model with no score in a group is missing there.
 """
 
 import csv
+import dataclasses
 import itertools
 import json
 import math
@@ -192,6 +193,100 @@ def test_one_value_per_group_and_model(tmp_path):
     }
 
 
+VALIDATION_COLUMNS = [
+    "run",
+    "checkpoint",
+    "outbreaks",
+    "model",
+    "horizons",
+    "level",
+    "n",
+    "wis",
+    "rel_wis",
+    "rel_log_wis_random_walk",
+    "n_random_walk",
+]
+
+
+def _validation(folder, rows, columns=VALIDATION_COLUMNS):
+    """Write a run's validation table: (model, n, value) at every horizon.
+
+    Each with a nowcast row and a national one, never the overview's.
+    """
+    out = []
+    for model, n, value in rows:
+        row = {
+            "run": folder.name,
+            "checkpoint": f"n{n}" if n else "zero-shot",
+            "outbreaks": n,
+            "model": model,
+            "horizons": "all",
+            "level": "all",
+            "n": 90,
+            "wis": 3.0,
+            "rel_wis": 5.0,
+            "rel_log_wis_random_walk": value,
+            "n_random_walk": 80,
+        }
+        out += [
+            {**row, "horizons": "nowcast", "rel_log_wis_random_walk": 7.0},
+            {**row, "level": "national", "rel_log_wis_random_walk": 8.0},
+            row,
+        ]
+    path = folder / "reports" / "validation-scores.csv"
+    _csv(path, columns, [{c: r[c] for c in columns} for r in out])
+
+
+def test_the_validation_group_is_read_from_each_run_s_table(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    _validation(
+        tmp_path / "a",
+        [
+            ("randomwalknowcast", 0, 1.0),
+            ("foundation_zeroshot", 0, 1.4),
+            ("foundation", 200, 0.9),
+            ("foundation", 400, 0.6),
+        ],
+    )
+    rs[1] = dataclasses.replace(rs[1], size="tiny")
+    _validation(
+        tmp_path / "b",
+        [
+            ("randomwalknowcast", 0, 1.0),
+            ("foundation_zeroshot", 0, 1.5),
+            ("foundation", 200, 1.2),
+        ],
+    )
+    got = overview.payload(rs, refs, cache, [], "R")
+    # On every horizon, over all levels, with the forecasts shared with
+    # the random walk nowcast; each size's zero-shot its own.
+    assert got["values"]["validation"] == {
+        "rw": [1.0, 80],
+        "zero": [1.4, 80],
+        "a#200": [0.9, 80],
+        "a#400": [0.6, 80],
+        "zero@tiny": [1.5, 80],
+        "b#200": [1.2, 80],
+    }
+    (group,) = [g for g in got["groups"] if g["key"] == "validation"]
+    assert group["missing"] == ""
+    assert "WIS" in group["score"]
+    assert "log" in group["score"]
+
+
+def test_a_validation_table_without_the_random_walk_says_why(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    _validation(
+        tmp_path / "a",
+        [("foundation_zeroshot", 0, 1.4), ("foundation", 200, 0.9)],
+        VALIDATION_COLUMNS[:-2],
+    )
+    got = overview.payload(rs, refs, cache, [], "R")
+    (group,) = [g for g in got["groups"] if g["key"] == "validation"]
+    assert "random walk" in group["missing"]
+    assert "validation" not in got["values"]
+
+
 def test_the_random_walk_is_1_in_every_group_with_scores(tmp_path):
     got = _payload(tmp_path)
     for g in got["groups"]:
@@ -211,8 +306,7 @@ def test_a_group_with_no_table_is_missing_and_says_why(tmp_path):
     rs, refs, _ = _fixture(tmp_path)
     got = overview.payload(rs, refs, tmp_path / "none", [], "R")
     by = {g["key"]: g for g in got["groups"]}
-    # The validation table scores no random walk nowcast.
-    assert "random walk" in by["validation"]["missing"]
+    assert by["validation"]["missing"] == overview.NO_TABLE
     assert by["germany:national"]["missing"] == ""
     # The Ebola groups still have each run's skill tables.
     assert by["ebola:national"]["missing"] == ""
