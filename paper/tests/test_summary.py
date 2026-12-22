@@ -238,6 +238,11 @@ def test_summary_quotes_each_run_s_reported_checkpoint(tmp_path) -> None:
         selections={
             "finetuned": {"n": 1600, "steps": 30000, "held_out_loss": 0.21234},
             "realdata": {"n": 500, "steps": 41020, "held_out_loss": 0.3},
+            "realdata_finetuned": {
+                "n": 250,
+                "steps": 20510,
+                "held_out_loss": 0.25,
+            },
         },
     )
     results = yaml.safe_load(path.read_text())["results"]
@@ -246,6 +251,10 @@ def test_summary_quotes_each_run_s_reported_checkpoint(tmp_path) -> None:
     assert results["realdata"] == {
         "reported_steps": "41,020",
         "reported_loss": "0.3000",
+    }
+    assert results["realdata_finetuned"] == {
+        "reported_steps": "20,510",
+        "reported_loss": "0.2500",
     }
 
 

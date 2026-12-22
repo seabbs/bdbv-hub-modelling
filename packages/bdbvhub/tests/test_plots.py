@@ -151,9 +151,9 @@ def test_model_styles_are_fixed_by_name() -> None:
     from bdbvhub.models import list_models
 
     registered = {s.name for s in list_models()}
-    # The real-data models are registered only once their release is
+    # The real-data models are registered only once their checkpoint is
     # pinned, but keep their style either way.
-    pending = {"foundation_real"}
+    pending = {"foundation_real", "foundation_finetuned_real"}
     assert registered <= set(plots.MODEL_STYLE)
     assert set(plots.MODEL_STYLE) - registered <= pending
     # Each colour and dash pair belongs to one model.

@@ -14,6 +14,7 @@ MODELS = {
     "foundation_zeroshot": 3.0,
     "foundation": 1.5,
     "foundation_real": 1.0,
+    "foundation_finetuned_real": 0.8,
 }
 
 
@@ -85,7 +86,7 @@ def test_german_score_tables_add_the_comparison_and_leave_it_out_elsewhere(
         # Every other table of models; `scored` counts dates.
         if path not in (table, counts):
             models = set(pd.read_csv(path)["model"])
-            assert "foundation_real" not in models
+            assert not {m for m in models if m.endswith("_real")}
 
 
 def _ebola_scores() -> pd.DataFrame:
@@ -242,3 +243,20 @@ def test_score_tables_give_pairwise_skill_on_both_scales(
         assert {"pair_score", "pair_log_score"} <= set(table.columns), path
         ref = table.loc[table["model"] == "randomwalknowcast"]
         assert (ref["pair_score"] == 1).all()
+
+
+def test_the_table_names_each_start_of_the_real_data_training() -> None:
+    from paperpipe.outputs import real_finetune_combined, to_markdown
+
+    germany = real_finetune_table(_scores(), SPLIT)
+    text = to_markdown(real_finetune_combined(germany, None))
+    # From the reference first to the most trained.
+    names = (
+        "Zero-shot (reporting triangle)",
+        "Fine-tuned (reporting triangle)",
+        "Fine-tuned on real data (reporting triangle)",
+        "Fine-tuned on simulations, then real data (reporting triangle)",
+    )
+    where = [text.index(f"| {name} |") for name in names]
+    assert where == sorted(where)
+    assert "foundation" not in text

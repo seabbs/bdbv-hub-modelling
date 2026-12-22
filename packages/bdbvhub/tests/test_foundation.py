@@ -1459,6 +1459,43 @@ def test_without_a_pin_the_realdata_checkpoint_is_the_toml_s(
     assert foundation.realdata_available() == foundation.realdata_pinned()
 
 
+def test_the_model_trained_on_from_the_fine_tuned_one_loads_its_segment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nowcastfoundation import realdata_finetuned as rf
+
+    segment = _real_segment(tmp_path)
+    monkeypatch.setattr(base, "_REGISTRY", dict(base._REGISTRY))
+    # No pin but its own setting, neither the other arm's nor the TOML's.
+    monkeypatch.setenv(foundation.REALDATA_ENV, "other")
+    monkeypatch.delenv(rf.FINETUNED_REAL_ENV, raising=False)
+    with pytest.raises(LookupError, match=rf.FINETUNED_REAL_ENV):
+        rf.finetuned_real_checkpoint()
+    monkeypatch.setenv(rf.FINETUNED_REAL_ENV, str(segment))
+    rf.register_finetuned_real()
+    model = get_model("foundation_finetuned_real")
+    assert model.checkpoint.hash == "de"
+    assert model.checkpoint.path == str(segment / "finetuned-ckpt")
+    assert model.layout == "ragged"
+    (spec,) = [
+        s for s in list_models() if s.name == "foundation_finetuned_real"
+    ]
+    assert spec.fitted
+    assert spec.paper_only
+
+
+def test_the_model_trained_on_from_the_fine_tuned_one_loads_a_release(
+    releases: Path, monkeypatch: pytest.MonkeyPatch, write_release
+) -> None:
+    from nowcastfoundation import realdata_finetuned as rf
+
+    write_release(releases, "realdata-finetuned", _ADAPTER, "de")
+    monkeypatch.setenv(rf.FINETUNED_REAL_ENV, "checkpoint-realdata-finetuned")
+    checkpoint = rf.finetuned_real_checkpoint()
+    assert checkpoint.hash == "de"
+    assert checkpoint.tag == "checkpoint-realdata-finetuned"
+
+
 HEAD_TOTAL = 100.0
 
 
