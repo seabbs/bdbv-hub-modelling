@@ -49,6 +49,8 @@ import yaml
 
 from bdbvhub.models import list_models
 from nowcastbdbv.backtest import make_tasks
+from nowcastbdbv.data.tidy import load_health_zones, load_target
+from nowcastbdbv.data.zones import hub_zones
 from nowcasteval.backtest import BacktestConfig
 from nowcasteval.nowcast import release_backtest
 from nowcasteval.scoring import pairwise_skill, summarise_scores
@@ -71,6 +73,7 @@ __all__ = [
     "load_team_metadata",
     "match_vintage",
     "own_hub_ids",
+    "reported_counts",
     "resolve_baseline",
     "score_comparison",
     "split_substituted",
@@ -739,6 +742,33 @@ def zone_truth(
     return pd.concat(frames, ignore_index=True)[
         ["kind", "vintage", *keys, "total"]
     ]
+
+
+def reported_counts(data_dir: Path | str, vintage: str) -> pd.DataFrame:
+    """Return one release's counts for the country, provinces and zones.
+
+    The hub lists every zone and week of a release, zeros included. The
+    tidy zone table drops the zeros, so `zone_truth` puts them back.
+
+    Parameters
+    ----------
+    data_dir : pathlib.Path or str
+        The tidy hub data, with `hub-config/tasks.json`.
+    vintage : str
+        The release.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The release's real target rows, then the zones' (`zone_truth`).
+    """
+    target = load_target(data_dir)
+    real = target.loc[
+        (target["kind"] == "real") & (target["vintage"].astype(str) == vintage)
+    ]
+    codes = hub_zones(Path(data_dir) / "hub-config" / "tasks.json")
+    zones = zone_truth(load_health_zones(data_dir), codes, real)
+    return pd.concat([real, zones], ignore_index=True)
 
 
 CELL: Final = ("reference_date", "location", "target_end_date")

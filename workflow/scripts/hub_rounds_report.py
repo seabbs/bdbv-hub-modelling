@@ -35,7 +35,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from bdbvhub.compare import CELL, hub_cells, own_hub_ids
+from bdbvhub.compare import (
+    CELL,
+    hub_cells,
+    own_hub_ids,
+    reported_counts,
+)
 from bdbvhub.reporting import pages
 from bdbvhub.store.store import (
     CHECKPOINT_FILE,
@@ -488,7 +493,7 @@ def build(
         data / "explorer.json",
         explorer_data(
             labelled(shown, sizes).assign(ours=shown["source"] != "hub"),
-            target,
+            reported_counts(data_dir, meta["truth_vintage"]),
             names,
             int(meta["complete_after_weeks"]),
             colours,

@@ -621,6 +621,7 @@ Hub reports are not part of `all`.
   Until the base forecast is there it says so, and labels the small checkpoint's as the fallback.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 
+Both hub pages draw the reported counts of the country, provinces and health zones, at the round's release or the latest one.
 Hub reports are copied to `REVIEW_DIR` when it is set.
 `task workflow:dashboard` serves `hub-rounds.html` and `this-round.html` at `/hub/` (see [Dashboard](#6-dashboard-workflowflowlibdashboard)).
 Each page also holds its own data, gzipped, so it draws when opened from disk.

@@ -50,6 +50,7 @@ from nowcasteval.explorer import (
     write_explorer,
 )
 from nowcasteval.plots import comparison_colours, location_names
+from nowcastutils.base import NATIONAL
 
 ROOT = Path(__file__).parents[2]
 
@@ -70,6 +71,36 @@ RENEWAL = ("renewalbvd", "renewalsp", "renewal")
 
 RT_COLUMNS = {0.05: "q05", 0.25: "q25", 0.5: "q50", 0.75: "q75", 0.95: "q95"}
 """The `wk R_t` levels the explorer draws, as its quantile columns."""
+
+
+RT_LABEL = "R_t is an estimate, so no counts are drawn here"
+"""What the explorer says of the data on the R_t chart."""
+
+
+def recency(asof: pd.DataFrame, origin: str) -> str:
+    """Say how recent the release's counts are, and that they still rise.
+
+    From the country's counts in the release, `asof`.
+    """
+    total = (
+        asof.loc[asof["location"] == NATIONAL]
+        .assign(week=lambda f: f["target_end_date"].astype(str))
+        .set_index("week")["total"]
+        .sort_index()
+    )
+    last = total.index[-1]
+    before = (
+        f", and {int(total.iloc[-2]):,} for the week before"
+        if len(total) > 1
+        else ""
+    )
+    return (
+        f"The data are the hub's release of {origin}. The last week "
+        f"reported is the week ending {last}. Recent weeks are still "
+        f"filling in as cases are reported late: nationally there are "
+        f"{int(total.iloc[-1]):,} cases so far for the week ending "
+        f"{last}{before}."
+    )
 
 
 def newest_fit(store: Path, model: str, origin: str) -> Any | None:
@@ -296,7 +327,7 @@ def build(
     meta = json.loads((run / "run.json").read_text())
     target = load_target(data_dir)
     real = target.loc[target["kind"] == "real"]
-    asof = real.loc[real["vintage"].astype(str) == origin]
+    asof = hc.reported_counts(data_dir, origin)
     names = location_names(real)
     table = pd.read_csv(candidates, dtype={"key": str})
     samples = table.loc[table["output_type"] == "sample"].assign(
@@ -350,7 +381,7 @@ def build(
                 truth_vintage=origin,
                 complete_through=origin,
                 unit="Rt",
-                data_label="no data (Rt is not observed)",
+                data_label=RT_LABEL,
             ),
         )
     note = (
@@ -368,6 +399,7 @@ def build(
         f"{dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC, again when the "
         "run or the fits change. No scores: the round has no truth "
         "yet.</p>",
+        f"<p>{html.escape(recency(asof, origin))}</p>",
         "<h2>What the gate picks</h2>",
         gate_section(run),
         "<h2>Warned locations</h2>",
@@ -383,7 +415,9 @@ def build(
         explorer_html(f"{rel}/cases.json", "Candidate forecasts"),
         "<h2>wk R_t</h2>",
         "<p class=mut>The renewal candidates' weekly effective "
-        "reproduction number by week of infection, as quantiles.</p>",
+        "reproduction number by week of infection, as quantiles. "
+        "It is an estimate, so no reported counts are drawn here. They are "
+        "in the chart above.</p>",
         explorer_html(f"{rel}/rt.json", "Rt")
         if len(rt)
         else "<p>No stored fit has Rt yet.</p>",
