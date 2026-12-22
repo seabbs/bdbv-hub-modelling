@@ -1,8 +1,10 @@
 """The example triangles the Space offers."""
 
+import tomllib
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import yaml
 
@@ -24,10 +26,28 @@ def test_the_simulated_seed_is_in_no_round_of_the_grid():
     assert base + 100 * 1000 < me.SEED
 
 
-def test_the_german_example_ends_in_the_development_half():
-    tri = tr.read((me.OUT / "german-hospitalisations.csv").read_text())
-    assert str(tri.dates[-1].date()) == me.GERMAN_DATES[1]
-    assert me.GERMAN_DATES[1] < me.SPLIT_DATE
+def test_the_german_example_holds_nothing_of_the_held_out_half():
+    text = (me.OUT / "german-hospitalisations.csv").read_text()
+    rows = [r.split(",") for r in text.splitlines()[1:]]
+    germany = tomllib.loads(
+        (ROOT / "packages/nowcastgermany/config/germany.toml").read_text()
+    )
+    split = germany["nowcast"]["split_date"]
+    assert split == me.SPLIT_DATE
+    assert max(r[1] for r in rows) == me.GERMAN_DATES[1] < split
+    # Nor does the forecast shown, at its longest.
+    end = pd.Timestamp(app.DATES["german-hospitalisations"])
+    assert end + pd.Timedelta(weeks=4) < pd.Timestamp(split)
+
+
+@pytest.mark.parametrize("name", list(app.EXAMPLES.values()))
+def test_each_example_opens_with_every_final_count_known(name):
+    tri = tr.read(app.example(name), date=app.DATES[name])
+    assert str(tri.cutoff.date()) == app.DATES[name]
+    ahead = tri.cutoff + pd.Timedelta(weeks=2)
+    final = tri.final[tri.final.index <= ahead]
+    assert final.index[-1] == ahead
+    assert final.notna().all(axis=None)
 
 
 @pytest.mark.parametrize("name", list(app.EXAMPLES.values()))

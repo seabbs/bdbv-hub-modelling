@@ -70,19 +70,19 @@ def test_the_nowcast_and_forecast_meet(drawn):
     assert pd.Timestamp(median["Forecast, median"].x[0]) == last
 
 
-def test_what_was_reported_afterwards_is_drawn_from_the_first_nowcast(drawn):
+def test_the_final_counts_are_drawn_over_the_nowcast_and_forecast(drawn):
     from dataclasses import replace
 
     tri, table, _ = drawn
-    dates = pd.date_range(tri.dates[0], periods=len(tri.dates) + 60)
-    later = pd.DataFrame(900.0, index=dates, columns=tri.places)
-    seen = replace(tri, later=later, latest=dates[-1])
-    figure = chart.draw(seen, table)
-    name = f"Reported by {dates[-1].day} {dates[-1]:%B %Y}"
-    (key,) = [t for t in figure.data if t.name == name and t.showlegend]
-    # The nowcast and forecast dates, and none past them.
+    dates = pd.date_range(tri.dates[-12], periods=60)
+    final = pd.DataFrame(900.0, index=dates, columns=tri.places)
+    final.iloc[4] = np.nan
+    figure = chart.draw(replace(tri, final=final), table)
+    (key,) = [t for t in figure.data if t.name == "Final count" and t.showlegend]
+    # The nowcast and forecast dates that have settled, and no others.
     assert pd.Timestamp(key.x[0]) == tri.dates[-10]
     assert pd.Timestamp(key.x[-1]) == table["reference_date"].max()
+    assert dates[4] not in pd.DatetimeIndex(key.x)
     assert figure.layout.yaxis.range[1] > 900
     hover = next(t for t in figure.data if t.customdata is not None)
-    assert f"{name}: 900" in hover.customdata[-1]
+    assert "Final count: 900" in hover.customdata[-1]

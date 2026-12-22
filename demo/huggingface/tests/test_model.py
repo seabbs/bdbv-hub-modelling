@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import app
 import model
 import triangle as tr
 
@@ -119,6 +120,34 @@ def test_a_longest_delay_the_model_cannot_take_says_what_it_can():
     many = slow_reports(200, 10, 5)
     with pytest.raises(tr.SettingError, match="from 1 to 49 days"):
         model.forecast(many, ahead=1, size="tiny", delay=50)
+
+
+@pytest.mark.parametrize(
+    "name", ["simulated-daily", "simulated-weekly", "german-hospitalisations"]
+)
+@pytest.mark.parametrize("cumulative", [False, True])
+def test_no_later_report_reaches_the_model(name, cumulative, seen):
+    text = app.example(name, app.TOTAL if cumulative else app.NEW)
+    date = app.DATES[name]
+    head, *rows = text.splitlines()
+    changed = [
+        r
+        if r.split(",")[1] <= date
+        else ",".join([*r.split(",")[:2], "7", *r.split(",")[3:]])
+        for r in rows
+    ]
+    assert changed != rows
+    gone = [r for r in rows if r.split(",")[1] <= date]
+    for kept in (rows, changed, gone):
+        tri = tr.read("\n".join([head, *kept]), cumulative, date)
+        model.forecast(tri, ahead=14, size="tiny")
+    (first, horizon), *others = seen
+    for block, h in others:
+        assert h == horizon
+        np.testing.assert_array_equal(block["target"], first["target"])
+        for part in ("past_covariates", "future_covariates"):
+            for key, row in first[part].items():
+                np.testing.assert_array_equal(block[part][key], row)
 
 
 def test_the_weeks_ahead_are_those_trained_on():
@@ -237,7 +266,9 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
     from nowcastfoundation import forecaster as fc
 
     folder = Path(model.__file__).parent / "examples"
-    tri = tr.read((folder / f"{name}.csv").read_text())
+    tri = tr.read(
+        (folder / f"{name}.csv").read_text(), date=app.DATES[name]
+    )
     ahead = 3
     model.forecast(tri, ahead=ahead, size="tiny")
     ((block, _),) = seen
@@ -264,7 +295,10 @@ def test_the_quantiles_are_the_hub_model_s_own(size):
     from nowcastfoundation import forecaster as fc
 
     folder = Path(model.__file__).parent / "examples"
-    tri = tr.read((folder / "simulated-weekly.csv").read_text())
+    tri = tr.read(
+        (folder / "simulated-weekly.csv").read_text(),
+        date=app.DATES["simulated-weekly"],
+    )
     ahead = 2
     ours = model.forecast(tri, ahead, size)
     history = releases(tri).assign(location="CD")

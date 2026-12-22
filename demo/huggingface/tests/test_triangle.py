@@ -205,25 +205,69 @@ def test_an_earlier_nowcast_date_sees_only_what_was_reported_by_then(
     assert tri.dates[-1] == pd.Timestamp("2026-03-20")
     assert tri.cutoff == pd.Timestamp("2026-03-20")
     assert tri.reported[0, -1] == 10
-    # What was reported afterwards, for the dates ahead too.
-    now = tr.read(text, cumulative)
-    assert tri.latest == now.cutoff == pd.Timestamp("2026-03-30")
-    np.testing.assert_array_equal(tri.later["All"], now.reported[0])
-    assert tri.later.index.equals(now.dates)
-    assert tri.later["All"].iloc[3] == tri.reported[0, 3] - 5
+    assert tri.latest == pd.Timestamp("2026-03-30")
+
+
+def settling():
+    """Ninety days, 90 of 100 cases within 4 days and 98 by the 6th."""
+    days = pd.date_range("2026-01-01", periods=90)
+    share = {0: 40, 2: 30, 4: 20, 6: 8, 10: 2}
+    return [
+        (str(a.date()), str((a + pd.Timedelta(days=d)).date()), c)
+        for a in days
+        for d, c in share.items()
+        if a + pd.Timedelta(days=d) <= days[-1]
+    ]
+
+
+@pytest.mark.parametrize("cumulative", [False, True])
+def test_a_final_count_is_read_at_the_model_s_own_settling_delay(cumulative):
+    rows = settling()
+    text = csv(as_totals(rows) if cumulative else rows)
+    tri = tr.read(text, cumulative, date="2026-03-01")
+    # 98% of cases are reported within 6 days, as `truth_delay_days` has it.
+    assert tri.settles == 6
+    # The last 2 of 100 cases come later, so are not in the target.
+    assert set(tri.final["All"]) == {98.0}
+    # From the first date not settled on the nowcast date, to the last that
+    # is by the last report date (31 March).
+    assert tri.final.index[0] == pd.Timestamp("2026-02-24")
+    assert tri.final.index[-1] == pd.Timestamp("2026-03-25")
+
+
+def test_a_weekly_final_count_is_read_the_same_days_after_the_week():
+    ends = pd.date_range("2026-01-03", periods=30, freq="7D")
+    rows = [
+        (str(e.date()), str((e + pd.Timedelta(days=d)).date()), c)
+        for e in ends
+        for d, c in ((3, 60), (10, 39), (17, 1))
+        if e + pd.Timedelta(days=d) <= ends[-1]
+    ]
+    tri = tr.read(csv(rows), date="2026-05-06")
+    assert tri.step == "week"
+    assert tri.settles == 10
+    assert set(tri.final["All"]) == {99.0}
+    assert tri.final.index[0] == pd.Timestamp("2026-05-02")
+
+
+def test_there_are_no_final_counts_at_the_last_report_date():
+    assert tr.read(csv(settling())).final is None
+
+
+def test_data_too_short_to_show_the_delay_have_no_final_counts():
+    rows = [*daily(), ("2026-03-01", "2026-03-20", 1)]
+    tri = tr.read(csv(rows), date="2026-03-15")
+    assert tri.settles is None
+    assert tri.final is None
 
 
 def test_the_nowcast_date_is_the_latest_report_date_unless_given():
     text = csv(daily())
     tri = tr.read(text)
-    assert tri.later is None
     assert tri.cutoff == tri.latest == pd.Timestamp("2026-03-20")
     for date in ("", None, "2026-03-20"):
         again = tr.read(text, date=date)
         same(again, tri)
-        assert again.later is None
-    assert tr.latest(text) == "2026-03-20"
-    assert tr.latest("nothing to read") is None
 
 
 def test_a_nowcast_date_with_no_reports_uses_the_latest_before_it():
@@ -239,17 +283,58 @@ def test_a_weekly_nowcast_date_within_a_week_leaves_out_its_later_reports():
     assert tri.cutoff == pd.Timestamp("2026-03-22")
     assert tri.dates[-1] == pd.Timestamp("2026-03-21")
     assert tri.reported[0, -1] == 9
-    assert tri.later["All"]["2026-03-21"] == 16
 
 
-def test_later_reports_are_kept_by_location():
+def test_a_place_first_reported_later_is_left_out_and_said():
     head = "reference_date,report_date,count,location"
     rows = [(*r, p) for p in "BA" for r in daily()]
     rows.append(("2026-03-18", "2026-03-20", 5, "C"))
     tri = tr.read(csv(rows, head), date="2026-03-15")
-    # A place first reported later was not there to nowcast.
     assert tri.places == ["A", "B"]
-    assert list(tri.later.columns) == ["A", "B"]
+    assert any("in C" in n for n in tri.notes)
+
+
+def many(n):
+    rows = [r for k in range(n) for r in daily(location=f"P{k:02d}")]
+    return csv(rows, "reference_date,report_date,count,location")
+
+
+def test_a_file_over_the_location_limit_is_read_for_those_chosen():
+    text = many(12)
+    # The first ten until others are chosen.
+    assert tr.read(text).places == [f"P{k:02d}" for k in range(10)]
+    assert tr.read(text, places=["P11", "P02"]).places == ["P02", "P11"]
+    with pytest.raises(tr.SettingError, match="at most 10"):
+        tr.read(text, places=[f"P{k:02d}" for k in range(11)])
+
+
+def test_choosing_fewer_locations_in_the_limit_still_reads_them_all():
+    tri = tr.read(many(3), places=["P01"])
+    assert tri.places == ["P00", "P01", "P02"]
+    shown = tr.pick(tri, ["P01"])
+    assert shown.places == ["P01"]
+    np.testing.assert_array_equal(shown.reported, tri.reported[[1]])
+    with pytest.raises(tr.SettingError, match="at least one location"):
+        tr.pick(tri, [])
+
+
+def test_what_was_loaded_says_what_can_be_chosen():
+    has = tr.look(many(12))
+    assert has.step == "day"
+    assert len(has.places) == 12
+    # Every report date with ten days up to it.
+    assert has.dates[0] == "2026-03-10"
+    assert has.dates[-1] == "2026-03-20"
+    assert (str(has.first.date()), str(has.last.date())) == (
+        "2026-03-01",
+        "2026-03-20",
+    )
+    assert tr.look(csv(weekly())).step == "week"
+    rows = [r for r in daily() if r[1] != "2026-03-15"]
+    assert "2026-03-15" not in tr.look(csv(rows)).dates
+    # Dates with too much before them for the model are not offered.
+    long = tr.look(csv(daily(400, 1))).dates
+    assert len(long) == tr.MAX_STEPS - tr.MIN_STEPS + 1
 
 
 @pytest.mark.parametrize(
@@ -305,11 +390,6 @@ def test_the_limits_are_stated_when_passed():
         tr.read("reference_date,report_date,count\n" + row * (tr.MAX_ROWS + 1))
     with pytest.raises(tr.InputError, match=f"{tr.MAX_STEPS} days"):
         tr.read(csv(daily(tr.MAX_STEPS + 1, 1)))
-    rows = [
-        r for k in range(tr.MAX_PLACES + 1) for r in daily(location=f"P{k}")
-    ]
-    with pytest.raises(tr.InputError, match=f"{tr.MAX_PLACES} locations"):
-        tr.read(csv(rows, "reference_date,report_date,count,location"))
 
 
 def test_a_date_far_from_the_rest_is_a_span_error_not_a_crash():
