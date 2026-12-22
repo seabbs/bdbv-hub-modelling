@@ -26,6 +26,22 @@ def simulated(n=60, places=("A", "B"), seed=1):
     return tr.read(pd.DataFrame(rows, columns=head).to_csv(index=False))
 
 
+def slow_reports(n, n_places, lags):
+    """A triangle whose reports come in evenly over `lags` days."""
+    t, d = np.indices((n, n))
+    total = np.minimum(d + 1, lags) * 10.0
+    partial = np.where(t + d < n, total, np.nan)
+    reported = np.minimum(np.arange(n, 0, -1), lags) * 10.0
+    return tr.Triangle(
+        "day",
+        [f"Place {i}" for i in range(n_places)],
+        pd.date_range("2025-01-01", periods=n),
+        np.tile(reported, (n_places, 1)),
+        np.tile(partial, (n_places, 1, 1)),
+        [],
+    )
+
+
 def fake_predict(seen):
     def predict(_, groups, horizon, levels):
         seen.append((groups[0], horizon))
@@ -128,7 +144,8 @@ def test_the_learned_biases_are_given_each_row_s_place():
 
 @pytest.mark.slow
 def test_the_largest_input_fits_a_free_space():
-    tri = simulated(n=tr.MAX_STEPS, places=tuple("ABCDEFGHIJ"))
+    lags = model.MAX_SERIES // tr.MAX_PLACES - 1
+    tri = slow_reports(tr.MAX_STEPS, tr.MAX_PLACES, lags)
     model.forecast(tri, ahead=28, size="mini")
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak /= 2**30 if sys.platform == "darwin" else 2**20
