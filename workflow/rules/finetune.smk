@@ -439,6 +439,9 @@ rule finetune:
         # The German nowcasts, on CPUs from the top of the run, so no
         # German unit waits on them.
         german_nowcasts,
+        # The random walk nowcast on the validation simulations, which
+        # each run's validation scores are relative to.
+        random_walks,
         # Each released checkpoint's BDBV check page.
         ft_check_released,
         # The Ebola hub rounds: the references' units and skill

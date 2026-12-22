@@ -560,7 +560,8 @@ def run_validation_sims(run):
 # seed's counts, however few its outbreaks, as a validation forecasts
 # job takes (rule validation_forecasts_base's peak, padded).
 VALIDATION_SHARDS = SCORING.validation_shards
-# The shards the synthetic references' nowcasts are fitted in, on CPUs.
+# The shards the synthetic references' nowcasts are fitted in, and the
+# random walk nowcast is forecast in, on CPUs.
 SYNTHETIC_NOWCAST_SHARDS = SCORING.synthetic_nowcast_shard_count
 VALIDATION_MEMORY = memory.padded(3264)
 # A shard's worker processes, each a runner process, on a GPU of its own
@@ -610,25 +611,53 @@ REFERENCE = f"{ZERO_SHOT_DIR}/{{prefix}}-{{key}}"
 REFERENCE_MODELS = {
     "baselinenowcast-zero-shot": "foundation_zeroshot_baselinenowcast",
 }
+# The random walk nowcast on them, a further reference row, forecast on
+# the CPU: one for every size, as it has no Chronos-3.
+RANDOM_WALK = "randomwalknowcast"
+UNTUNED_MODELS = {**REFERENCE_MODELS, RANDOM_WALK: RANDOM_WALK}
 
 
 def reference_key(run, prefix):
     """The key of reference `prefix`'s forecasts (`zero_shot_key`)."""
-    return zero_shot_key(run, REFERENCE_MODELS[prefix])
+    return zero_shot_key(run, UNTUNED_MODELS[prefix])
 
 
 def reference_run(prefix, key):
     """The run whose simulations reference `prefix` `key` reads."""
-    return zero_shot_run(key, REFERENCE_MODELS[prefix])
+    return zero_shot_run(key, UNTUNED_MODELS[prefix])
 
 
-def zero_shot_references(run):
-    """The further zero-shot models' forecasts of run `run`'s validation
+def untuned_references(run):
+    """The further untuned models' forecasts of run `run`'s validation
     simulations."""
     return [
         f"{REFERENCE.format(prefix=p, key=reference_key(run, p))}/forecasts.csv.gz"
-        for p in REFERENCE_MODELS
+        for p in UNTUNED_MODELS
     ]
+
+
+def random_walks(wc=None):
+    """The random walk nowcast's forecasts of the trained runs' validation
+    simulations: `finetune` asks for them itself, so a finished score
+    table without them is scored again."""
+    return list(
+        dict.fromkeys(
+            f"{REFERENCE.format(prefix=RANDOM_WALK, key=key)}/forecasts.csv.gz"
+            for run in TRAINING.turn_runs()
+            if not RUNS[run].real and TRAINING.trainable(run)
+            for key in [reference_key(run, RANDOM_WALK)]
+        )
+    )
+
+
+def reference_shards(prefix, key):
+    """Reference `prefix` `key`'s shard forecasts: a zero-shot model's
+    `VALIDATION_SHARDS`, the random walk nowcast's
+    `SYNTHETIC_NOWCAST_SHARDS`."""
+    folder = f"{REFERENCE.format(prefix=prefix, key=key)}/shards"
+    if prefix == RANDOM_WALK:
+        return [f"{folder}/{k}.csv.gz" for k in range(SYNTHETIC_NOWCAST_SHARDS)]
+    return synthetic_shards(folder)
 
 
 def synthetic_shards(folder):

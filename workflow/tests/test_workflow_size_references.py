@@ -75,6 +75,21 @@ def test_each_size_has_its_own_validation_zero_shot(tmp_path):
     assert refs["finetuned"] != refs["tiny-finetuned"]
 
 
+def test_every_size_shares_one_random_walk_nowcast(tmp_path):
+    # It has no Chronos-3 size: made once for the runs' validation set.
+    out = _both(
+        tmp_path,
+        *(_scores(tmp_path, r) for r in ("finetuned", "tiny-finetuned")),
+    )
+    walks = _by_run(
+        out, "validation_scores", r"--reference (\S+/randomwalknowcast-\S+)"
+    )
+    assert walks["finetuned"] == walks["tiny-finetuned"]
+    jobs = _jobs_of(out, "validation_synthetic_random_walk_shard")
+    assert len(jobs) == 2
+    assert all("CHRONOS_SIZE" not in j["shell"] for j in jobs)
+
+
 def test_a_smaller_size_s_zero_shot_key_names_its_size(tmp_path):
     out = _both(tmp_path, _scores(tmp_path, "tiny-finetuned"))
     (scores,) = _jobs_of(out, "validation_scores")

@@ -344,3 +344,8 @@ def test_the_validation_table_names_a_further_zero_shot_model():
         )
         == "zero-shot (base)"
     )
+    # The random walk nowcast is no zero-shot model and has no size.
+    walk = page._validation_checkpoint(
+        row("randomwalknowcast", "zero-shot"), tiny
+    )
+    assert walk == "Random walk nowcast"
