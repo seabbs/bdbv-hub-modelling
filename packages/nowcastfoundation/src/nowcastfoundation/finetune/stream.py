@@ -3113,8 +3113,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     # The pair biases (nowcastfoundation.series_bias): one learned value
-    # per layer, added to the group mask, for two rows of one place, a
-    # child's row reading its parent's, and the other way.
+    # per layer and head, added to the group mask, for two rows of one
+    # place, a child's row reading its parent's, and the other way.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the

@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 HIERARCHY = series_bias.PAIRS
-"""The kinds of row pair with a learned bias per layer (`series_bias`)."""
+"""The kinds of row pair with a learned bias (`series_bias`)."""
 
 RECOMPUTING: dict[str, Any] = {"all": False}
 """Whether every training step recomputes its encoder blocks in backward,

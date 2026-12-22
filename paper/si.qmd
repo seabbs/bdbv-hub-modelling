@@ -74,22 +74,23 @@ The block is one group, so every series reads every other, and nothing tells the
 - We identify places by name within each block, with no limit on the number of places.
 - A place's parent is the nearest prefix of its name in the block, else the country.
 - Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.
-- In layer $l$, the group mask between rows $i$ and $j$ of one block, with row $j$ observed at the step, is
+- In head $h$ of layer $l$, the group mask between rows $i$ and $j$ of one block, with row $j$ observed at the step, is
 $$
-M^{(l)}_{ij} = \begin{cases}
-b^{(l)}_\text{delays} & \text{if } i \neq j \text{ and } P(i) = P(j),\\
-b^{(l)}_\text{up} & \text{if } P(j) = \pi(P(i)),\\
-b^{(l)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
+M^{(l,h)}_{ij} = \begin{cases}
+b^{(l,h)}_\text{delays} & \text{if } i \neq j \text{ and } P(i) = P(j),\\
+b^{(l,h)}_\text{up} & \text{if } P(j) = \pi(P(i)),\\
+b^{(l,h)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
 0 & \text{otherwise,}
 \end{cases}
 $$
 and $-\infty$ where row $j$ is not observed or belongs to another block packed into the same training step or forecast pass.
-- $b^{(l)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
-- $b^{(l)}_\text{delays}$, $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer and shared by the heads, and start at $0$.
+- $b^{(l,h)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
+- $b^{(l,h)}_\text{delays}$, $b^{(l,h)}_\text{up}$ and $b^{(l,h)}_\text{down}$ are learned, one each per layer and head, and start at $0$.
 - They are added to upstream's mask, which is $0$ within the block, so they shift attention and never block it.
 - $\lambda_i$ is upstream's, from the number of observed series in the block.
 - The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
-- The biases follow Moirai's any-variate attention bias [@Woo2024], and the relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021].
+- One value per layer and head follows Moirai's any-variate attention bias [@Woo2024] and TableFormer's relation biases, which also start at zero in a pretrained model [@Yang2022].
+- The relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021] are likewise added to the attention scores, but share their values across layers.
 - The ablation without the biases has none of them, so it is upstream's mask over the block.
 
 #### Weekly and 7-day totals
@@ -492,6 +493,7 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step with more series than the training GPU holds without recomputation recomputes each layer in the backward pass rather than storing its activations.
   This changes memory and speed but not the trained model.
+- Each head has its own group mask, so in a large block the group attention runs over a few heads at a time, which gives the same result in less memory.
 - A forecast too large for the GPU in one pass runs each layer's steps within a series a chunk of series at a time, which changes memory and speed but not the forecasts.
 - The block limit, the series a step holds without recomputation and the series a forecast pass packs all follow one model of GPU memory per series and time step, fitted to measured peaks.
 - In a training step the model also counts three tensors the size of a layer's attention mask for every attention head (the mask, the attention weights and their gradient), which grow with the square of the series.
