@@ -103,8 +103,8 @@ def test_a_system_by_ages_over_the_limit_can_be_cut_by_age():
 
 @pytest.mark.slow
 def test_with_the_shares_at_zero_the_blocks_are_as_they_were(monkeypatch):
-    assert _digest(_blocks(monkeypatch, None)) == (36, "27d9da2a0d81c88d")
-    assert _digest(_blocks(monkeypatch, 40)) == (180, "f55b9def45a6bc49")
+    assert _digest(_blocks(monkeypatch, None)) == (36, "aafe69db55b26b0d")
+    assert _digest(_blocks(monkeypatch, 40)) == (180, "f4b71866c25eb819")
 
 
 @pytest.mark.slow

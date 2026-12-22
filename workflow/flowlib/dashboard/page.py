@@ -36,6 +36,7 @@ from . import (
     level_loss_lora,
     logs,
     nowcasts,
+    overview,
     paperstyle,
     partial,
     progress,
@@ -1854,9 +1855,19 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         if ctx.snakemake_logs is not None
         else []
     )
+    overview_part = overview.section(
+        ctx.runs,
+        ctx.references,
+        ctx.source.cache,
+        score_rows,
+        ctx.rule,
+        tip=tip("overview"),
+        script=_asset("overview.js"),
+    )
     parts = [
         ("status", "Status", block, True),
         *flow,
+        ("overview", "Overview", overview_part, True),
         (
             "loss",
             "Loss",
