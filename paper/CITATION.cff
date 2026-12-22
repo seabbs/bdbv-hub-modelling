@@ -3,14 +3,16 @@ title: "The bdbv-hub-modelling paper: fine-tuned Chronos-3 and joint-model-infor
 message: "If you use the paper's analysis, please cite it as below. Its title is to be chosen."
 type: software
 authors:
+  - family-names: Holt
+    given-names: Charlotte
+    affiliation: London School of Hygiene & Tropical Medicine
+  - family-names: Schmid
+    given-names: Nina
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk
     affiliation: London School of Hygiene & Tropical Medicine
     orcid: https://orcid.org/0000-0001-8057-8037
-  - family-names: Holt
-    given-names: Charlotte
-    affiliation: London School of Hygiene & Tropical Medicine
 abstract: >-
   The paper's analysis and its reproducible workflow: the Ebola study of the
   BDBV Modeling Hub and the German hospitalisation benchmark, comparing

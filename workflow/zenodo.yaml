@@ -7,6 +7,9 @@
 # by Zenodo's GitHub integration on each tagged release (`code_doi`, the
 # concept DOI in CITATION.cff).
 creators:
+  - name: Holt, Charlotte
+    affiliation: London School of Hygiene & Tropical Medicine
+  - name: Schmid, Nina
   - name: Abbott, Sam
     affiliation: London School of Hygiene & Tropical Medicine
     orcid: 0000-0001-8057-8037
