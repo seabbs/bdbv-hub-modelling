@@ -623,7 +623,7 @@ Hub reports are not part of `all`.
 
 Hub reports are copied to `REVIEW_DIR` when it is set.
 `task workflow:dashboard` serves `hub-rounds.html` and `this-round.html` at `/hub/` (see [Dashboard](#6-dashboard-workflowflowlibdashboard)).
-Each page also holds its own data, so it draws when opened from disk.
+Opened from disk, a browser cannot read a page's data, so its charts name that command instead.
 `task workflow:hub-reports` builds both hub reports now, and `task workflow:hub-watch` keeps them current, rebuilding when their inputs move.
 
 ### Ebola hub rounds (`rules/ebola.smk`)

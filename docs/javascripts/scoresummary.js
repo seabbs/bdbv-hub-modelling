@@ -111,7 +111,7 @@
       .then(function (d) {
         build(root, d, root.dataset.view || "overall", targets, target, base);
       })
-      .catch(function () { root.textContent = "The score data could not be loaded."; });
+      .catch(function () { T.unloaded(root, "The score data could not be loaded."); });
   }
   function init(root) { load(root, Object.keys(JSON.parse(root.dataset.targets))[0]); }
 

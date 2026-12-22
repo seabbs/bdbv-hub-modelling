@@ -16,7 +16,7 @@
     Promise.all([T.getJSON(root.dataset.src),
       targets ? T.getJSON(targets[Object.keys(targets)[0]]) : null])
       .then(function (both) { build(root, both[0], both[1], targets); })
-      .catch(function () { root.textContent = "The explorer data could not be loaded."; });
+      .catch(function () { T.unloaded(root, "The explorer data could not be loaded."); });
   }
 
   function build(root, d, summary, targets) {

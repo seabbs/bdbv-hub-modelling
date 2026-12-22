@@ -391,7 +391,14 @@ def build(
         convergence(store, origin),
     ]
     return pages.write_page(
-        out, pages.page("This round", parts, pages.EXPLORER_SCRIPTS, ROOT, data)
+        out,
+        pages.page(
+            "This round",
+            parts,
+            pages.EXPLORER_SCRIPTS,
+            ROOT,
+            serve=pages.SERVE_HUB,
+        ),
     )
 
 

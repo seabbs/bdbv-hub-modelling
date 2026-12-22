@@ -13,24 +13,20 @@
     return n;
   }
 
-  // The JSON the page itself holds for src, or null: gzipped and in base64,
-  // in a script element with data-src (bdbvhub.reporting.pages). A browser
-  // fetches no file for a page opened from disk.
-  function held(src) {
-    var found = Array.prototype.filter.call(document.querySelectorAll("script[data-src]"),
-      function (n) { return n.dataset.src === src; })[0];
-    if (!found) return null;
-    var bytes = Uint8Array.from(atob(found.textContent), function (c) { return c.charCodeAt(0); });
-    var text = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Response(text).json();
-  }
-
-  // The JSON at src, from the page if it holds it, failing on an HTTP error.
+  // The JSON at src, failing on an HTTP error.
   function getJSON(src) {
-    return held(src) || fetch(src).then(function (r) {
+    return fetch(src).then(function (r) {
       if (!r.ok) throw new Error(src + ": " + r.status);
       return r.json();
     });
+  }
+
+  // Say in root that its data could not be loaded. A browser reads no file
+  // for a page opened from disk, so there a page with data-serve on its
+  // body (bdbvhub.reporting.pages) shows that, how to serve it, instead.
+  function unloaded(root, message) {
+    var serve = location.protocol === "file:" ? document.body.dataset.serve : null;
+    root.textContent = serve || message;
   }
 
   function h(tag, attrs, parent, text) {
@@ -259,7 +255,7 @@
     return cb;
   }
 
-  window.bdbvToggles = { h: h, el: el, getJSON: getJSON, legend: legend, hatch: hatch, onTheme: onTheme,
+  window.bdbvToggles = { h: h, el: el, getJSON: getJSON, unloaded: unloaded, legend: legend, hatch: hatch, onTheme: onTheme,
     viewSelect: viewSelect, fullscreen: fullscreen, mapToggle: mapToggle,
     targetSelect: targetSelect, baselineSelect: baselineSelect, roundPicker: roundPicker };
 })();
