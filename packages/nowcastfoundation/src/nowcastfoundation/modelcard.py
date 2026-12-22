@@ -23,6 +23,7 @@ from .backends.chronos3 import MODELS, SIZE
 
 __all__ = [
     "CARD_FILE",
+    "EXAMPLE",
     "LICENSE",
     "NOT_EVALUATED",
     "SCORE_COLUMNS",
@@ -62,6 +63,11 @@ TAGS: Final = (
 
 REPOSITORY: Final = "https://github.com/seabbs/bdbv-hub-modelling"
 """The code that trained and evaluates the checkpoint."""
+
+SITE: Final = (
+    "https://samabbott.co.uk/bdbv-hub-modelling/methods/finetuned-chronos/"
+)
+"""The site's page on using the fine-tuned model."""
 
 NOT_EVALUATED: Final = "Not evaluated for this checkpoint."
 """The line of an evaluation section with nothing to report."""
@@ -273,9 +279,8 @@ def _layout(settings: Mapping[str, Any]) -> list[str]:
         "Totals over several steps, such as 7-day sums, come from "
         "Chronos-3's aggregation head, not from target rows.",
         f"Sources trained on: {sources}.",
-        "The `nowcastfoundation` package builds the block "
-        "(`forecaster.layout_block`) and loads the adapter "
-        "(`forecaster.finetuned_adapter`).",
+        "`nowcastfoundation.checkpoints.forecast_triangle` builds the block "
+        "from a triangle.",
     ]
 
 
@@ -354,6 +359,68 @@ def _checksums(
     ]
 
 
+EXAMPLE: Final = """import numpy as np
+import pandas as pd
+
+from nowcastfoundation import checkpoints as chronos_ft
+
+# Twelve weeks of reports, each week's count spread over delays 0 to 3.
+rng = np.random.default_rng(1)
+weeks = pd.date_range("2026-08-01", periods=12, freq="7D")
+cases = rng.poisson(np.linspace(5, 60, len(weeks)))
+share = np.array([0.4, 0.3, 0.2, 0.1])
+counts = np.stack([rng.multinomial(n, share) for n in cases]).astype(float)
+# Row t is reported up to delay 11 - t at the last cut-off.
+t, d = np.indices(counts.shape)
+counts[t + d > len(weeks) - 1] = np.nan
+triangle = pd.DataFrame(counts, index=weeks, columns=range(4))
+
+# The {size} model on the Hugging Face Hub, checked against its SHA-256.
+model = chronos_ft.load("{size}")
+forecast = chronos_ft.forecast_triangle(
+    triangle, horizon=2, model=model, quantile_levels=[0.1, 0.5, 0.9]
+)
+if __name__ == "__main__":
+    print(f"checkpoint {{model.checkpoint.hash}}")
+    print(
+        forecast.pivot_table(
+            index="reference", columns="quantile_level", values="value"
+        )
+    )
+"""
+"""The card's example at a Chronos-3 `size`: docs/examples/chronos_ft.py,
+which the tests run with the tiny model on the Hub."""
+
+
+def _use(settings: Mapping[str, Any]) -> list[str]:
+    """Return the lines on installing and using the adapter."""
+    model = base_model(settings)
+    size = next((s for s, name in MODELS.items() if name == model), SIZE)
+    return [
+        "## Use",
+        "",
+        "Use the `nowcastfoundation` package, not PEFT alone.",
+        "The adapter holds learned attention biases between related series, "
+        "which only the package applies.",
+        "PEFT on its own drops them with a warning, and the forecasts are "
+        "then wrong.",
+        "",
+        "```sh",
+        f'uv add "nowcastfoundation @ git+{REPOSITORY}'
+        '#subdirectory=packages/nowcastfoundation"',
+        'uv add chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"',
+        "```",
+        "",
+        "```python",
+        *EXAMPLE.format(size=size).splitlines(),
+        "```",
+        "",
+        "It runs on the CPU unless `device` or the environment variable "
+        "`DEVICE` names `cuda` or `mps`.",
+        f"The [project's site]({SITE}) describes the triangle and the output.",
+    ]
+
+
 _USE: Final = (
     "## Intended use",
     "",
@@ -422,6 +489,8 @@ def model_card(
         f"It is a LoRA adapter of {base_model(settings)}, fine-tuned on "
         "simulated outbreaks to predict from reporting triangles "
         f"(settings hash `{settings.get('hash')}`).",
+        "",
+        *_use(settings),
         "",
         *_adapter(settings),
         "",

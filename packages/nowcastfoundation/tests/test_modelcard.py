@@ -197,3 +197,16 @@ def test_the_card_links_the_simulations_dataset() -> None:
     training = card.split("## Training data", 1)[1].split("##", 1)[0]
     assert "https://huggingface.co/datasets/org/sims" in training
     assert "datasets" not in _front(_card())
+
+
+@pytest.mark.parametrize("size", ["tiny", "base"])
+def test_the_card_shows_the_tested_example_at_its_size(size: str) -> None:
+    settings = {"hash": "abc", "size": size}
+    card = mc.model_card(settings, (), mc.CardEvaluation(), "")
+    path = Path(__file__).parents[3] / "docs" / "examples" / "chronos_ft.py"
+    example = path.read_text().partition('"""\n\n')[2]
+    code = mc.EXAMPLE.format(size=size)
+    assert f"```python\n{code}```" in card
+    assert mc.EXAMPLE.format(size="tiny") == example
+    # PEFT alone loads it and forecasts wrongly.
+    assert "PEFT" in card.partition("## Use")[2]

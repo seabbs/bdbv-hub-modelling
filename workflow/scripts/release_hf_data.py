@@ -1,14 +1,16 @@
 """Publish the simulations as a Hugging Face Hub dataset.
 
-    python workflow/scripts/release_hf_data.py [--dry-run]
+    python workflow/scripts/release_hf_data.py [--dry-run] [--card-only]
 
 `task workflow:release-hf-data` writes the dataset's folder,
 `<ROOT>/huggingface/simulations/`, from the current grid's rounds
 (`grid_rounds`) and uploads it to `huggingface.dataset` in
 workflow/config.yaml as the revision tagged with the grid file's hash,
 `grid-<hash>` (`nowcastfoundation.hubpublish.upload`), with the token in
-`HF_TOKEN`, which is never written out. `--dry-run` (DRY_RUN=1) writes the
-folder only. No workflow step calls this.
+`HF_TOKEN` or the one `hf auth login` stored, which is never written out.
+`--dry-run` (DRY_RUN=1) writes the folder only. `--card-only`
+(CARD_ONLY=1) uploads only the card, to the published revision's
+repository. No workflow step calls this.
 
 The dataset has three configs, joined on `outbreak`:
 
@@ -19,8 +21,8 @@ The dataset has three configs, joined on `outbreak`:
 Each has one Parquet file a round, `<config>/<split>/r<N>.parquet`. The
 training (and top-up) rounds are the `train` split and the validation
 round `validation` (`splits`). The test round is held back: it is never
-read. A round with a batch not recorded, or a retired grid's round, is
-refused as for Zenodo (`publish_zenodo`). The folder also holds the
+read. An incomplete round, or a retired grid's round, is refused as for
+Zenodo (`publish_zenodo.round_members`). The folder also holds the
 dataset card, the grid file and `sha256sums.txt`.
 
 The simulator names the counts' outbreaks `<seed>-<index>-<draw>`, the
@@ -37,7 +39,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import sys
 import tempfile
@@ -55,9 +56,12 @@ import publish_zenodo  # noqa: E402
 import yaml  # noqa: E402
 from flowlib import grids, localconfig, runs, zenodo  # noqa: E402
 
-from nowcastfoundation import hubpublish  # noqa: E402
+from nowcastfoundation import checkpoints, hubpublish  # noqa: E402
 from nowcastfoundation.forecaster import FINETUNED_CONFIG  # noqa: E402
-from nowcastfoundation.modelcard import citation_bibtex  # noqa: E402
+from nowcastfoundation.modelcard import (  # noqa: E402
+    CARD_FILE,
+    citation_bibtex,
+)
 
 CONFIGS = ("counts", "latent", "settings")
 """The dataset's configs, the first the viewer's default."""
@@ -120,15 +124,17 @@ def splits(table: Mapping[str, Any]) -> dict[int, str]:
 
 def check_rounds(
     config: Mapping[str, Any], rounds: Path, every: Mapping[int, str]
-) -> dict[int, list[int]]:
-    """Return each round's batch seeds, once every round is complete.
+) -> tuple[dict[int, list[int]], dict[int, str]]:
+    """Return each round's batch seeds and its check, once all complete.
 
-    Raises SystemExit naming a retired grid's round, or the batches not
-    recorded (`publish_zenodo.round_members`) or without latent paths.
+    Raises SystemExit naming a retired grid's round, or the batches
+    missing or changed (`publish_zenodo.round_members`) or without latent
+    paths.
     """
     seeds = publish_zenodo.round_seeds(config, list(every))
+    checks = {}
     for r in every:
-        publish_zenodo.round_members(rounds, r, seeds[r])
+        _, checks[r] = publish_zenodo.round_members(rounds, r, seeds[r])
         missing = [
             s for s in seeds[r] if not _file(rounds, r, "latent", s).is_file()
         ]
@@ -137,7 +143,7 @@ def check_rounds(
                 f"{rounds / f'r{r}'} has no latent paths of batches "
                 f"{', '.join(map(str, missing))}, so nothing is published."
             )
-    return seeds
+    return seeds, checks
 
 
 def _file(rounds: Path, round_: int, config: str, seed: int) -> Path:
@@ -291,8 +297,13 @@ def write_round(
 
 
 def _sums(folder: Path) -> None:
-    """Write the SHA-256 of every file of `folder` by its path there."""
-    files = sorted(p for p in folder.rglob("*") if p.is_file())
+    """Write the SHA-256 of every file of `folder` but the card.
+
+    The card can change on its own (`hubpublish.refresh_card`).
+    """
+    files = sorted(
+        p for p in folder.rglob("*") if p.is_file() and p.name != CARD_FILE
+    )
     (folder / zenodo.SUMS_FILE).write_text(
         "".join(
             f"{zenodo.sha256(p)}  {p.relative_to(folder).as_posix()}\n"
@@ -309,7 +320,8 @@ def build(config: Mapping[str, Any], rounds: Path, folder: Path) -> Path:
     (`check_rounds`, `write_round`).
     """
     every = splits(config["grid_rounds"])
-    seeds = check_rounds(config, rounds, every)
+    seeds, checks = check_rounds(config, rounds, every)
+    print(publish_zenodo.checked(checks))
     kinds = settings_kinds(
         _file(rounds, r, "settings", s) for r in every for s in seeds[r]
     )
@@ -322,7 +334,7 @@ def build(config: Mapping[str, Any], rounds: Path, folder: Path) -> Path:
             rows[r] = write_round(rounds, r, seeds[r], kinds, made, split)
             print(f"round {r} ({split}): {rows[r]['counts']:,} counts rows")
         shutil.copyfile(grid_path(config), made / "grid.yaml")
-        (made / "README.md").write_text(card(config, every, seeds, rows))
+        (made / CARD_FILE).write_text(card(config, every, seeds, rows, checks))
         _sums(made)
         if folder.exists():
             shutil.rmtree(folder)
@@ -387,6 +399,12 @@ COLUMNS = {
     },
 }
 """What the card says of the columns (of the settings, the main ones)."""
+
+SITE = (
+    "https://samabbott.co.uk/bdbv-hub-modelling/foundation/"
+    "#use-the-models-and-data"
+)
+"""The site's section on using the models and the data."""
 
 CUT = """import gzip
 from pathlib import Path
@@ -465,11 +483,28 @@ def _front_matter(licence: str, rows: int) -> str:
     return "---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n"
 
 
+def _models() -> str:
+    """Return the card's lines on the models, the published ones linked."""
+    sizes = tomllib.loads(Path(FINETUNED_CONFIG).read_text())["huggingface"]
+    lines = [
+        f"- [{pin.repo}](https://huggingface.co/{pin.repo})"
+        for pin in checkpoints.PUBLISHED.values()
+    ]
+    rest = [s for s in sizes if s not in checkpoints.PUBLISHED]
+    if len(rest) == 1:
+        lines += ["", f"A {rest[0]}-size model is in training."]
+    elif rest:
+        named = f"{', '.join(rest[:-1])} and {rest[-1]}"
+        lines += ["", f"Models of size {named} are in training."]
+    return "\n".join(lines)
+
+
 def card(
     config: Mapping[str, Any],
     every: Mapping[int, str],
     seeds: Mapping[int, list[int]],
     rows: Mapping[int, Mapping[str, int]],
+    checks: Mapping[int, str],
 ) -> str:
     """Return the dataset card, the Hub's metadata first.
 
@@ -483,6 +518,8 @@ def card(
         Each round's batch seeds.
     rows : mapping
         Each round's rows by config.
+    checks : mapping
+        How each round was checked (`publish_zenodo.round_members`).
     """
     sim = config["simulate"]
     repo = config["huggingface"]["dataset"]
@@ -500,11 +537,6 @@ def card(
     )
     first = next(r for r, split in every.items() if split == "train")
     ids = json.dumps([f"{seeds[first][0]}-{i:04d}" for i in (1, 2)])
-    hub = tomllib.loads(Path(FINETUNED_CONFIG).read_text())["huggingface"]
-    models = "\n".join(
-        f"- [{h['repo']}](https://huggingface.co/{h['repo']})"
-        for h in hub.values()
-    )
     doi = zenodo.concept_doi("sims")
     archive = (
         f"\nThe simulator's own files are archived at https://doi.org/{doi}.\n"
@@ -527,7 +559,9 @@ No real case data are included.
 
 These models are Chronos-3 fine-tuned on the `train` split:
 
-{models}
+{_models()}
+
+The [project's site]({SITE}) shows how to nowcast your own data with them.
 
 ## Load
 
@@ -596,6 +630,10 @@ Each block is a pair of its outbreak and its series.
 
 Each config has one Parquet file a round, `<config>/<split>/r<N>.parquet`.
 Check them with `sha256sum -c {zenodo.SUMS_FILE}`.
+Before they were published, the simulator's own files were checked:
+
+{publish_zenodo.checked(checks)}
+
 The grid has SHA-256 `{zenodo.sha256(grid_path(config))}`.
 {archive}
 ## Licence
@@ -619,13 +657,16 @@ licence.
 def run(
     *,
     dry_run: bool,
+    card_only: bool = False,
     config: Mapping[str, Any] | None = None,
     local: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build the dataset's folder and, unless a dry run, upload it.
 
-    Returns the folder, the tag, the dataset and whether it was a dry run;
-    for an upload also the commit.
+    With `card_only` the card alone is uploaded, to a dataset that holds
+    the grid's revision (`hubpublish.refresh_card`). Returns the folder,
+    the tag, the dataset and whether it was a dry run; for an upload also
+    the commit (`revision`, or `card_revision` for the card alone).
     """
     config = (
         config
@@ -633,12 +674,9 @@ def run(
         else runs.with_paper_config(runs.load_config())
     )
     root = Path((local if local is not None else localconfig.read())["ROOT"])
-    token = os.environ.get(hubpublish.HF_TOKEN_ENV, "")
+    token = "" if dry_run else hubpublish.hub_token()
     if not dry_run and not token:
-        raise SystemExit(
-            f"Set {hubpublish.HF_TOKEN_ENV} to a Hub token with write access "
-            "to upload, or pass DRY_RUN=1."
-        )
+        raise SystemExit(f"{hubpublish.NO_TOKEN}, or pass DRY_RUN=1.")
     folder = build(config, root / "rounds", root / "huggingface/simulations")
     repo = str(config["huggingface"]["dataset"])
     tag = f"grid-{zenodo.sha256(grid_path(config))[:12]}"
@@ -648,7 +686,11 @@ def run(
         "repo": repo,
         "dry_run": dry_run,
     }
-    if not dry_run:
+    if not dry_run and card_only:
+        record["card_revision"] = hubpublish.refresh_card(
+            folder, repo, tag, token, repo_type="dataset"
+        )
+    elif not dry_run:
         record["revision"] = hubpublish.upload(
             folder, repo, tag, token, repo_type="dataset"
         )
@@ -659,8 +701,9 @@ def main(argv: list[str]) -> int:
     """Publish the dataset; return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--card-only", action="store_true")
     args = parser.parse_args(argv)
-    record = run(dry_run=args.dry_run)
+    record = run(dry_run=args.dry_run, card_only=args.card_only)
     print(json.dumps(record))
     if args.dry_run:
         print(
@@ -668,7 +711,8 @@ def main(argv: list[str]) -> int:
             "nothing uploaded"
         )
     else:
-        print(f"{record['tag']} uploaded to {record['repo']}")
+        what = "the card of " if args.card_only else ""
+        print(f"{what}{record['tag']} uploaded to {record['repo']}")
     return 0
 
 

@@ -7,6 +7,7 @@ staged paper set, refusing a set not staged. Each record has a README
 and its `sha256sums.txt`; a dry run uploads nothing.
 """
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -81,13 +82,19 @@ def _round(rounds, r, seeds, missing=()):
     d = rounds / f"r{r}"
     (d / "sims").mkdir(parents=True)
     (d / "records").mkdir()
-    (d / "manifest.csv").write_text("seed\n")
+    lines = ["seed,counts_sha256,settings_sha256"]
     for s in seeds:
         if s in missing:
             continue
         (d / "sims" / f"counts-{s}.csv.gz").write_bytes(b"c")
-        (d / "sims" / f"settings-{s}.csv").write_text("s\n")
+        settings = f"outbreak\n{s}-0001\n"
+        (d / "sims" / f"settings-{s}.csv").write_text(settings)
         (d / "records" / f"record-{s}.csv").write_text("r\n")
+        sums = [
+            hashlib.sha256(x).hexdigest() for x in (b"c", settings.encode())
+        ]
+        lines.append(",".join([str(s), *sums]))
+    (d / "manifest.csv").write_text("\n".join(lines) + "\n")
 
 
 def _rounds(tmp_path, missing=()):
@@ -164,6 +171,34 @@ def test_an_incomplete_round_is_refused(pz, tmp_path):
     with pytest.raises(SystemExit, match="30301"):
         pz.sims_record(_config(tmp_path), rounds, tmp_path / "out")
     assert not (tmp_path / "out" / "sims-r1.tar").exists()
+
+
+def test_a_round_with_no_records_is_archived_once_a_run_vouches_for_it(
+    pz, tmp_path
+):
+    rounds = _rounds(tmp_path)
+    shutil.rmtree(rounds / "r2" / "records")
+    (rounds / "r2" / "manifest.csv").unlink()
+    with pytest.raises(SystemExit, match="no manifest"):
+        pz.sims_record(_config(tmp_path), rounds, tmp_path / "out")
+    where = tmp_path / "runs" / "tiny" / "train" / "n8"
+    where.mkdir(parents=True)
+    (where / "outbreaks.txt").write_text("30200-0001\n30201-0001\n")
+    # A vector setting can be longer than the csv module's field limit.
+    long = ";".join(["0.125"] * 40_000)
+    (rounds / "r2" / "sims" / "settings-30200.csv").write_text(
+        f"outbreak,path\n30200-0001,{long}\n"
+    )
+    record = pz.sims_record(_config(tmp_path), rounds, tmp_path / "out")
+    with tarfile.open(record.files[1]) as tar:
+        assert tar.getnames() == [
+            "r2/sims/counts-30200.csv.gz",
+            "r2/sims/counts-30201.csv.gz",
+            "r2/sims/settings-30200.csv",
+            "r2/sims/settings-30201.csv",
+        ]
+    readme = (tmp_path / "out" / "README.md").read_text()
+    assert "Round 2: its outbreaks are those" in readme
 
 
 def test_a_retired_grid_s_round_is_refused(pz, tmp_path):

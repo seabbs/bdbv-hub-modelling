@@ -30,7 +30,7 @@ assert staged_name("abc123") == "checkpoint-abc123"
 assert staged_name("slots-abc123") == "checkpoint-slots-abc123"
 ```
 
-`nowcastfoundation.checkpoints.load` downloads a release and checks it against its SHA-256 sums.
+`nowcastfoundation.checkpoints.load` downloads a published size (`"tiny"` or `"mini"`) or a release and checks it against its SHA-256 sums.
 `forecast_triangle` then nowcasts your own reporting triangle with it.
 Both need the `chronos` group and the network, so they are not run here.
 
