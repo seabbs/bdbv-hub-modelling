@@ -11,11 +11,14 @@ place of its block read each other, and blocks packed into one pass or
 step never do.
 
 With the biases (`series_bias`), each kind of row pair gets a learned
-value per layer added to the mask, shared by the heads: `delays`, two
+value per layer and head added to the mask: `delays`, two
 rows of one place; `up`, a child's row reading its parent's; `down`,
-the other way. Per head (`series_bias.attach`'s `per_head`), each head
-has its own value and the mask one slice per head. They move attention
-and never block a pair. The places
+the other way. The mask then has a slice per head, which a large block
+could not hold, so each layer attends a few heads at a time
+(`HeadMask`, `memory.heads_at_once`), building their slices just before
+and, in training, again in backward. The result is the full mask's. A
+checkpoint whose biases are shared by the heads keeps one slice for them
+all. The biases move attention and never block a pair. The places
 and parents come from the rows given by `series_bias.assigned`
 (`series_bias.block_rows`). With no biases the mask is upstream's,
 exactly.
@@ -36,11 +39,12 @@ import math
 from types import MethodType
 from typing import Any
 
-from nowcastfoundation import series_bias
+from nowcastfoundation import memory, series_bias
 
 __all__ = [
     "HIERARCHY",
     "RECOMPUTING",
+    "HeadMask",
     "group_mask",
     "hierarchy_pairs",
     "install",
@@ -127,6 +131,108 @@ def group_mask(
     # wait for its queued work.
     out = torch.where(keep, value, low)
     return out.contiguous()
+
+
+class HeadMask:
+    """The group mask with a bias per head, built a few heads at a time.
+
+    It stands for the `(time, heads, rows, rows)` tensor `dense` returns
+    in upstream's attention, which passes it on to PyTorch's scaled dot
+    product attention. That call then runs over groups of heads
+    (`memory.heads_at_once`), each with its own slices of the mask, and
+    their outputs are joined. The heads are independent, so the result is
+    the full mask's to rounding. Where they take more than one group, a
+    training step recomputes each in backward, so no layer holds a large
+    block's masks or scores.
+    """
+
+    def __init__(
+        self,
+        group: Any,
+        attention_mask: Any,
+        dtype: Any,
+        pairs: dict[str, Any],
+        bias: Any,
+    ) -> None:
+        self.group, self.attention_mask = group, attention_mask
+        self.dtype, self.pairs, self.bias = dtype, pairs, bias
+        rows, tokens = attention_mask.shape
+        self.shape = (tokens, bias.shape[1], rows, rows)
+
+    def __getitem__(self, positions: slice) -> HeadMask:
+        """Return the mask at `positions` alone, as upstream's last layer."""
+        seen = self.attention_mask[:, positions]
+        return HeadMask(self.group, seen, self.dtype, self.pairs, self.bias)
+
+    def dense(self) -> Any:
+        """Return the whole mask, `(time, heads, rows, rows)`."""
+        return self._mask(self.bias, self.dtype)
+
+    def _mask(self, bias: Any, dtype: Any) -> Any:
+        return group_mask(
+            self.group, self.attention_mask, dtype, self.pairs, bias
+        )
+
+    # Upstream converts a mask not at its queries' precision. This one is
+    # built at the kernel's, whatever is asked (`_attend`).
+    def float(self) -> HeadMask:
+        """Return the mask itself."""
+        return self
+
+    def clamp_min(self, _low: Any) -> HeadMask:
+        """Return the mask itself."""
+        return self
+
+    def to(self, _dtype: Any) -> HeadMask:
+        """Return the mask itself."""
+        return self
+
+    @classmethod
+    def __torch_function__(  # noqa: D105
+        cls, func: Any, types: Any, args: Any = (), kwargs: Any = None
+    ) -> Any:
+        import torch
+
+        kwargs = dict(kwargs or {})
+        mask = kwargs.pop("attn_mask", None)
+        attention = torch.nn.functional.scaled_dot_product_attention
+        if func is not attention or not isinstance(mask, cls):
+            return NotImplemented
+        return mask._attend(func, *args, **kwargs)
+
+    def _attend(
+        self, attention: Any, query: Any, key: Any, value: Any, **kwargs: Any
+    ) -> Any:
+        """Return `attention` over the heads, a group of them at a time."""
+        import torch
+        from torch.utils.checkpoint import checkpoint
+
+        tokens, heads, rows, _ = self.shape
+        kind = query.device.type
+        auto = torch.is_autocast_enabled(kind)
+        dtype = torch.get_autocast_dtype(kind) if auto else query.dtype
+
+        def run(q: Any, k: Any, v: Any, bias: Any) -> Any:
+            mask = self._mask(bias, dtype)
+            return attention(q, k, v, attn_mask=mask, **kwargs)
+
+        step = memory.heads_at_once(rows, tokens, heads)
+        out = []
+        for first in range(0, heads, step):
+            at = slice(first, first + step)
+            part = (query[:, at], key[:, at], value[:, at], self.bias[:, at])
+            if step < heads and torch.is_grad_enabled():
+                # Without dropout there is no random state to keep.
+                part_out = checkpoint(
+                    run,
+                    *part,
+                    use_reentrant=False,
+                    preserve_rng_state=kwargs.get("dropout_p", 0.0) > 0,
+                )
+            else:
+                part_out = run(*part)
+            out.append(part_out)
+        return out[0] if len(out) == 1 else torch.cat(out, dim=1)
 
 
 def _query_logn(
@@ -235,7 +341,8 @@ def _encoder_forward(
         mask = shared
         if mask is None:
             assert module is not None
-            mask = group_mask(
+            build = HeadMask if module.per_head else group_mask
+            mask = build(
                 group, attention_mask, mask_dtype, pairs, module(layer)
             )
         return block(

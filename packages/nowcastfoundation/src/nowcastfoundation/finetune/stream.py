@@ -220,22 +220,16 @@ def bias_settings(
     bias: bool,
     lr: float = 0.0,
     pairs: tuple[str, ...] = series_bias.PAIRS,
-    per_head: bool = False,
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
     It states the kinds of pair (`pairs`) by `PAIR_TEXT`, each one
-    value per encoder layer, shared by the heads, or with `per_head` one
-    per layer and attention head, added to the group mask
+    value per encoder layer and attention head, added to the group mask
     (`group_attention`).
     """
     if not bias:
         return {}
-    per = (
-        "encoder layer and attention head, added to the group mask"
-        if per_head
-        else "encoder layer, shared by the heads, added to the group mask"
-    )
+    per = "encoder layer and attention head, added to the group mask"
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
@@ -516,13 +510,33 @@ def check_pairs(model: Any, pairs: tuple[str, ...], source: Any) -> None:
         )
 
 
+def check_heads(model: Any, saved: dict[str, Any], source: Any) -> None:
+    """Refuse to resume a per-head run from a bias shared by the heads.
+
+    Raises
+    ------
+    ValueError
+        If `model`'s series bias is per head and `saved`'s is not.
+    """
+    shared = any(
+        series_bias.BIAS_MODULE in name and v.ndim == 1
+        for name, v in saved.items()
+    )
+    if shared and series_bias.model_per_head(model):
+        raise ValueError(
+            f"{source} holds a series bias shared by the heads, this run "
+            "one per head: continue it with the code it was trained with"
+        )
+
+
 def start_from(model: Any, adapter: Path) -> None:
     """Load a saved adapter's LoRA and series bias weights into `model`.
 
     `model` is the PEFT model with a fresh adapter
     (`adapter.lora_model`), its
-    series bias attached with the saved adapter's pairs. Every weight in
-    the saved adapter's file must reach the model.
+    series bias attached with the saved adapter's pairs. A bias saved
+    with one value per layer starts every head at it, the same model.
+    Every weight in the saved adapter's file must reach the model.
 
     Raises
     ------
@@ -531,7 +545,6 @@ def start_from(model: Any, adapter: Path) -> None:
         a weight does not load.
     """
     from peft import set_peft_model_state_dict
-    from safetensors.torch import load_file
 
     saved = series_bias.adapter_pairs(adapter)
     if saved != series_bias.model_pairs(model):
@@ -539,9 +552,12 @@ def start_from(model: Any, adapter: Path) -> None:
             f"{adapter} holds series bias pairs {saved}, the model "
             f"{series_bias.model_pairs(model)}"
         )
-    weights = load_file(str(Path(adapter) / "adapter_model.safetensors"))
+    weights = series_bias._saved_weights(adapter)
+    if series_bias.model_per_head(model):
+        heads = model.config.num_heads
+        weights = series_bias.per_head_weights(weights, heads)
     set_peft_model_state_dict(model, weights)
-    series_bias._check_loaded(model, adapter)
+    series_bias._check_loaded(model, adapter, weights)
 
 
 def init_settings(adapter: Path | None) -> dict[str, Any]:
@@ -1379,17 +1395,15 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
     recompute_above: int | None = None,
-    per_head: bool = False,
 ) -> None:
     """Run the group attention over each block, with the pair biases if on.
 
-    `series_bias.attach` with `pairs` (per head with `per_head`) if
-    `bias`, then
+    `series_bias.attach` with `pairs` if `bias`, then
     `group_attention.install`; above `recompute_above` series a training
     step recomputes each encoder block in backward.
     """
     if bias:
-        series_bias.attach(model, pairs, per_head)
+        series_bias.attach(model, pairs)
     group_attention.install(model, recompute_above)
 
 
@@ -1448,13 +1462,6 @@ MEMORY_MARGIN: Final = 0.15
 """Share of the device's memory a step leaves unused (`MemoryRule`): the
 CUDA context, the display and the allocator's fragmentation."""
 
-PAIR_BYTES: Final = 1_000
-"""GPU memory a training step holds per pair of a block's series and
-token, over all layers: each layer's dense group mask and its bias
-gradient (`MemoryRule`). Estimated from base Chronos-3 on an A40, where a
-held step of 1,260 series and 8 tokens peaked about 10.6 GB above its
-series x tokens cost (about 835 bytes per pair and token), rounded up."""
-
 FIT_FROM: Final = 2_000
 """Fewest series x tokens of a step whose measured peak fits the cost, so
 fixed costs of small steps do not inflate it."""
@@ -1496,8 +1503,8 @@ class MemoryRule:
     """Decide which training steps recompute their activations.
 
     A step's peak is predicted as its series x tokens (`batch_tokens`)
-    times the activation cost per series and token, plus its series x
-    series x tokens times `PAIR_BYTES`. A step predicted over
+    times the activation cost per series and token, plus its group
+    attention's scores (`memory.group_bytes`). A step predicted over
     the budget, the device's total memory less the trainer's fixed
     footprint (`fixed_footprint`) and `MEMORY_MARGIN` of the total, is
     recomputed from the start, which gives the same gradients in less
@@ -1538,8 +1545,11 @@ class MemoryRule:
 
     @staticmethod
     def pairs(series: int, tokens: int) -> int:
-        """Return a step's bytes for its pairs of series (`PAIR_BYTES`)."""
-        return series * series * tokens * PAIR_BYTES
+        """Return a step's bytes for its pairs of series.
+
+        At half precision, the trainer's on CUDA.
+        """
+        return memory_model.group_bytes(series, tokens, "bf16", SIZE)
 
     def needs_recompute(self, series: int, tokens: int) -> bool:
         """Return whether a step must recompute its activations to fit."""
@@ -2867,7 +2877,10 @@ def load_state(
     if not (where / "state.json").exists():
         return None
     saved = torch.load(where / "adapter.pt", weights_only=True)
-    check_pairs(model, series_bias.pairs_in(saved), where)
+    pairs = series_bias.pairs_in(saved)
+    check_pairs(model, pairs, where)
+    if pairs:
+        check_heads(model, saved, where)
     set_peft_model_state_dict(model, saved)
     optimiser.load_state_dict(
         torch.load(where / "optimiser.pt", weights_only=True)
@@ -3112,9 +3125,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=series_bias.PAIRS,
         metavar="PAIR",
     )
-    # One bias per layer and attention head, as Chronos-2's were, in
-    # place of one per layer shared by the heads (#1628).
-    parser.add_argument("--bias-per-head", action="store_true")
     # Each row scaled on its own context, or a place's rows on one loc
     # and scale (nowcastfoundation.place_scale). In the settings hash only
     # as `place`.
@@ -3529,7 +3539,6 @@ def _main(root: Path | None = None) -> None:
         args.series_bias,
         args.bias_pairs,
         args.checkpoint_above,
-        args.bias_per_head,
     )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
@@ -3586,9 +3595,7 @@ def _main(root: Path | None = None) -> None:
                 else {}
             ),
         },
-        **bias_settings(
-            args.series_bias, args.bias_lr, args.bias_pairs, args.bias_per_head
-        ),
+        **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         **place_scale.settings(args.scale),
         **init_settings(args.init_adapter),
         "learning_rate": args.learning_rate,

@@ -58,9 +58,11 @@ def spy_checkpoints(monkeypatch) -> list[int]:
     calls: list[int] = []
     real = tc.checkpoint
 
-    def spy(*args, **kwargs):
-        calls.append(1)
-        return real(*args, **kwargs)
+    def spy(run, *args, **kwargs):
+        # A block, not one of its groups of heads (`HeadMask._attend`).
+        if "HeadMask" not in run.__qualname__:
+            calls.append(1)
+        return real(run, *args, **kwargs)
 
     monkeypatch.setattr(tc, "checkpoint", spy)
     return calls
@@ -291,8 +293,8 @@ def test_a_step_s_peak_grows_with_its_series_squared():
     # from small blocks leaves out.
     rule = fs.MemoryRule(48 * 10**9, 0)
     small, large = rule.predict(4000, 8), rule.predict(8000, 8)
-    # One head at a time, at fp32.
-    copies = 4 * memory.GROUP_COPIES
+    # One head at a time, at half precision.
+    copies = 2 * memory.GROUP_COPIES
     assert large - 2 * small == 8 * copies * (8000**2 - 2 * 4000**2)
     # The cost is learnt from what a step used beyond its pairs.
     pairs = rule.pairs(1000, 10)

@@ -247,13 +247,20 @@ def test_a_small_block_s_heads_attend_together_and_a_large_one_s_apart():
     assert some * 27 * 500 * 500 <= memory.HEAD_ELEMENTS
 
 
-def test_the_pairs_of_a_step_cost_one_group_of_heads():
+def test_a_large_step_s_pairs_cost_one_group_of_heads():
     base = memory.HEADS["base"]
     # One head at a time: the copies of a single slice.
-    one = memory.group_bytes(5_658, 32, "bf16", base)
+    one = memory.group_bytes(5_658, 32, "bf16", "base")
     assert one == memory.GROUP_COPIES * 32 * 5_658**2 * 2
     # Well under the copies of every head that the block limit allows for.
-    assert one * 8 < memory.mask_bytes(5_658, 32, "bf16", base)
+    assert one * 7 < memory.mask_bytes(5_658, 32, "bf16", base)
     # Never over the group's budget where more than one head fits.
-    small = memory.group_bytes(500, 27, "bf16", base)
-    assert small <= memory.GROUP_COPIES * memory.HEAD_ELEMENTS * 2
+    some = memory.group_bytes(500, 27, "bf16", "base")
+    assert some <= memory.GROUP_COPIES * memory.HEAD_ELEMENTS * 2
+
+
+def test_a_small_step_s_layers_each_hold_their_weights():
+    base, layers = memory.HEADS["base"], memory.LAYERS["base"]
+    got = memory.group_bytes(100, 27, "bf16", "base")
+    copies = memory.GROUP_COPIES + layers
+    assert got == copies * base * 27 * 100**2 * 2

@@ -86,6 +86,26 @@ def test_no_step_holds_more_than_one_group_of_heads(monkeypatch, recompute):
     assert max(seen) < tokens * heads
 
 
+def test_heads_that_fit_together_are_not_recomputed(monkeypatch):
+    import torch.utils.checkpoint as tc
+
+    model = tiny_model()
+    series_bias.attach(model)
+    calls = []
+    real = tc.checkpoint
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tc, "checkpoint", spy)
+    _step(model)
+    assert not calls
+    monkeypatch.setattr(memory, "heads_at_once", lambda *_: 2)
+    _step(model)
+    assert len(calls) == 2 * model.config.num_layers
+
+
 def test_autocast_keeps_the_grouped_result():
     model = tiny_model()
     series_bias.attach(model)

@@ -10,12 +10,13 @@ then each place's lags in turn (`block_rows`).
 The biases nudge the group attention between kinds of row pair
 (`pair_masks`): `delays`, two rows of one place (its count row and its
 lag rows, either way round); `up`, a child's row reading its parent's;
-and `down`, the other way. Each is one learned value per layer, shared
-by the heads, starting at zero and added to the group mask, so a model
+and `down`, the other way. Each is one learned value per layer and
+attention head, starting at zero and added to the group mask, so a model
 with them starts exactly as upstream's. Every other pair of a block
-gets nothing added. With `per_head`, each kind of pair has a value per
-layer and attention head instead, as Chronos-2's had. They train beside
-the LoRA adapter as one of PEFT's
+gets nothing added. A checkpoint may instead hold one value per layer,
+shared by its heads: its tensors' shape says which (`adapter_per_head`),
+and it loads and forecasts as it was trained. They train beside the LoRA
+adapter as one of PEFT's
 `modules_to_save`, so they are saved in, and loaded from, the adapter's
 files. A model without them holds an empty bias, which carries only the
 rows.
@@ -24,7 +25,7 @@ rows.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
@@ -54,6 +55,7 @@ __all__ = [
     "pair_masks",
     "pairs_in",
     "parents_of",
+    "per_head_weights",
 ]
 
 BIAS_MODULE: Final = "series_bias"
@@ -250,14 +252,15 @@ def needs_rows(model: Any) -> bool:
 
 
 def attach(
-    model: Any, pairs: Sequence[str] = PAIRS, per_head: bool = False
+    model: Any, pairs: Sequence[str] = PAIRS, per_head: bool = True
 ) -> None:
     """Add a zero bias of each of `pairs` to a model.
 
-    One value per layer for each of `pairs`, or with `per_head` one per
-    layer and attention head, in fp32 whatever the model's dtype, in
-    place of an empty bias, and the group attention
-    (`group_attention.install`) if it has none.
+    One value per layer and attention head for each of `pairs`, in fp32
+    whatever the model's dtype, in place of an empty bias, and the group
+    attention (`group_attention.install`) if it has none. Without
+    `per_head`, one value per layer shared by the heads, for a checkpoint
+    that holds one (`attach_for`).
 
     Raises
     ------
@@ -401,6 +404,22 @@ def model_per_head(model: Any) -> bool:
     return bool(module is not None and getattr(module, "per_head", False))
 
 
+def per_head_weights(
+    weights: Mapping[str, Any], n_heads: int
+) -> dict[str, Any]:
+    """Return adapter weights with each shared bias copied to every head.
+
+    A bias of `[layers]` becomes `[layers, heads]`, the same model; every
+    other weight is as it was.
+    """
+    return {
+        k: v[:, None].repeat(1, n_heads)
+        if f".{BIAS_MODULE}." in f".{k}" and v.ndim == 1
+        else v
+        for k, v in weights.items()
+    }
+
+
 def load_adapter(model: Any, adapter: Path | str) -> Any:
     """Return `model` with an adapter merged, its bias included.
 
@@ -423,12 +442,21 @@ def load_adapter(model: Any, adapter: Path | str) -> Any:
             str(adapter),
             torch_device=str(next(model.parameters()).device),
         )
-    _check_loaded(peft_model, adapter)
+    _check_loaded(peft_model, adapter, _saved_weights(adapter))
     return peft_model.merge_and_unload()
 
 
-def _check_loaded(peft_model: Any, adapter: Path | str) -> None:
-    """Raise unless every weight in an adapter's file reached the model.
+def _saved_weights(adapter: Path | str) -> dict[str, Any]:
+    from safetensors.torch import load_file
+
+    path = Path(adapter) / "adapter_model.safetensors"
+    return dict(load_file(str(path)))
+
+
+def _check_loaded(
+    peft_model: Any, adapter: Path | str, weights: Mapping[str, Any]
+) -> None:
+    """Raise unless every one of an adapter's `weights` reached the model.
 
     PEFT drops a file entry the model has no parameter for without a
     word, as it would the bias for a model built without it.
@@ -436,10 +464,9 @@ def _check_loaded(peft_model: Any, adapter: Path | str) -> None:
     Raises
     ------
     ValueError
-        If an adapter weight is not in the model or differs from the file.
+        If an adapter weight is not in the model or differs from its own.
     """
     import torch
-    from safetensors.torch import load_file
 
     def plain(name: str) -> str:
         name = name.replace(".modules_to_save.default", "")
@@ -452,9 +479,7 @@ def _check_loaded(peft_model: Any, adapter: Path | str) -> None:
             *peft_model.named_buffers(),
         ]
     }
-    for key, value in load_file(
-        str(Path(adapter) / "adapter_model.safetensors")
-    ).items():
+    for key, value in weights.items():
         have = loaded.get(key)
         if have is None:
             raise ValueError(f"{adapter}: adapter weight {key} has no place")

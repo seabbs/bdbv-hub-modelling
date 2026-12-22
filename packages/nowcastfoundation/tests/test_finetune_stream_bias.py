@@ -172,7 +172,7 @@ def test_the_bias_round_trips_through_the_trainer_state(tmp_path):
     assert all(bool((p == 0.25).all()) for p in got)
 
 
-def test_bias_summary_gives_each_pairs_values_by_layer():
+def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
     model = tiny_model()
     assert fs.bias_summary(model) == {}
     series_bias.attach(model)
@@ -184,7 +184,9 @@ def test_bias_summary_gives_each_pairs_values_by_layer():
     summary = fs.bias_summary(model)
     assert set(summary) == set(series_bias.PAIRS)
     delays = summary["delays"]
-    n = len(delays["values"])
+    values = delays["values"]
+    assert len(values) == tiny_model().config.num_layers
+    n = sum(len(layer) for layer in values)
     assert delays["min"] == 0.0
     assert delays["max"] == float(n - 1)
     assert delays["mean"] == pytest.approx((n - 1) / 2)
