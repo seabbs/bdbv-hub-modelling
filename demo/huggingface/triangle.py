@@ -29,6 +29,13 @@ MIN_STEPS = 10
 MAX_PLACES = 10
 """Most locations."""
 
+FEW_FALLS, MANY_FALLS = 0.1, 0.3
+"""Shares of changes in count that are falls. Totals so far fall only when
+they are revised down, and new reports fall about as often as they rise."""
+
+MIN_CHANGES = 20
+"""Fewest changes in count to tell totals from new reports by."""
+
 ONE_PLACE = "All"
 """The location's name when the file has no location column."""
 
@@ -219,6 +226,19 @@ def read(text: str, cumulative: bool = False) -> Triangle:
         )
     if weekly and ((rows["report"] - first).dt.days % 7).any():
         notes.append("Report dates were grouped into weeks.")
+    falls = _falls(rows)
+    if cumulative and falls is not None and falls > MANY_FALLS:
+        notes.append(
+            "The counts often fall from one report date to the next, so they "
+            "look like new reports, not totals. If they are, change what the "
+            "counts are and run again."
+        )
+    if not cumulative and falls is not None and falls < FEW_FALLS:
+        notes.append(
+            "The counts of each reference date hardly ever fall from one "
+            "report date to the next, so they look like totals. If they are, "
+            "change what the counts are and run again."
+        )
     if cumulative:
         rows = rows.sort_values(key)
         before = rows.groupby(["place", "reference"])["count"].shift()
@@ -235,17 +255,17 @@ def read(text: str, cumulative: bool = False) -> Triangle:
         where = "" if places == [ONE_PLACE] else f" in {places[i]}"
         raise InputError(
             f"The total reported for {date}{where} goes below zero. "
-            "Negative counts are read as corrections of earlier reports."
+            + (
+                "If the counts are new reports, not totals, change what the "
+                "counts are and run again."
+                if cumulative
+                else "Negative counts are read as corrections of earlier "
+                "reports."
+            )
         )
     reported = total[:, :, -1]
     if not reported.any():
         raise InputError("There are no cases in the data.")
-    if not cumulative and _look_like_totals(rows):
-        notes.append(
-            "The counts of each reference date never fall from one report "
-            "to the next, so they look like totals so far. If they are, "
-            "change the setting above and run again."
-        )
     # A release is a day or week with any row; others hold no report.
     released = np.zeros(2 * n, dtype=bool)
     released[rows["r"].unique()] = True
@@ -254,8 +274,12 @@ def read(text: str, cumulative: bool = False) -> Triangle:
     return Triangle(step, places, dates, reported, partial, notes)
 
 
-def _look_like_totals(rows: pd.DataFrame) -> bool:
-    """Return whether new reports only ever grow, as running totals do."""
+def _falls(rows: pd.DataFrame) -> float | None:
+    """Return the share of a date's changes in count that are falls.
+
+    None with fewer than `MIN_CHANGES` changes, too few to tell.
+    """
     ordered = rows.sort_values(["place", "reference", "report"])
-    change = ordered.groupby(["place", "reference"])["count"].diff().dropna()
-    return len(change) >= 20 and bool((change >= 0).all()) and change.sum() > 0
+    change = ordered.groupby(["place", "reference"])["count"].diff()
+    change = change[change.notna() & (change != 0)]
+    return float((change < 0).mean()) if len(change) >= MIN_CHANGES else None

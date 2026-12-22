@@ -170,7 +170,7 @@ def test_totals_by_location_are_converted_apart():
 
 def test_a_total_below_zero_is_said_plainly():
     rows = [*as_totals(daily()), ("2026-03-01", "2026-03-09", -1)]
-    with pytest.raises(tr.InputError, match="total .* below zero.*new repo"):
+    with pytest.raises(tr.InputError, match=r"below zero.*new reports"):
         tr.read(csv(rows), cumulative=True)
 
 

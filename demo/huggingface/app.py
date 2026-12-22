@@ -8,6 +8,7 @@ Space's disk. A failure logs its type alone.
 from __future__ import annotations
 
 import logging
+from functools import cache
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,9 @@ Give a CSV with one row for each reference date and report date:
 - `report_date`: when it was reported, as YYYY-MM-DD
 - `count`: a whole number
 - `location`: optional, for several places
+
+A count is either the new reports on that report date or the total reported by it, so choose which above.
+A total can be left out when it has not changed, and either can go down when reports are corrected.
 
 If every reference date is on the same weekday, the data are read as weekly.
 The last report date is taken as today, so add a row with a count of 0 if nothing was reported that day.
@@ -147,10 +151,26 @@ GPU_BUSY = {
 Result = tuple[str, go.Figure | None, pd.DataFrame | None, str]
 
 
-def example(name: str) -> str:
-    """Return an example's CSV text."""
+@cache
+def example(name: str, counts: str = NEW) -> str:
+    """Return an example's CSV text, its counts as `NEW` or `TOTAL`."""
     path = Path(__file__).parent / "examples" / f"{name}.csv"
-    return path.read_text()
+    if counts == NEW:
+        return path.read_text()
+    rows = pd.read_csv(path)
+    key = [c for c in ("location", "reference_date") if c in rows]
+    rows = rows.sort_values([*key, "report_date"])
+    rows["count"] = rows.groupby(key)["count"].cumsum()
+    return rows.to_csv(index=False)
+
+
+def reformat(text: str, chosen: str | None, counts: str) -> str:
+    """Return an unedited example with its counts as asked, else `text`."""
+    if chosen is None:
+        return text
+    name = EXAMPLES[chosen]
+    unedited = text in (example(name, NEW), example(name, TOTAL))
+    return example(name, counts) if unedited else text
 
 
 def summary(table: pd.DataFrame) -> pd.DataFrame:
@@ -290,9 +310,9 @@ def build() -> gr.Blocks:
         )
         save.click(None, out, None, js=SAVE, **private)
         chosen.input(
-            lambda name: (example(EXAMPLES[name]), NEW, ""),
-            chosen,
-            [data, counts, picked],
+            lambda name, counts: (example(EXAMPLES[name], counts), ""),
+            [chosen, counts],
+            [data, picked],
             **private,
         ).then(
             run,
@@ -300,6 +320,7 @@ def build() -> gr.Blocks:
             [said, plot, shown, out],
             **private,
         )
+        counts.input(reformat, [data, chosen, counts], data, **private)
         go_button.click(
             run,
             [data, counts, weeks, size],
