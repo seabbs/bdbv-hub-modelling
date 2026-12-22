@@ -53,11 +53,25 @@
     }
     var Z = window.bdbvZoom;
     var legend = T.legend(root, d.models, draw);
+    if (d.point_key) pointKey(d.point_key);
     var note = h("p", { class: "explorer-note" }, root);
     var figure = h("div", { class: "explorer-figure" }, root);
     var table = h("div", { class: "explorer-table" }, root);
 
     selLoc.addEventListener("change", function () { state.loc = selLoc.value; draw(); });
+
+    // What the data's filled and hollow points are, as in the chart.
+    function pointKey(labels) {
+      var key = h("div", { class: "scorechart-legend" }, root);
+      labels.forEach(function (text, i) {
+        var item = h("span", { class: "scorechart-key explorer-pointkey" }, key);
+        var svg = el("svg", { class: "scorechart-swatch", viewBox: "0 0 24 8" }, item);
+        el("line", { x1: 0, x2: 24, y1: 4, y2: 4, class: "explorer-data" }, svg);
+        el("circle", { cx: 12, cy: 4, r: 2.8,
+          class: i ? "explorer-point hollow" : "explorer-point" }, svg);
+        h("span", {}, item, text);
+      });
+    }
 
     function draw() {
       legend.paint();

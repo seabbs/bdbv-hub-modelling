@@ -618,6 +618,7 @@ Hub reports are not part of `all`.
   `this_round_inputs` downloads the latest Submit run's artefacts and the fit store.
   `foundation` is the forecast the submission picks: the base forecast in the round's checkpoint release, else the small checkpoint's.
   The page names its size and checkpoint, and is rebuilt when a forecast is added to the release.
+  Reported counts are hollow points for weeks still filling in, those under `complete_after_weeks` (`packages/nowcastbdbv/config/backtest.toml`) before the release.
   Until the base forecast is there it says so, and labels the small checkpoint's as the fallback.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 

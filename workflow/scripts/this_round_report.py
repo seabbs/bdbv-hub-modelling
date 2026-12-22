@@ -44,6 +44,7 @@ from bdbvhub.store.store import (
     store_path,
 )
 from nowcastbdbv.data.tidy import load_target
+from nowcasteval.backtest import load_config
 from nowcasteval.explorer import (
     explorer_data,
     explorer_html,
@@ -71,6 +72,20 @@ RENEWAL = ("renewalbvd", "renewalsp", "renewal")
 
 RT_COLUMNS = {0.05: "q05", 0.25: "q25", 0.5: "q50", 0.75: "q75", 0.95: "q95"}
 """The `wk R_t` levels the explorer draws, as its quantile columns."""
+
+
+def complete_after() -> int:
+    """Return the weeks after which the backtest takes a week as complete."""
+    path = ROOT / "packages" / "nowcastbdbv" / "config" / "backtest.toml"
+    return load_config(path).complete_after_weeks
+
+
+def point_key(weeks: int) -> tuple[str, str]:
+    """Return what the data's filled and hollow points are."""
+    return (
+        f"reported, {weeks} or more weeks before the release",
+        "reported so far, week still filling in (shaded)",
+    )
 
 
 RT_LABEL = "R_t is an estimate, so no counts are drawn here"
@@ -360,11 +375,11 @@ def build(
             q,
             asof.assign(vintage=origin),
             names,
-            0,
+            complete_after(),
             colours,
             truth_vintage=origin,
-            complete_through=origin,
             data_label=f"data as of {origin}",
+            point_key=point_key(complete_after()),
         ),
     )
     rt = rt_quantiles(store, origin, ref, shown)
