@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -102,7 +103,9 @@ def test_the_loader_reads_the_page_before_fetching(tmp_path: Path) -> None:
 
 def test_only_a_page_without_its_data_says_to_serve_it(tmp_path: Path) -> None:
     assert "data-serve=" not in _with_data(tmp_path)
-    assert f'data-serve="{pages.SERVE}"' in pages.page("P", [], (), ROOT)
+    assert f'data-serve="{html.escape(pages.SERVE)}"' in pages.page(
+        "P", [], (), ROOT
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
