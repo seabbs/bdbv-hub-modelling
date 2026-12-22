@@ -15,7 +15,7 @@ from chronos_toy import batch_of, tiny_model, toy_block  # noqa: E402
 from test_series_bias import toy_rows  # noqa: E402
 
 from nowcastfoundation import group_attention as ga  # noqa: E402
-from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation import memory, series_bias  # noqa: E402
 from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -286,14 +286,16 @@ def test_the_series_threshold_applies_only_without_a_rule():
 
 
 def test_a_step_s_peak_grows_with_its_series_squared():
-    # Each layer holds a dense mask over a block's series pairs, and its
-    # bias gradient, so a step's peak has a series x series x tokens part
-    # that a cost learnt from small blocks leaves out.
+    # A layer's group attention scores every pair of a block's series, so a
+    # step's peak has a series x series x tokens part that a cost learnt
+    # from small blocks leaves out.
     rule = fs.MemoryRule(48 * 10**9, 0)
-    small, large = rule.predict(100, 8), rule.predict(1000, 8)
-    assert large - 10 * small == 8 * fs.PAIR_BYTES * (1000**2 - 10 * 100**2)
+    small, large = rule.predict(4000, 8), rule.predict(8000, 8)
+    # One head at a time, at fp32.
+    copies = 4 * memory.GROUP_COPIES
+    assert large - 2 * small == 8 * copies * (8000**2 - 2 * 4000**2)
     # The cost is learnt from what a step used beyond its pairs.
-    pairs = 1000 * 1000 * 10 * fs.PAIR_BYTES
+    pairs = rule.pairs(1000, 10)
     for _ in range(fs.FIT_AFTER):
         rule.record(1000, 10, False, 1000 * 10 * 300_000 + pairs)
     assert rule.cost == 300_000

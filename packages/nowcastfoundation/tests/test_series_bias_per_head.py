@@ -1,4 +1,4 @@
-"""Attention biases with a value per head, as Chronos-2's were (#1628)."""
+"""Attention biases with a value per layer and attention head."""
 
 import pytest
 
@@ -32,7 +32,7 @@ def _set(model, seed=3):
 
 def test_per_head_biases_are_zero_fp32_values_per_layer_and_head():
     model = tiny_model().to(torch.bfloat16)
-    series_bias.attach(model, per_head=True)
+    series_bias.attach(model)
     module = getattr(model, series_bias.BIAS_MODULE)
     shape = (model.config.num_layers, model.config.num_heads)
     for p in dict(module.named_parameters()).values():
@@ -44,13 +44,13 @@ def test_per_head_biases_are_zero_fp32_values_per_layer_and_head():
 
 def test_a_per_layer_bias_is_not_per_head():
     model = tiny_model()
-    series_bias.attach(model)
+    series_bias.attach(model, per_head=False)
     assert not series_bias.model_per_head(model)
 
 
 def test_each_head_gets_its_own_bias(monkeypatch):
     model = tiny_model()
-    series_bias.attach(model, per_head=True)
+    series_bias.attach(model)
     _set(model)
     seen = _masks(monkeypatch)
     rows = two_block_rows()
@@ -75,10 +75,10 @@ def test_each_head_gets_its_own_bias(monkeypatch):
 
 def test_equal_heads_forecast_as_the_per_layer_bias():
     per_layer = tiny_model()
-    series_bias.attach(per_layer)
+    series_bias.attach(per_layer, per_head=False)
     _set(per_layer)
     per_head = tiny_model()
-    series_bias.attach(per_head, per_head=True)
+    series_bias.attach(per_head)
     a = getattr(per_layer, series_bias.BIAS_MODULE)
     b = getattr(per_head, series_bias.BIAS_MODULE)
     with torch.no_grad():
@@ -92,7 +92,7 @@ def test_equal_heads_forecast_as_the_per_layer_bias():
 
 def test_per_head_biases_train_head_by_head():
     model = tiny_model()
-    series_bias.attach(model, per_head=True)
+    series_bias.attach(model)
     model.train()
     with series_bias.assigned(model, two_block_rows()):
         model(**ragged_inputs()).loss.backward()
@@ -110,7 +110,7 @@ def test_a_per_head_adapter_loads_per_head(tmp_path):
     from test_series_bias import FORWARD_KEYS
 
     model = tiny_model()
-    series_bias.attach(model, per_head=True)
+    series_bias.attach(model)
     peft_model = get_peft_model(
         model,
         LoraConfig(
@@ -143,18 +143,64 @@ def test_a_per_head_adapter_loads_per_head(tmp_path):
 
 
 def test_the_settings_state_a_per_head_bias():
-    got = stream.bias_settings(True, 1e-3, series_bias.PAIRS, per_head=True)
+    got = stream.bias_settings(True, 1e-3)
     assert got["series_bias"]["per"] == (
         "encoder layer and attention head, added to the group mask"
     )
-    shared = stream.bias_settings(True, 1e-3)["series_bias"]["per"]
-    assert (
-        shared == "encoder layer, shared by the heads, added to the group mask"
-    )
 
 
-def test_the_trainer_takes_a_per_head_bias():
-    parser = stream.build_parser()
-    base = ["sims", "out", "--validation-seeds", "1", "2", "--series-bias"]
-    assert parser.parse_args([*base, "--bias-per-head"]).bias_per_head
-    assert not parser.parse_args(base).bias_per_head
+def test_both_trainers_attach_a_bias_per_head():
+    model = tiny_model()
+    stream.attach_attention(model, True)
+    assert series_bias.model_per_head(model)
+
+
+def _saved(folder, per_head):
+    """Save an adapter with random biases of either layout."""
+    from nowcastfoundation.finetune import adapter
+
+    model = tiny_model()
+    series_bias.attach(model, per_head=per_head)
+    _set(model)
+    from peft import get_peft_model
+
+    peft_model = get_peft_model(model, adapter.lora_config(True)).eval()
+    peft_model.save_pretrained(folder)
+    return peft_model
+
+
+def test_a_shared_adapter_loads_and_forecasts_shared(tmp_path):
+    saved = _saved(tmp_path / "ad", per_head=False)
+    assert not series_bias.adapter_per_head(tmp_path / "ad")
+    loaded = series_bias.load_adapter(tiny_model(), tmp_path / "ad")
+    assert not series_bias.model_per_head(loaded)
+    block = toy_block()
+    want = predict(saved, block, toy_rows())
+    assert torch.allclose(predict(loaded, block, toy_rows()), want, atol=1e-5)
+
+
+def test_a_run_starts_from_a_shared_adapter_as_the_same_model(tmp_path):
+    saved = _saved(tmp_path / "ad", per_head=False)
+    fresh = stream.adapter.lora_model(tiny_model(), bias=True).eval()
+    assert series_bias.model_per_head(fresh)
+    stream.start_from(fresh, tmp_path / "ad")
+    block = toy_block()
+    want = predict(saved, block, toy_rows())
+    assert torch.allclose(predict(fresh, block, toy_rows()), want, atol=1e-5)
+
+
+def test_a_run_never_resumes_a_shared_state(tmp_path):
+    from peft import get_peft_model_state_dict
+
+    old = tiny_model()
+    series_bias.attach(old, per_head=False)
+    from peft import get_peft_model
+
+    from nowcastfoundation.finetune import adapter
+
+    old = get_peft_model(old, adapter.lora_config(True))
+    torch.save(get_peft_model_state_dict(old), tmp_path / "adapter.pt")
+    (tmp_path / "state.json").write_text("{}")
+    fresh = adapter.lora_model(tiny_model(), bias=True)
+    with pytest.raises(ValueError, match="shared by the heads"):
+        stream.load_state(tmp_path, fresh, None)

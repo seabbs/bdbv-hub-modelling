@@ -236,3 +236,24 @@ def test_a_pool_s_passes_on_one_card_fit_it():
     assert n * need > card
     # A card too small for the workers' weights leaves the passes nothing.
     assert memory.pass_budget(GIB, held, n) == 0
+
+
+def test_a_small_block_s_heads_attend_together_and_a_large_one_s_apart():
+    base = memory.HEADS["base"]
+    assert memory.heads_at_once(50, 27, base) == base
+    assert memory.heads_at_once(5_658, 32, base) == 1
+    some = memory.heads_at_once(500, 27, base)
+    assert 1 < some < base
+    assert some * 27 * 500 * 500 <= memory.HEAD_ELEMENTS
+
+
+def test_the_pairs_of_a_step_cost_one_group_of_heads():
+    base = memory.HEADS["base"]
+    # One head at a time: the copies of a single slice.
+    one = memory.group_bytes(5_658, 32, "bf16", base)
+    assert one == memory.GROUP_COPIES * 32 * 5_658**2 * 2
+    # Well under the copies of every head that the block limit allows for.
+    assert one * 8 < memory.mask_bytes(5_658, 32, "bf16", base)
+    # Never over the group's budget where more than one head fits.
+    small = memory.group_bytes(500, 27, "bf16", base)
+    assert small <= memory.GROUP_COPIES * memory.HEAD_ELEMENTS * 2
