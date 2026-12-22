@@ -102,6 +102,26 @@ def test_the_size_limit_is_stated(monkeypatch):
         model.forecast(simulated(), ahead=1, size="tiny")
 
 
+def test_the_model_does_not_average_with_the_negated_series(monkeypatch):
+    # Averaging in the forecast of the negated series lowers the medians.
+    from types import SimpleNamespace
+
+    from nowcastfoundation import checkpoints
+    from nowcastfoundation.backends.chronos3 import InferenceOptions
+
+    upstream = InferenceOptions(context_upsampling=False)
+    assert upstream.symmetric_averaging
+    loaded = SimpleNamespace(options=upstream)
+    monkeypatch.setattr(
+        checkpoints, "load", lambda size: SimpleNamespace(checkpoint=size)
+    )
+    monkeypatch.setattr(checkpoints, "_pipeline", lambda checkpoint: loaded)
+    ours = model.pipeline.__wrapped__("tiny").options
+    assert ours == InferenceOptions(
+        context_upsampling=False, symmetric_averaging=False
+    )
+
+
 def test_the_checkpoints_are_pinned_to_commits():
     for pin in model.CHECKPOINTS.values():
         assert len(pin.revision) == 40
