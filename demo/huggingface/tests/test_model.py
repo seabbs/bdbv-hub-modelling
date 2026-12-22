@@ -1,0 +1,135 @@
+"""The nowcast and forecast: the block given to the model and its output."""
+
+import resource
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import model
+import triangle as tr
+
+
+def simulated(n=60, places=("A", "B"), seed=1):
+    """A daily triangle of steady counts with a three-day median delay."""
+    rng = np.random.default_rng(seed)
+    days = pd.date_range("2026-01-01", periods=n)
+    rows = [
+        (days[t].date(), days[t + d].date(), rng.poisson(30 * 0.75**d), p)
+        for p in places
+        for t in range(n)
+        for d in range(20)
+        if t + d < n
+    ]
+    head = ["reference_date", "report_date", "count", "location"]
+    return tr.read(pd.DataFrame(rows, columns=head).to_csv(index=False))
+
+
+def fake_predict(seen):
+    def predict(_, groups, horizon, levels):
+        seen.append((groups[0], horizon))
+        rows = len(groups[0]["target"])
+        steps = np.arange(horizon)[None, :, None]
+        return [np.broadcast_to(steps + levels, (rows, horizon, len(levels)))]
+
+    return predict
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    calls = []
+    monkeypatch.setattr(model, "pipeline", lambda size: size)
+    monkeypatch.setattr(model, "_predict", fake_predict(calls))
+    return calls
+
+
+def test_the_block_holds_settled_counts_as_context_and_lags_as_covariates(
+    seen,
+):
+    tri = simulated()
+    out = model.forecast(tri, ahead=7, size="tiny")
+    ((block, horizon),) = seen
+    lags = len(block["past_covariates"]) // 2
+    start = block["target"].shape[1]
+    # The first forecast step is the first still filling in.
+    assert start == len(tri.dates) - lags
+    assert horizon == lags + 7
+    np.testing.assert_array_equal(block["target"], tri.reported[:, :start])
+    assert out["reference_date"].min() == tri.dates[start]
+    assert out["reference_date"].max() == tri.dates[-1] + pd.Timedelta(days=7)
+
+
+def test_place_names_never_reach_the_model(seen):
+    # A name such as DE or CD-NK would be read as part of a hierarchy.
+    model.forecast(simulated(places=("DE", "DE-BY")), ahead=1, size="tiny")
+    assert seen[0][0]["places"] == ["P1", "P2"]
+
+
+def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after(seen):
+    tri = simulated()
+    out = model.forecast(tri, ahead=7, size="tiny")
+    assert list(out.columns) == list(model.COLUMNS)
+    last = out[out["reference_date"] == tri.dates[-1]]
+    assert set(last["type"]) == {"nowcast"}
+    assert set(out.loc[out["steps_ahead"] > 0, "type"]) == {"forecast"}
+    assert set(out["location"]) == {"A", "B"}
+    assert sorted(out["quantile_level"].unique()) == list(model.LEVELS)
+
+
+def test_the_size_limit_is_stated(monkeypatch, seen):
+    monkeypatch.setattr(model, "MAX_SERIES", 5)
+    with pytest.raises(tr.InputError, match="at most 5"):
+        model.forecast(simulated(), ahead=1, size="tiny")
+
+
+def test_the_checkpoints_are_pinned_to_commits():
+    for pin in model.CHECKPOINTS.values():
+        assert len(pin.revision) == 40
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", list(model.CHECKPOINTS))
+def test_a_nowcast_on_the_cpu_fills_in_the_truncated_days(size):
+    tri = simulated()
+    out = model.forecast(tri, ahead=7, size=size)
+    wide = out.pivot(
+        index=["location", "reference_date"],
+        columns="quantile_level",
+        values="value",
+    )
+    assert np.isfinite(wide.to_numpy()).all()
+    assert (np.diff(wide.to_numpy(), axis=1) >= 0).all()
+    today = wide.xs(tri.dates[-1], level="reference_date")
+    # About 120 cases a day settle, of which 30 are in on the day.
+    assert (today[0.5] > 60).all()
+    assert (today[0.5] < 240).all()
+
+
+@pytest.mark.slow
+def test_the_learned_biases_are_given_each_row_s_place():
+    from nowcastfoundation import series_bias
+
+    loaded = model.pipeline("tiny").model
+    assert series_bias.has_bias(loaded)
+    given = []
+    real = series_bias.assigned
+
+    def record(m, rows):
+        given.append(rows)
+        return real(m, rows)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(series_bias, "assigned", record)
+        model.forecast(simulated(), ahead=1, size="tiny")
+    (rows,) = given
+    assert set(rows[0]) == {0, 1}
+
+
+@pytest.mark.slow
+def test_the_largest_input_fits_a_free_space():
+    tri = simulated(n=tr.MAX_STEPS, places=tuple("ABCDEFGHIJ"))
+    model.forecast(tri, ahead=28, size="mini")
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak /= 2**30 if sys.platform == "darwin" else 2**20
+    assert peak < 12
