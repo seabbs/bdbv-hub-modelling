@@ -184,6 +184,11 @@ def test_a_round_with_no_records_is_archived_once_a_run_vouches_for_it(
     where = tmp_path / "runs" / "tiny" / "train" / "n8"
     where.mkdir(parents=True)
     (where / "outbreaks.txt").write_text("30200-0001\n30201-0001\n")
+    # A vector setting can be longer than the csv module's field limit.
+    long = ";".join(["0.125"] * 40_000)
+    (rounds / "r2" / "sims" / "settings-30200.csv").write_text(
+        f"outbreak,path\n30200-0001,{long}\n"
+    )
     record = pz.sims_record(_config(tmp_path), rounds, tmp_path / "out")
     with tarfile.open(record.files[1]) as tar:
         assert tar.getnames() == [

@@ -214,9 +214,14 @@ def _unrecorded(
             "deposited."
         )
     ids: set[str] = set()
-    for seed in seeds:
-        with (sims / f"settings-{seed}.csv").open(newline="") as file:
-            ids |= {row["outbreak"] for row in csv.DictReader(file)}
+    # A vector setting can be longer than the default limit.
+    limit = csv.field_size_limit(10**9)
+    try:
+        for seed in seeds:
+            with (sims / f"settings-{seed}.csv").open(newline="") as file:
+                ids |= {row["outbreak"] for row in csv.DictReader(file)}
+    finally:
+        csv.field_size_limit(limit)
     run_ = trained_by(rounds.parent / "runs", seeds, ids)
     if run_ is None:
         raise SystemExit(
