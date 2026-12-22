@@ -1318,6 +1318,7 @@ def batch_backward(
 def bias_summary(model: Any) -> dict[str, Any]:
     """Return each series bias pair's values, by layer and head, and range.
 
+    The values to four decimals, as every evaluation step logs them.
     Empty for a model without the bias.
     """
     out = {}
@@ -1332,7 +1333,7 @@ def bias_summary(model: Any) -> dict[str, Any]:
             "mean": float(values.mean()),
             "min": float(values.min()),
             "max": float(values.max()),
-            "values": values.tolist(),
+            "values": values.double().round(decimals=4).tolist(),
         }
     return out
 
