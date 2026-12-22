@@ -64,6 +64,7 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_reference_shard": 6_000,
     "validation_scores": 13_100,
     "ebola_reference_skill": 13_100,
+    "realdata_blocks_germany": 2_030,
 }
 """Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts), or the
 least it ran in on the LSHTM cluster. A segment's trainer peaked at
@@ -76,7 +77,8 @@ peaked near 6 GB each, but a German shard at 10.1 GB on the LSHTM
 cluster (a smoke run). The Ebola reference skill table was killed in
 8 GB, so it asks for twice that, as a retry would. The validation score
 table was killed in 2 GB on Unicorn; its 16 GB request is an estimate,
-not a measured peak."""
+not a measured peak. The German real-data blocks were killed at 2 GB on
+Unicorn and peaked at 2,030 MB in 4 GB."""
 
 CLUSTER_FLOOR_MB = {
     "ft_check_forecast_shard": 32_768,
@@ -89,6 +91,7 @@ CLUSTER_FLOOR_MB = {
     "score_germany": 4_096,
     "score_run_germany": 4_096,
     "german_report": 4_096,
+    "realdata_blocks_sierra_leone": 32_768,
 }
 """The least (MB) a rule asks for on a cluster, where its peak is not
 measured: estimates, twice the largest request each ran out of memory at
@@ -103,8 +106,10 @@ near its 7.7 GB request where another peaked at 10.1 GB: 16 GB gives
 that peak headroom. A run's German gather ran out at 2 GB and finished
 at 4 GB; the reference's gather runs the same code. A run's German
 report was killed at 2 GB on Unicorn and reached 2.2 GB in 16 GB before
-another error stopped it, so its 4 GB is an estimate. A measured peak,
-with `MARGIN`, replaces an estimate once it is larger."""
+another error stopped it, so its 4 GB is an estimate. The Sierra Leone
+real-data blocks were killed on Unicorn at 2, 4 and 8 GB, still growing
+past 8.6 GB after 14 minutes, so their 32 GB is an estimate too. A
+measured peak, with `MARGIN`, replaces an estimate once it is larger."""
 
 NODE_MB: int | None = None
 """The memory (MB) of the cluster's largest node, which no attempt asks

@@ -38,6 +38,8 @@ rule realdata_blocks_germany:
         f"{RUN}/real/germany.pkl",
     log:
         f"{RUN}/logs/real-germany.log",
+    benchmark:
+        f"{RUN}/benchmarks/realdata_blocks_germany.tsv"
     # Every nowcast date with truth by the last day of the development
     # half: its German tasks (Germany with its states, with its ages),
     # from the triangle as available then, laid out as forecast.
@@ -45,6 +47,15 @@ rule realdata_blocks_germany:
         run=REAL_RUN,
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its measured peak or floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/benchmarks/realdata_blocks_germany.tsv",
+            machine.DEFAULT_MB,
+            like=("run",),
+            cluster=cluster_rule("realdata_blocks_germany"),
+        ),
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
         # `auto` is what the trainer's card fits for its size
@@ -94,6 +105,8 @@ rule realdata_blocks_sierra_leone:
         f"{RUN}/real/sierra-leone.pkl",
     log:
         f"{RUN}/logs/real-sierra-leone.log",
+    benchmark:
+        f"{RUN}/benchmarks/realdata_blocks_sierra_leone.tsv"
     # Every nowcast date of the Sierra Leone line list with its truth,
     # daily and weekly, its strata laid out as the grid's systems and cut
     # as the simulated blocks are; the last weeks validate.
@@ -101,6 +114,15 @@ rule realdata_blocks_sierra_leone:
         run=REAL_RUN,
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its measured peak or floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/benchmarks/realdata_blocks_sierra_leone.tsv",
+            machine.DEFAULT_MB,
+            like=("run",),
+            cluster=cluster_rule("realdata_blocks_sierra_leone"),
+        ),
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
         # `auto` is what the trainer's card fits for its size
