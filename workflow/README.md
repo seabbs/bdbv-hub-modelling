@@ -58,6 +58,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:render MODE=development` | Render the paper from a mode's results. |
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
 | `task workflow:release-hf RUN=<run>` | Upload a run's selected checkpoint to the Hugging Face Hub. |
+| `task workflow:release-hf-data` | Upload the simulations to the Hugging Face Hub as a dataset, without the test round. |
 | `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:hub-forecast ROUND=<date>` | Make a hub round's base forecast on a GPU, where the runs live. |
 | `task workflow:hub-forecast-upload ROUND=<date>` | Add that forecast to the round's release. |
@@ -271,7 +272,8 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 | Task | Uploads to | Uploads |
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, validation losses and `sha256sums.txt` |
-| `task workflow:release-hf RUN=<run>` | `[huggingface] repo`, revision `slots-<hash>` | the run's selected checkpoint as a Hugging Face Hub repository: the Chronos-3 LoRA adapter (its series biases are in its weights), `settings.json`, `sha256sums.txt` and a model card naming the base model (`amazon/chronos-3-<size>`), the recipe, the settings hash, the training data, the licence and the citation. It needs `HF_TOKEN` in the environment, never stored. `DRY_RUN=1` builds `<checkpoint>/huggingface/` only. A published revision is never moved, and a real-data checkpoint is refused |
+| `task workflow:release-hf RUN=<run>` | the checkpoint's size's repository, `[huggingface.<size>] repo`, revision `slots-<hash>` | the run's selected checkpoint as a Hugging Face Hub repository: the Chronos-3 LoRA adapter (its series biases are in its weights), `settings.json`, `sha256sums.txt` and a model card naming the base model (`amazon/chronos-3-<size>`), the recipe, the settings hash, the training data and its Hub dataset, the licence and the citation. It needs `HF_TOKEN` in the environment, never stored. `DRY_RUN=1` builds `<checkpoint>/huggingface/` only. A published revision is never moved, and a real-data checkpoint is refused |
+| `task workflow:release-hf-data` | the dataset `huggingface.dataset` (`workflow/config.yaml`), revision `grid-<hash>` | the grid's training and validation rounds as a Hugging Face Hub dataset ([below](#the-simulations-dataset)). It needs `HF_TOKEN` as `release-hf` does. `DRY_RUN=1` builds `<ROOT>/huggingface/simulations/` only |
 | `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
@@ -287,7 +289,8 @@ The shared code is `nowcastutils.endpoints`, run by `workflow/scripts/release_en
 The hub submission's round releases (`.github/workflows/submit.yml`) and the Site workflow's `paper-build` release are made on CI.
 
 GitHub releases stay the source the fine-tuned models load from (`source = "github"` in `packages/nowcastfoundation/config/finetune.toml`).
-To load from the Hugging Face Hub instead, set `[huggingface] repo`, run `task workflow:release-hf RUN=finetuned`, then pin `revision` and `hash` to the uploaded checkpoint's spec and set `source = "huggingface"`.
+To load from the Hugging Face Hub instead, run `task workflow:release-hf RUN=finetuned`, then pin `revision` and `hash` in `[huggingface.base]` to the uploaded checkpoint's spec and set `source = "huggingface"`.
+Each Chronos-3 size has a repository, revision and hash of its own (`[huggingface.tiny]`, `[huggingface.mini]` and `[huggingface.base]`), and forecasts read those of the size they run at.
 The loader reads each file at the pinned revision and refuses a revision whose settings hash is not the pinned one.
 
 A machine can opt in to releasing each run's reported checkpoint as it is staged, with `AUTO_RELEASE` in `config/local.env`.
@@ -304,6 +307,26 @@ It uploads only when the release does not already hold the checkpoint's settings
 It runs on the controller (the login node or laptop), where `gh` is signed in, never on a GPU node.
 On a cluster whose login node has no `gh`, leave it off: `task workflow:release-checkpoint RUN=<run>` on the laptop brings the run home and releases it with the laptop's `gh`.
 
+### The simulations dataset
+
+`task workflow:release-hf-data` (`workflow/scripts/release_hf_data.py`) writes the simulations as Parquet, with a dataset card, the grid file and `sha256sums.txt`.
+Run it where the rounds' simulations and records are, which is the rounds host.
+
+| Config | Holds |
+|---|---|
+| `counts` | each outbreak's reporting triangle, as the change in each reference date's count on each report date |
+| `latent` | its infections, reference events and reproduction numbers |
+| `settings` | its drawn design and parameters, one row an outbreak |
+
+- Training and top-up rounds are the `train` split, and the validation round is `validation`.
+- The test round is held back and never read. There is no option to include it.
+- A round with an unrecorded batch or no latent paths, and a retired grid's round, are refused.
+- The configs join on `outbreak`, `<seed>-<index>`. The simulator's counts files name it `<seed>-<index>-<draw>`, where the draw numbers the observation draws of one simulated epidemic, so the dataset holds `draw` as a column of `counts`.
+- The settings leave out the name of the machine that ran each batch.
+- The card has code that cuts training blocks from the dataset with `nowcastfoundation.finetune.stream.cut`.
+
+Upload the dataset before the checkpoints, as their model cards link it.
+
 ### Zenodo records
 
 The GitHub releases are the working copy that machines and CI read.
@@ -311,7 +334,7 @@ Zenodo holds the archival copy, as four records, each with its own concept DOI.
 
 | Record | Made by | Holds | New version when |
 |---|---|---|---|
-| Simulations | `task workflow:publish-zenodo WHAT=sims` | every round of the current grid (validation, training and test), one `sims-r<N>.tar` per round, about 72 MB each | the grid file changes |
+| Simulations | `task workflow:publish-zenodo WHAT=sims` | the current grid's training and validation rounds, one `sims-r<N>.tar` per round, about 72 MB each. The test round is left out, and not read, unless `TEST_ROUND=1` | the grid file changes, or the test round joins |
 | Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs`, one `checkpoints-<run>.tar` per run, with its settings, training data record, validation losses and the run's reported checkpoint | a run's checkpoints change |
 | Paper outputs | `task workflow:publish-zenodo WHAT=outputs` | each staged paper set, as `paper-<set>.tar.gz` | a set changes |
 | Code | Zenodo's GitHub integration | the repository at each tagged GitHub release | a release is tagged |
@@ -320,7 +343,7 @@ Each data record also holds a README, which names the grid, the rounds' roles an
 Its metadata links the repository, the code's DOI and the other records' DOIs.
 The Hugging Face model card links the checkpoints record.
 
-- The records' creators, licence (CC-BY-4.0), links and ids are in `workflow/zenodo.yaml`.
+- The records' creators, licences, links and ids are in `workflow/zenodo.yaml`. The simulations and paper outputs are CC-BY-4.0, and the checkpoints Apache-2.0, as Chronos-3 is.
 - A record is new, or a new version of the record `workflow/zenodo.yaml` names when its version differs. A record that already holds the version is refused.
 - `sims` refuses a round with an unrecorded batch and a retired grid's round, `checkpoints` a run with no reported checkpoint, and `outputs` a set not staged.
 - The files are written to `<ROOT>/zenodo/<WHAT>/` first.
@@ -328,7 +351,7 @@ The Hugging Face model card links the checkpoints record.
 - The token is `ZENODO_TOKEN` in `config/local.env`, never committed: a personal access token with the `deposit:write` and `deposit:actions` scopes. `ZENODO_SANDBOX=1` deposits on sandbox.zenodo.org instead, with a sandbox token.
 - Once published, the task prints the record id and concept DOI to copy into `workflow/zenodo.yaml`, and the paper's data availability statement cites the DOI.
 
-To publish the simulations once rounds 69 to 80 are complete on the rounds host:
+To publish the simulations once every round but the test round is complete on the rounds host:
 
 ```sh
 task workflow:publish-zenodo WHAT=sims DRY_RUN=1   # check the rounds and the files
@@ -526,7 +549,7 @@ Nothing is uploaded.
 - `verify_checkpoint`: the checkpoint's hash recomputes from its commit (`finetune-verify`).
 - `publish_checkpoint`: stages the checkpoint under the local root as `checkpoint-slots-<hash>` or `checkpoint-<hash>`, with its `sha256sums.txt`. Its validation losses join it once scored.
 - `ft_check_release`: a staged checkpoint's BDBV check page (`<ck>/ft-check.done`).
-- `publish_hf`: opt-in. Writes a verified checkpoint's adapter, settings, `sha256sums.txt` and model card to `<ck>/huggingface/`, and uploads it to `[huggingface] repo` (`finetune.toml`) with the token `HF_TOKEN`. With `huggingface.dry_run` or no repository it only writes the folder.
+- `publish_hf`: opt-in. Writes a verified checkpoint's adapter, settings, `sha256sums.txt` and model card to `<ck>/huggingface/`, and uploads it to its size's repository (`[huggingface.<size>] repo` in `finetune.toml`) with the token `HF_TOKEN`. With `huggingface.dry_run` it only writes the folder. A real-data checkpoint is refused.
 - `publish`: every saved checkpoint staged.
 
 </details>

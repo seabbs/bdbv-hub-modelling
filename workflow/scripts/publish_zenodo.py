@@ -1,15 +1,18 @@
 """Deposit a record on Zenodo (`task workflow:publish-zenodo WHAT=...`).
 
     python workflow/scripts/publish_zenodo.py WHAT [--publish] [--dry-run]
+        [--test-round]
 
 WHAT is one of three records (workflow/README.md, "Zenodo records"):
 
-- `sims`: every round of the current grid (`grid_rounds`: validation,
-  training and test), one uncompressed archive per round,
-  `sims-r<N>.tar`, of its batches, their manifest rows and the round's
-  manifest. A round with a batch not recorded, or one of a retired
-  grid's rounds (`flowlib.grids`), is refused. Its version is the grid
-  file's hash, so a new grid is a new version.
+- `sims`: the current grid's training and validation rounds
+  (`grid_rounds`), one uncompressed archive per round, `sims-r<N>.tar`,
+  of its batches, their manifest rows and the round's manifest. The test
+  round is left out, and not read, unless `--test-round` (TEST_ROUND=1).
+  A round with a batch not recorded, or one of a retired grid's rounds
+  (`flowlib.grids`), is refused. Its version is the grid file's hash,
+  with `-test` when it holds the test round, so a new grid, or the test
+  round joining, is a new version.
 - `checkpoints`: every saved checkpoint of each run in `train_runs`,
   one archive per run, `checkpoints-<run>.tar`, each checkpoint with its
   adapter, settings, training data record and validation losses, and the
@@ -99,10 +102,11 @@ def _links() -> str:
     return "\n".join(lines)
 
 
-def _verify() -> str:
+def _verify(what: str) -> str:
+    """Return the README's lines on record `what`'s sums and licence."""
     return (
         "Check the files with `sha256sum -c sha256sums.txt`. Licence: "
-        "CC-BY-4.0."
+        f"{zenodo.LICENCE_NAMES[zenodo.licence(what)]}."
     )
 
 
@@ -146,31 +150,52 @@ def round_members(rounds: Path, round_: int, seeds: list[int]) -> dict:
     return members
 
 
-def sims_record(config: Mapping[str, Any], rounds: Path, out: Path) -> Record:
-    """Return the simulations record: every round of the grid."""
-    table = config["grid_rounds"]
-    every = grids.all_rounds(table)
+def round_seeds(config: Mapping[str, Any], every: list[int]) -> dict:
+    """Return the batch seeds of each round of `every`.
+
+    Raises SystemExit if a round is a retired grid's.
+    """
     try:
-        grids.check_release(every, table, config.get("retired_rounds"))
+        grids.check_release(
+            every, config["grid_rounds"], config.get("retired_rounds")
+        )
     except ValueError as err:
         raise SystemExit(str(err)) from err
     sim = config["simulate"]
-    seeds = {
+    return {
         r: segments.round_seeds(r, sim["seed_base"], sim["batches"])
         for r in every
     }
+
+
+def sims_record(
+    config: Mapping[str, Any],
+    rounds: Path,
+    out: Path,
+    *,
+    test_round: bool = False,
+) -> Record:
+    """Return the simulations record: the grid's rounds.
+
+    Without `test_round`, the test round is left out and never read.
+    """
+    role = grids.roles(config["grid_rounds"])
+    if not test_round:
+        role = {r: name for r, name in role.items() if name != "test"}
+    every = list(role)
+    sim = config["simulate"]
+    seeds = round_seeds(config, every)
     members = {r: round_members(rounds, r, seeds[r]) for r in every}
     out.mkdir(parents=True, exist_ok=True)
     files = [zenodo.archive(out / f"sims-r{r}.tar", members[r]) for r in every]
     grid = Path(sim["grid_file"])
     grid_path = grid if grid.is_absolute() else ROOT / grid
     grid_hash = zenodo.sha256(grid_path)
-    role = dict.fromkeys(table["rounds"], "training")
-    role[table["validation_round"]] = "validation"
-    if table.get("test_round") is not None:
-        role[table["test_round"]] = "test"
-    if table.get("topup_round") is not None:
-        role[table["topup_round"]] = "top-up"
+    held = (
+        "The grid's test round is included."
+        if test_round
+        else "The grid's test round is held back."
+    )
     rows = "\n".join(
         f"| {r} | {role[r]} | {seeds[r][0]} to {seeds[r][-1]} | "
         f"`sims-r{r}.tar` |"
@@ -178,8 +203,9 @@ def sims_record(config: Mapping[str, Any], rounds: Path, out: Path) -> Record:
     )
     readme = f"""# Simulated outbreaks for fine-tuning Chronos-3
 
-Every round of one simulation grid: the outbreaks the fine-tuned models
-trained on, validated on and were tested on.
+The rounds of one simulation grid, the outbreaks the fine-tuned models
+trained on and validated on.
+{held}
 
 - Grid: `{sim["grid_file"]}`, SHA-256 `{grid_hash}`.
 - Each round is {sim["batches"]} batches of {sim["batch"]} outbreaks, each
@@ -204,15 +230,15 @@ Each `sims-r<N>.tar` holds `r<N>/`:
 
 {_links()}
 
-{_verify()}
+{_verify("sims")}
 """
     return _finish(
         "sims",
         "Simulated outbreaks for fine-tuning Chronos-3 to nowcast "
         "Bundibugyo virus disease",
-        "Every round (validation, training and test) of the simulation "
-        f"grid with SHA-256 {grid_hash}, one archive per round.",
-        f"grid-{grid_hash[:12]}",
+        "The training and validation rounds of the simulation grid with "
+        f"SHA-256 {grid_hash}, one archive per round. {held}",
+        f"grid-{grid_hash[:12]}{'-test' if test_round else ''}",
         files,
         readme,
         out,
@@ -301,7 +327,7 @@ Each `checkpoints-<run>.tar` holds `<run>/`:
 
 {_links()}
 
-{_verify()}
+{_verify("checkpoints")}
 """
     return _finish(
         "checkpoints",
@@ -354,7 +380,7 @@ date or Ebola row.
 
 {_links()}
 
-{_verify()}
+{_verify("outputs")}
 """
     return _finish(
         "outputs",
@@ -387,6 +413,7 @@ def run(
     *,
     dry_run: bool,
     publish: bool,
+    test_round: bool = False,
     config: Mapping[str, Any] | None = None,
     local: Mapping[str, str] | None = None,
     zsettings: Mapping[str, Any] | None = None,
@@ -405,7 +432,9 @@ def run(
     root = Path(local["ROOT"])
     out = root / "zenodo" / what
     if what == "sims":
-        record = sims_record(config, root / "rounds", out)
+        record = sims_record(
+            config, root / "rounds", out, test_round=test_round
+        )
     elif what == "checkpoints":
         record = checkpoints_record(config, root, out)
     else:
@@ -439,8 +468,20 @@ def main(argv: list[str]) -> int:
     parser.add_argument("what", choices=zenodo.RECORDS)
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--test-round",
+        action="store_true",
+        help="Include the grid's test round in `sims`, left out by default",
+    )
     args = parser.parse_args(argv)
-    run(args.what, dry_run=args.dry_run, publish=args.publish)
+    if args.test_round and args.what != "sims":
+        parser.error("--test-round is for sims only")
+    run(
+        args.what,
+        dry_run=args.dry_run,
+        publish=args.publish,
+        test_round=args.test_round,
+    )
     return 0
 
 
