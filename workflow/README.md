@@ -675,7 +675,7 @@ Its groups are the synthetic validation set, Germany national, by age and by sta
 Germany's values are the relative WIS on the log scale from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
 Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
 The validation table scores no random walk nowcast, so that group has no bars, and Ebola's health zones are not scored.
-The bars follow the run and reference selector, each run at the checkpoints the nowcast panel's picker has chosen.
+The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`).
 One line gives its steps done of the total, its jobs running, queued and failed, and when the log was last written.

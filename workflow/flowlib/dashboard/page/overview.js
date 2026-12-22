@@ -30,7 +30,7 @@ function logTicks(lo,hi){var span=Math.log(hi/lo),got=[1];
  function even(step){var t=[];if((hi-lo)/step>60)return t;
   for(var i=Math.max(1,Math.ceil(lo/step-1e-9));i*step<=hi+1e-9;i++)t.push(+(i*step).toPrecision(6));return t}
  function decades(m){var t=[];for(var e=-6;e<=6;e++)m.forEach(function(f){var v=+(f*Math.pow(10,e)).toPrecision(3);if(within(v))t.push(v)});return t}
- [even(0.01),even(0.02),even(0.05),even(0.1),decades([1,1.25,1.5,2,2.5,3,4,5,6,8]),decades([1,1.5,2,3,5,7]),decades([1,2,5]),decades([1])]
+ [even(0.01),even(0.02),even(0.05),even(0.1),decades([1,1.25,1.5,1.75,2,2.5,3,3.5,4,5,6,7,8,9]),decades([1,1.25,1.5,2,2.5,3,4,5,6,8]),decades([1,1.5,2,3,5,7]),decades([1,2,5]),decades([1])]
   .some(function(t){if(!apart(t))return false;got=t;return true});
  return got}
 if(typeof module!=="undefined")module.exports={overviewBars:overviewBars,logTicks:logTicks};
