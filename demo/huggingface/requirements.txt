@@ -1,0 +1,24 @@
+# The Space's Python packages. Gradio comes from sdk_version in README.md.
+# Our packages install from GitHub at one commit; pip does not read the uv
+# workspace, so each package is named.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu; sys_platform == "linux"
+torch==2.15.0; sys_platform != "linux"
+chronos-forecasting==3.0.0
+peft==0.22.0
+transformers==5.22.2
+accelerate==1.15.0
+safetensors==0.8.0
+huggingface-hub==2.4.0
+jax==0.12.1
+jaxlib==0.12.1
+numpyro==0.22.0
+numpy==2.5.5
+pandas==3.1.1
+scipy==1.18.1
+plotly==7.2.0
+nowcastutils @ git+https://github.com/seabbs/bdbv-hub-modelling@2599394dc8126487bf00d1b07b75fb3d6758ceed#subdirectory=packages/nowcastutils
+nowcasteval @ git+https://github.com/seabbs/bdbv-hub-modelling@2599394dc8126487bf00d1b07b75fb3d6758ceed#subdirectory=packages/nowcasteval
+nowcastbaselines @ git+https://github.com/seabbs/bdbv-hub-modelling@2599394dc8126487bf00d1b07b75fb3d6758ceed#subdirectory=packages/nowcastbaselines
+nowcastrenewal @ git+https://github.com/seabbs/bdbv-hub-modelling@2599394dc8126487bf00d1b07b75fb3d6758ceed#subdirectory=packages/nowcastrenewal
+nowcastfoundation @ git+https://github.com/seabbs/bdbv-hub-modelling@2599394dc8126487bf00d1b07b75fb3d6758ceed#subdirectory=packages/nowcastfoundation

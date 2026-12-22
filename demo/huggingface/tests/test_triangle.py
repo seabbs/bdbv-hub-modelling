@@ -1,0 +1,158 @@
+"""Reading a reporting triangle from CSV text, and its limits."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import triangle as tr
+
+
+def csv(rows, header="reference_date,report_date,count"):
+    return "\n".join([header, *(",".join(map(str, r)) for r in rows)])
+
+
+def daily(n=20, delays=3, start="2026-03-01", location=None):
+    """Rows of `n` days, each reported over `delays` days."""
+    days = pd.date_range(start, periods=n).strftime("%Y-%m-%d")
+    return [
+        (days[t], days[t + d], 10 - d, *([location] if location else []))
+        for t in range(n)
+        for d in range(delays)
+        if t + d < n
+    ]
+
+
+def test_a_daily_triangle_holds_each_day_s_count_as_reported_so_far():
+    tri = tr.read(csv(daily()))
+    assert tri.step == "day"
+    assert tri.places == ["All"]
+    assert tri.dates[0] == pd.Timestamp("2026-03-01")
+    assert tri.dates[-1] == pd.Timestamp("2026-03-20")
+    assert tri.reported[0].tolist()[-3:] == [27, 19, 10]
+    # Lag d is the total reported d days after the reference date.
+    assert tri.partial[0, 0, :4].tolist() == [10, 19, 27, 27]
+    assert np.isnan(tri.partial[0, -1, 1])
+
+
+def test_totals_so_far_give_the_same_triangle_as_new_reports():
+    rows = daily()
+    total = [
+        (a, b, sum(c for x, y, c in rows if x == a and y <= b))
+        for a, b, _ in rows
+    ]
+    new = tr.read(csv(rows))
+    cumulative = tr.read(csv(total), cumulative=True)
+    np.testing.assert_array_equal(new.reported, cumulative.reported)
+    np.testing.assert_array_equal(new.partial, cumulative.partial)
+
+
+def test_reference_dates_on_one_weekday_are_weeks():
+    weeks = pd.date_range("2026-01-03", periods=12, freq="7D")
+    rows = [
+        (weeks[t].date(), (weeks[t] + pd.Timedelta(days=7 * d + 3)).date(), 5)
+        for t in range(12)
+        for d in range(2)
+        if t + d < 12
+    ]
+    tri = tr.read(csv(rows))
+    assert tri.step == "week"
+    assert len(tri.dates) == 12
+    # Reports three days after a week's end are its first.
+    assert tri.partial[0, 0, :2].tolist() == [5, 10]
+
+
+def test_a_date_with_no_report_is_missing_not_zero():
+    rows = [r for r in daily() if r[1] != "2026-03-10"]
+    tri = tr.read(csv(rows))
+    assert np.isnan(tri.partial[0, 9, 0])
+    assert tri.partial[0, 8, 2] == tri.partial[0, 8, 0] + 8
+
+
+def test_a_zero_row_marks_the_last_report_date():
+    rows = [*daily(), ("2026-03-20", "2026-03-22", 0)]
+    tri = tr.read(csv(rows))
+    assert tri.dates[-1] == pd.Timestamp("2026-03-22")
+    assert tri.reported[0, -1] == 0
+
+
+def test_locations_are_read_and_sorted():
+    rows = daily(location="South") + daily(location="North")
+    tri = tr.read(csv(rows, "reference_date,report_date,count,location"))
+    assert tri.places == ["North", "South"]
+    assert tri.partial.shape[0] == 2
+
+
+def test_a_negative_count_is_a_correction_until_the_total_is_below_zero():
+    rows = [*daily(), ("2026-03-01", "2026-03-05", -7)]
+    assert tr.read(csv(rows)).reported[0, 0] == 20
+    rows = [*daily(), ("2026-03-01", "2026-03-05", -70)]
+    with pytest.raises(tr.InputError, match="below zero"):
+        tr.read(csv(rows))
+
+
+def test_repeated_rows_are_added_and_said():
+    rows = daily()
+    tri = tr.read(csv([*rows, rows[0]]))
+    assert tri.reported[0, 0] == 37
+    assert any("added together" in n for n in tri.notes)
+
+
+def test_new_reports_that_never_fall_are_said_to_look_like_totals():
+    days = pd.date_range("2026-03-01", periods=20).strftime("%Y-%m-%d")
+    rows = [
+        (days[t], days[t + d], 10 + d)
+        for t in range(20)
+        for d in range(5)
+        if t + d < 20
+    ]
+    assert any("totals" in n for n in tr.read(csv(rows)).notes)
+    assert not any("totals" in n for n in tr.read(csv(daily())).notes)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "empty"),
+        ("reference_date,count\n2026-01-01,3", "report_date"),
+        ("reference_date,report_date,count", "no rows"),
+        (csv([("01/02/2026", "2026-02-02", 3)]), "row 2.*YYYY-MM-DD"),
+        (csv([("2026-02-01", "2026-02-02", "x")]), "row 2.*whole number"),
+        (csv([("2026-02-01", "2026-02-02", 1.5)]), "row 2.*whole number"),
+        (csv([("2026-02-03", "2026-02-02", 1)]), "row 2.*before"),
+        (csv(daily(5)), "at least"),
+        (csv([(a, b, 0) for a, b, _ in daily()]), "no cases"),
+        ('reference_date,report_date,count\n"2026', "read"),
+    ],
+)
+def test_a_bad_file_says_what_to_fix(text, message):
+    with pytest.raises(tr.InputError, match=message):
+        tr.read(text)
+
+
+def test_a_blank_location_is_refused():
+    rows = [*daily(location="A"), ("2026-03-01", "2026-03-04", 1, "")]
+    with pytest.raises(tr.InputError, match="location"):
+        tr.read(csv(rows, "reference_date,report_date,count,location"))
+
+
+def test_the_limits_are_stated_when_passed():
+    with pytest.raises(tr.InputError, match=f"{tr.MAX_CHARACTERS:,}"):
+        tr.read("x" * (tr.MAX_CHARACTERS + 1))
+    row = "2026-01-01,2026-01-02,1\n"
+    with pytest.raises(tr.InputError, match=f"{tr.MAX_ROWS:,} rows"):
+        tr.read(
+            "reference_date,report_date,count\n" + row * (tr.MAX_ROWS + 1)
+        )
+    with pytest.raises(tr.InputError, match=f"{tr.MAX_STEPS} days"):
+        tr.read(csv(daily(tr.MAX_STEPS + 1, 1)))
+    rows = [
+        r for k in range(tr.MAX_PLACES + 1) for r in daily(location=f"P{k}")
+    ]
+    with pytest.raises(tr.InputError, match=f"{tr.MAX_PLACES} locations"):
+        tr.read(csv(rows, "reference_date,report_date,count,location"))
+
+
+def test_a_date_far_from_the_rest_is_a_span_error_not_a_crash():
+    rows = [*daily(), ("1900-01-01", "2026-03-05", 1)]
+    with pytest.raises(tr.InputError, match="days"):
+        tr.read(csv(rows))

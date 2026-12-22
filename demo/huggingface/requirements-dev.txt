@@ -1,0 +1,4 @@
+# For working on the demo: the Space installs requirements.txt and Gradio.
+-r requirements.txt
+gradio==6.34.0
+pytest>=8
