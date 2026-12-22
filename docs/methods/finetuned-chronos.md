@@ -29,7 +29,9 @@ uv add "nowcastfoundation @ git+https://github.com/seabbs/bdbv-hub-modelling#sub
 uv add chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"
 ```
 
-In a clone of this repository, `uv sync --group chronos` does the same.
+This works on Python 3.12 or later.
+With pip, name the two packages it needs as well, as in the [package's README](https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastfoundation#install).
+In a clone of this repository, on Python 3.13, `uv sync --group chronos` does the same.
 Chronos-3 runs on a CPU, a CUDA GPU or an Apple GPU.
 Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, as anonymous requests are rate limited.
 

@@ -19,7 +19,7 @@ dependencies = [
   "nowcastutils",
   "nowcasteval",
   "nowcastbaselines",
-  "nowcastfoundation",
+  "nowcastfoundation[train]",
   "nowcastrenewal",
   "nowcastgermany",
   "nowcastbdbv",
@@ -125,6 +125,13 @@ exclude = ["packages/bdbvsubmission"]
 [tool.ruff]
 line-length = 80
 target-version = "py313"
+
+# What a forecast needs also installs on Python 3.12
+# (tests/test_forecast_install.py).
+[tool.ruff.per-file-target-version]
+"packages/nowcastbaselines/**" = "py312"
+"packages/nowcastfoundation/**" = "py312"
+"packages/nowcastutils/**" = "py312"
 
 [tool.ruff.lint]
 select = [
