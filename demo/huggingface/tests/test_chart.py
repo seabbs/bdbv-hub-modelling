@@ -51,6 +51,17 @@ def test_the_forecast_is_drawn_below_the_count_so_far_when_it_is(drawn):
     assert tri.reported[0, -10] > 5.5
 
 
+def test_hovering_a_date_gives_its_own_count_and_intervals(drawn):
+    tri, _, figure = drawn
+    hover = next(t for t in figure.data if t.customdata is not None)
+    said = dict(zip(pd.DatetimeIndex(hover.x), hover.customdata, strict=True))
+    last = tri.dates[-1]
+    assert f"Reported so far: {tri.reported[0, -1]:,.0f}" in said[last]
+    assert "Nowcast: 10" in said[last]
+    assert "Reported" not in said[last + pd.Timedelta(days=1)]
+    assert "Nowcast" not in said[tri.dates[-11]]
+
+
 def test_the_nowcast_and_forecast_meet(drawn):
     tri, _, figure = drawn
     median = {t.name: t for t in figure.data if "median" in (t.name or "")}

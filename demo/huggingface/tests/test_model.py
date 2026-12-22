@@ -2,6 +2,7 @@
 
 import resource
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -152,3 +153,52 @@ def test_the_largest_input_fits_a_free_space():
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak /= 2**30 if sys.platform == "darwin" else 2**20
     assert peak < 12
+
+
+def releases(tri):
+    """The hub's release rows of a triangle: each release's totals so far."""
+    day = "target_end_date" if tri.step == "week" else "onset_date"
+    rows = []
+    n = len(tri.dates)
+    for r in range(n):
+        for t in range(r + 1):
+            for i in range(len(tri.places)):
+                count = tri.partial[i, t, r - t]
+                if np.isnan(count):
+                    continue
+                rows.append(
+                    {
+                        "vintage": str(tri.dates[r].date()),
+                        "cutoff": str(tri.dates[r].date()),
+                        "location": f"P{i + 1}",
+                        day: str(tri.dates[t].date()),
+                        "total": count,
+                        "observed": count,
+                        "imputed": 0.0,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize("name", ["simulated-daily", "simulated-weekly"])
+def test_the_block_is_the_one_the_hub_model_builds(name, seen):
+    from nowcastfoundation import forecaster as fc
+
+    folder = Path(model.__file__).parent / "examples"
+    tri = tr.read((folder / f"{name}.csv").read_text())
+    ahead = 3
+    model.forecast(tri, ahead=ahead, size="tiny")
+    ((block, _),) = seen
+    source = "weekly" if tri.step == "week" else "daily"
+    width = pd.Timedelta(days=7 if tri.step == "week" else 1)
+    end = str((tri.dates[-1] + ahead * width).date())
+    codes = [f"P{i + 1}" for i in range(len(tri.places))]
+    hub = fc.FoundationModel(
+        name="demo", layout="ragged", source=source
+    )._triangle(releases(tri), codes, end)
+    want = fc.layout_block(hub, "ragged", codes, hub.n_context)
+    np.testing.assert_array_equal(block["target"], want["target"])
+    for part in ("past_covariates", "future_covariates"):
+        assert list(block[part]) == list(want[part])
+        for key, row in want[part].items():
+            np.testing.assert_array_equal(block[part][key], row)
