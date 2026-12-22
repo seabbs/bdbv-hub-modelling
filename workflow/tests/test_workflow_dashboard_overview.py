@@ -7,7 +7,9 @@ table is missing; a model with no score in a group is missing there.
 """
 
 import csv
+import itertools
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -322,3 +324,82 @@ def test_the_log_axis_has_many_ticks_and_1():
     assert len(got) >= 5
     assert got == sorted(got)
     assert all(0.6 <= t <= 1.4 for t in got)
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("lo", "hi"), [(0.93, 1.07), (0.86, 1.6), (0.3, 1.2), (0.05, 30)]
+)
+def test_the_log_axis_has_ticks_to_read_at_any_range(lo, hi):
+    got = _node("logTicks", lo, hi)
+    assert 1 in got
+    assert 7 <= len(got) <= 23
+    # No two so near that their labels run into each other.
+    gaps = [math.log(b / a) for a, b in itertools.pairwise(got)]
+    assert min(gaps) >= 0.04 * math.log(hi / lo)
+
+
+VARIANT = "foundation_baselinenowcast"
+
+
+def _with_variant(tmp_path):
+    """Return the payload with run a's variant, before its own rows."""
+    rs, refs, cache = _fixture(tmp_path)
+    path = tmp_path / "a" / "reports" / "checkpoint-scores.csv"
+    with path.open() as f:
+        rows = list(csv.DictReader(f))
+    more = [
+        _german("national", VARIANT, f"n{n}", n, v)
+        for n, v in ((200, 0.6), (400, 0.5))
+    ]
+    more.append(_german("national", "a_team", "n400", 400, 0.1))
+    _csv(path, GERMAN_COLUMNS, more + rows)
+    return overview.payload(rs, refs, cache, [], "R")
+
+
+def test_a_run_s_variant_is_not_its_own_model(tmp_path):
+    got = _with_variant(tmp_path)
+    national = got["values"]["germany:national"]
+    assert national["a#400"] == [0.8, 30]
+    assert national[f"{VARIANT}/a#400"] == [0.5, 30]
+    # A model of neither kind is not shown.
+    assert not any(v[0] == 0.1 for v in national.values())
+    (variant,) = got["variants"]
+    assert variant["key"] == f"{VARIANT}/a"
+    assert variant["of"] == "a"
+    assert variant["checkpoints"] == {
+        f"{VARIANT}:a00200": 200,
+        f"{VARIANT}:a00400": 400,
+    }
+
+
+def test_a_cached_variant_row_is_not_the_run_s_own_model(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    shutil.rmtree(tmp_path / "a" / "reports")
+    row = _german("national", VARIANT, "slots-a00400", 400, 0.5)
+    rows = [{k: str(v) for k, v in row.items()}]
+    got = overview.payload(rs, refs, cache, rows, "R")
+    assert got["values"]["germany:national"] == {f"{VARIANT}/a#400": [0.5, 30]}
+
+
+@needs_node
+def test_the_selector_shows_a_run_s_variant(tmp_path):
+    data = _with_variant(tmp_path)
+    key = f"{VARIANT}/a"
+    # Its entry: at the run's chosen checkpoints, whether the run is on.
+    assert _ids(_node("overviewBars", data, [key], {})) == [f"{key}#400"]
+    got = _node("overviewBars", data, ["a", key], {"a": [200]})
+    assert _ids(got) == ["a#200", f"{key}#200"]
+    # One checkpoint's own entry, and both without repeating a bar.
+    one = f"{VARIANT}:a00200"
+    assert _ids(_node("overviewBars", data, [one], {})) == [f"{key}#200"]
+    got = _node("overviewBars", data, [key, one], {"a": [200]})
+    assert _ids(got) == [f"{key}#200"]
+
+
+def test_each_group_names_its_score(tmp_path):
+    by = {g["key"]: g["score"] for g in _payload(tmp_path)["groups"]}
+    assert "WIS" in by["germany:age"]
+    assert "CRPS" in by["ebola:national"]
+    assert "log" in by["germany:age"]
+    assert "log" in by["ebola:national"]
