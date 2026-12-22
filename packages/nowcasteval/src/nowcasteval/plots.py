@@ -132,6 +132,7 @@ MODEL_STYLE: Final[dict[str, tuple[int, str]]] = {
     "foundation_zeroshot_baselinenowcast": (5, "dotted"),
     "foundation_baselinenowcast": (5, "solid"),
     "foundation_real": (6, "shortdash"),
+    "foundation_finetuned_real": (6, "dashdot"),
     "foundation_mini": (6, "dashed"),
     "foundation_tiny": (6, "longdashdot"),
 }

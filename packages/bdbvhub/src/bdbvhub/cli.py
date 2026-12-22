@@ -53,6 +53,8 @@ from typing import Any
 
 import pandas as pd
 
+# Registers `foundation_finetuned_real` where its checkpoint is set.
+import nowcastfoundation.realdata_finetuned  # noqa: F401
 from bdbvhub.store import archive as store_archive
 from bdbvhub.store import store
 from bdbvhub.store.store import stored_delays

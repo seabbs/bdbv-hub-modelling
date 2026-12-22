@@ -32,6 +32,11 @@ finetuned_pin: null
 # (BDBV_CHRONOS_REAL). Null leaves it to the `realdata` pin in
 # packages/nowcastfoundation/config/finetune.toml, if any.
 realdata_run: $ROOT/runs/realdata
+# The same for the real-data run that starts from the fine-tuned model
+# (`runs.realdata-finetuned`), whose checkpoint `foundation_finetuned_real`
+# loads (BDBV_CHRONOS_FINETUNED_REAL). It has no pin: until the run has
+# reported a checkpoint, or null here, the model is left out.
+realdata_finetuned_run: $ROOT/runs/realdata-finetuned
 # The fine-tuning runs' folder under the machine's ROOT (the workflow's
 # runs): each run in `live_run` and `comparisons` has an SI progress figure
 # from its own reports (rule progress_<run>). Null leaves them out.
@@ -52,10 +57,11 @@ live_run: finetuned
 # with no attention biases: upstream grouping of the block.
 comparisons:
   nobiases: nobiases
-# Further runs with an SI progress figure but no comparison. `realdata`
-# (`foundation_real`) trains on the German development half, so it is
-# quoted from its held-out scores alone (rule real_finetune).
-progress: [realdata]
+# Further runs with an SI progress figure but no comparison. The real-data
+# runs (`foundation_real`, `foundation_finetuned_real`) train on the German
+# development half, so they are quoted from their held-out scores alone
+# (rule real_finetune).
+progress: [realdata, realdata-finetuned]
 # Samples per forecast for the studies scored on samples.
 n_samples: 100
 
@@ -150,8 +156,8 @@ ebola:
   extra: []
   # The walks and the Chronos-3 models, as in the other studies. The
   # fine-tuned ragged model (`foundation`) runs here from the final run's
-  # reported checkpoint, not from the fit store, and `foundation_real` from
-  # the real-data run's, scored only after its last training release.
+  # reported checkpoint, not from the fit store, and the real-data models
+  # from their runs', scored only after their last training release.
   backtest_models:
     - randomwalk
     - randomwalknowcast
@@ -161,6 +167,7 @@ ebola:
     - foundation_zeroshot_baselinenowcast
     - foundation_baselinenowcast
     - foundation_real
+    - foundation_finetuned_real
   # Draws per forecast of the paper's own run of `backtest_models`, with
   # the backtest's seed shared by every model (common random numbers).
   # Their rows replace the site backtest's. 100, as the hub takes, so

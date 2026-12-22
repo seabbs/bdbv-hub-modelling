@@ -139,19 +139,19 @@ def test_a_model_trained_on_the_development_half_runs_held_out_only(
     args += ["--out", str(tmp_path), "--held-out-models", "extra"]
     ran: list[str] = []
 
-    class Ran(Exception):
+    class RanError(Exception):
         pass
 
     def forecasts(models: tuple[str, ...], *_: object, **__: object) -> None:
         ran.extend(models)
-        raise Ran
+        raise RanError
 
     monkeypatch.setattr(cli.de, "germany_forecasts", forecasts)
     # It trained on the development half, so it never runs there.
     with pytest.raises(SystemExit, match="--held-out"):
         main(args)
     assert not ran
-    with pytest.raises(Ran):
+    with pytest.raises(RanError):
         main([*args, "--held-out"])
     assert ran[-1] == "extra"
     assert "foundation" in ran

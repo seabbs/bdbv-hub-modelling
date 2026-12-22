@@ -224,6 +224,15 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
             {
                 "realdata_run": str(real),
                 "realdata_finetuned_run": str(tuned),
+                # No other run's outputs are planned.
+                "final_run": None,
+                "rounds_dir": None,
+                "runs_dir": None,
+                "evidence": None,
+                "synthetic": {
+                    **CONFIG["synthetic"],
+                    "forecasts": {"development": None, "paper": None},
+                },
                 "results": str(tmp_path / "results"),
                 "build": str(tmp_path / "build"),
                 "germany": {
@@ -245,8 +254,11 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
     assert all("BDBV_CHRONOS_REAL=" in ln for ln in held)
     assert "realdata/train/n500" in log
     # A paper run plans without the pending model.
-    assert "foundation_finetuned_real" not in log
-    assert "BDBV_CHRONOS_FINETUNED_REAL" not in log
+    draws = [ln for ln in log.splitlines() if "ebola_backtest.py" in ln]
+    assert draws
+    for ln in [*held, *draws]:
+        assert "foundation_finetuned_real" not in ln
+        assert "BDBV_CHRONOS_FINETUNED_REAL" not in ln
     # Once its run has reported a checkpoint, it joins both rules.
     (tuned / "train" / "n250").mkdir(parents=True)
     (tuned / "train" / "selected.json").write_text(

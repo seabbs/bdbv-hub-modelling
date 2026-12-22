@@ -486,6 +486,7 @@ def _summary(a: argparse.Namespace) -> None:
             for run, path in (
                 ("finetuned", a.finetuned_selection),
                 ("realdata", a.realdata_selection),
+                ("realdata_finetuned", a.realdata_finetuned_selection),
             )
             if path is not None
         },
@@ -775,6 +776,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)
+    p.add_argument("--realdata-finetuned-selection", type=Path, default=None)
     p.add_argument(
         "--realdata-after",
         default=None,

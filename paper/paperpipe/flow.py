@@ -19,6 +19,10 @@ from pathlib import Path
 from typing import Any, Final, Protocol
 
 from nowcastfoundation.forecaster import FINETUNED_ENV, REALDATA_ENV
+from nowcastfoundation.realdata_finetuned import (
+    FINETUNED_REAL_ENV,
+    FINETUNED_REAL_MODEL,
+)
 from nowcastfoundation.selection import SELECTION_FILE, read_selection
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE, reference_label
 
@@ -46,6 +50,14 @@ __all__ = [
 
 REAL_MODEL: Final = "foundation_real"
 """Chronos-3 fine-tuned on real data alone, from the real-data run."""
+
+REAL_RUNS: Final = {
+    "realdata": (REAL_MODEL, REALDATA_ENV),
+    "realdata_finetuned": (FINETUNED_REAL_MODEL, FINETUNED_REAL_ENV),
+}
+"""Each real-data run's model and the setting that loads its checkpoint, by
+its name in the config: `<name>_run` is its folder, and `load` adds its
+reported checkpoint, `<name>_selected` and `<name>_record`."""
 
 HELD_OUT_INCLUDES: Final = (
     ("main", "scores"),
@@ -245,7 +257,8 @@ class PaperFlow:
             for mode, folder in synthetic["simulations"].items()
         }
         # Null leaves the run or rounds out, and what reads them pending.
-        for key in ("final_run", "realdata_run", "rounds_dir", "runs_dir"):
+        real = [f"{name}_run" for name in REAL_RUNS]
+        for key in ("final_run", *real, "rounds_dir", "runs_dir"):
             if config.get(key):
                 config[key] = expand(config[key])
         germany["units"] = expand(germany["units"])
@@ -276,14 +289,15 @@ class PaperFlow:
             pin = _pin(config, expand)
             config["finetuned_selected"] = int(pin.name[1:])
             config["finetuned_record"] = _record(pin)
-        # `foundation_real` loads the real-data run's reported checkpoint.
-        config["realdata_selected"] = _selected(config, "realdata_run")
-        config["realdata_record"] = (
-            f"{config['realdata_run']}/train/"
-            f"n{config['realdata_selected']}/published.json"
-            if config["realdata_selected"] is not None
-            else None
-        )
+        # Each real-data model loads its own run's reported checkpoint.
+        for name in REAL_RUNS:
+            n = _selected(config, f"{name}_run")
+            config[f"{name}_selected"] = n
+            config[f"{name}_record"] = (
+                f"{config[f'{name}_run']}/train/n{n}/published.json"
+                if n is not None
+                else None
+            )
         with (
             root / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
         ).open("rb") as f:
@@ -1011,31 +1025,43 @@ class PaperFlow:
         return f"{FINETUNED_ENV}={Path(record).parent}"
 
     def realdata_inputs(self) -> list[str]:
-        """Return the real-data run's reported release record, once selected.
+        """Return the real-data runs' reported release records, once selected.
 
-        An input of each rule that runs `foundation_real`.
+        Inputs of each rule that runs their models (`REAL_RUNS`).
         """
-        record = self.config.get("realdata_record")
-        return [record] if record else []
+        records = [self.config.get(f"{name}_record") for name in REAL_RUNS]
+        return [r for r in records if r]
 
     def realdata_env(self) -> str:
-        """Return the environment setting that loads the real-data checkpoint.
+        """Return the environment settings that load the real-data checkpoints.
 
-        Its segment folder as `BDBV_CHRONOS_REAL`, which registers and
-        loads `foundation_real`; empty while it is pending, when the
-        pin in `finetune.toml` (`realdata`) is used, if any.
+        Each segment folder as its model's setting (`REAL_RUNS`), which
+        registers and loads the model; none for a run still pending, when
+        `foundation_real` takes the pin in `finetune.toml` (`realdata`),
+        if any.
         """
-        record = self.config.get("realdata_record")
-        if not record:
-            return ""
-        return f"{REALDATA_ENV}={Path(record).parent}"
+        return " ".join(
+            f"{env}={Path(record).parent}"
+            for name, (_, env) in REAL_RUNS.items()
+            if (record := self.config.get(f"{name}_record"))
+        )
+
+    def germany_heldout_models(self) -> list[str]:
+        """Return the models the German held-out run adds to its config's.
+
+        `foundation_finetuned_real` once its run has reported a
+        checkpoint; `foundation_real` is in the config's `held_out_models`.
+        """
+        if not self.config.get("realdata_finetuned_record"):
+            return []
+        return [FINETUNED_REAL_MODEL]
 
     def ebola_draws_models(self) -> list[str]:
         """Return the models the paper's own Ebola backtest runs.
 
         `backtest_models`, less the fine-tuned ones while the final run
-        has no checkpoint, as for the synthetic runner, and less
-        `foundation_real` while the real-data run has none. `foundation`
+        has no checkpoint, as for the synthetic runner, and less each
+        real-data model while its run has none (`REAL_RUNS`). `foundation`
         is run there too (`ebola_draws_command`), not read from the fit
         store.
         """
@@ -1044,9 +1070,12 @@ class PaperFlow:
         models = list(self.ebola["backtest_models"])
         if not self.config.get("finetuned_record"):
             models = [m for m in models if m not in FINETUNED]
-        if not self.config.get("realdata_record"):
-            models = [m for m in models if m != REAL_MODEL]
-        return models
+        pending = {
+            model
+            for name, (model, _) in REAL_RUNS.items()
+            if not self.config.get(f"{name}_record")
+        }
+        return [m for m in models if m not in pending]
 
     def ebola_draws_command(self) -> str:
         """Return the command of the paper's own Ebola backtest.
@@ -1398,7 +1427,7 @@ class PaperFlow:
         out = {}
         for name, key in (
             ("finetuned", "final_run"),
-            ("realdata", "realdata_run"),
+            *((name, f"{name}_run") for name in REAL_RUNS),
         ):
             if run := self.config.get(key):
                 record = Path(run) / "train" / SELECTION_FILE
@@ -1417,7 +1446,7 @@ class PaperFlow:
         prefixes = " ".join(str(n) for n in _prefixes(self.config))
         validation = self.config["finetune"]["holdout"]
         chosen = "".join(
-            f" --{name}-selection {path}"
+            f" --{name.replace('_', '-')}-selection {path}"
             for name, path in self._summary_selections().items()
         )
         outbreaks = self.config["synthetic"]["aggregation_outbreaks"]
