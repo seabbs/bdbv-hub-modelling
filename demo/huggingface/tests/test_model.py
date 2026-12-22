@@ -95,6 +95,38 @@ def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after():
     assert sorted(out["quantile_level"].unique()) == list(model.LEVELS)
 
 
+def test_a_longest_delay_sets_the_lags_and_the_dates_nowcast(seen):
+    tri = simulated()
+    out = model.forecast(tri, ahead=7, size="tiny", delay=14)
+    ((block, horizon),) = seen
+    assert len(block["past_covariates"]) == 2 * 14
+    assert block["target"].shape[1] == len(tri.dates) - 14
+    assert horizon == 14 + 7
+    assert out["steps_ahead"].min() == -13
+
+
+@pytest.mark.usefixtures("seen")
+def test_a_longest_delay_the_model_cannot_take_says_what_it_can():
+    tri = simulated()
+    # Two settled dates are left at the longest.
+    model.forecast(tri, ahead=1, size="tiny", delay=58)
+    for delay in (0, 59, 200):
+        with pytest.raises(tr.SettingError, match="from 1 to 58 days"):
+            model.forecast(tri, ahead=1, size="tiny", delay=delay)
+    long = slow_reports(200, 1, 5)
+    with pytest.raises(tr.SettingError, match="from 1 to 126 days"):
+        model.forecast(long, ahead=1, size="tiny", delay=127)
+    many = slow_reports(200, 10, 5)
+    with pytest.raises(tr.SettingError, match="from 1 to 49 days"):
+        model.forecast(many, ahead=1, size="tiny", delay=50)
+
+
+def test_the_weeks_ahead_are_those_trained_on():
+    from nowcastfoundation import finetune
+
+    assert finetune.AHEAD_WEEKS == model.MAX_WEEKS
+
+
 @pytest.mark.usefixtures("seen")
 def test_the_size_limit_is_stated(monkeypatch):
     monkeypatch.setattr(model, "MAX_SERIES", 5)

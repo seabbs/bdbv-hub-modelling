@@ -14,8 +14,8 @@ import model
 
 @pytest.fixture
 def quick(monkeypatch):
-    def forecast(tri, ahead, size):
-        del size
+    def forecast(tri, ahead, size, delay=None):
+        del size, delay
         dates = pd.date_range(tri.dates[-3], periods=3 + ahead)
         return pd.DataFrame(
             [
@@ -64,6 +64,62 @@ def test_an_example_of_totals_runs_as_the_same_counts_do():
     assert figure.to_json() == same.to_json()
 
 
+@pytest.mark.usefixtures("quick")
+def test_an_earlier_nowcast_date_shows_what_was_reported_afterwards():
+    message, figure, table, _ = app.run(
+        EXAMPLE, app.NEW, 2, "Tiny", "2026-04-20"
+    )
+    assert "20 April 2026" in message
+    assert "reported by 10 May 2026" in message
+    column = table["Reported by 10 May 2026"]
+    now = app.triangle.read(EXAMPLE)
+    want = now.reported[
+        0, list(now.dates.strftime("%Y-%m-%d")).index("2026-04-20")
+    ]
+    at = table["Reference date"] == "2026-04-20"
+    assert column[at].tolist() == [f"{want:,.0f}"]
+    assert "Reported by 10 May 2026" in {t.name for t in figure.data}
+
+
+@pytest.mark.usefixtures("quick")
+def test_dates_past_the_last_report_have_no_later_count():
+    *_, table, _ = app.run(EXAMPLE, app.NEW, 2, "Tiny", "2026-05-05")
+    column = table["Reported by 10 May 2026"]
+    past = table["Reference date"] > "2026-05-10"
+    assert set(column[past]) == {""}
+    assert "" not in set(column[~past])
+
+
+@pytest.mark.usefixtures("quick")
+def test_the_nowcast_date_follows_new_data_until_it_is_chosen():
+    # The last date filled in for the old data is not a choice.
+    old = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    text = "\n".join(r for r in EXAMPLE.splitlines() if ",2026-05-10," not in r)
+    assert app.nowcast_date(text, "2026-05-10", "2026-05-10") == "2026-05-09"
+    assert app.nowcast_date(text, "", "2026-05-10") == "2026-05-09"
+    assert app.nowcast_date(text, "2026-04-01", "2026-05-10") == "2026-04-01"
+    assert "10 May 2026" in old[0]
+
+
+@pytest.mark.usefixtures("quick")
+@pytest.mark.parametrize(
+    ("weeks", "date", "delay", "message"),
+    [
+        (5, "", None, "from 1 to 4 weeks"),
+        (0, "", None, "from 1 to 4 weeks"),
+        (None, "", None, "from 1 to 4 weeks"),
+        (1.5, "", None, "from 1 to 4 weeks"),
+        (2, "2027-01-01", None, "10 May 2026"),
+        (2, "", 1.5, "whole number"),
+    ],
+)
+def test_a_setting_the_model_cannot_take_is_said(weeks, date, delay, message):
+    said, *rest = app.run(EXAMPLE, app.NEW, weeks, "Tiny", date, delay)
+    assert "Please check the settings" in said
+    assert message in said
+    assert rest == [None, None, ""]
+
+
 def test_bad_data_gives_its_message_and_nothing_else():
     message, *rest = app.run("a,b\n1,2", app.NEW, 2, "Tiny")
     assert "Missing column" in message
@@ -90,10 +146,12 @@ def test_a_failure_neither_shows_nor_logs_the_data(monkeypatch, caplog):
     assert "RuntimeError" in caplog.text
 
 
-def test_the_page_says_what_happens_to_data_and_what_it_is_not_for():
+def test_the_page_says_what_happens_to_data_and_that_it_is_a_demo():
     text = app.ABOUT + app.DATA
-    for words in ("not saved", "identif", "simulated outbreaks", "decisions"):
+    for words in ("not saved", "identif", "research demo"):
         assert words in text
+    assert "decisions" not in text
+    assert "only" not in app.ABOUT
 
 
 def test_the_front_matter_matches_the_code():
@@ -119,9 +177,15 @@ def test_the_front_matter_matches_the_code():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", list(app.EXAMPLES.values()))
-def test_each_example_runs_from_text_to_csv(name):
+@pytest.mark.parametrize(
+    ("counts", "earlier", "delay"),
+    [(app.NEW, 0, None), (app.TOTAL, 0, None), (app.NEW, 28, 5)],
+)
+def test_each_example_runs_from_text_to_csv(name, counts, earlier, delay):
+    end = pd.Timestamp(app.triangle.latest(app.example(name)))
+    date = str((end - pd.Timedelta(days=earlier)).date())
     message, figure, table, text = app.run(
-        app.example(name), app.NEW, 2, "Tiny"
+        app.example(name, counts), counts, 2, "Tiny", date, delay
     )
     assert "Nowcast" in message
     assert figure.data

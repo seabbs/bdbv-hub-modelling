@@ -188,6 +188,89 @@ def test_new_reports_read_as_totals_are_pointed_out():
     assert any("look like new reports" in n for n in notes)
 
 
+def text_of(cumulative):
+    rows = [*daily(30, 6), ("2026-03-04", "2026-03-25", -5)]
+    return csv(as_totals(rows) if cumulative else rows)
+
+
+@pytest.mark.parametrize("cumulative", [False, True])
+def test_an_earlier_nowcast_date_sees_only_what_was_reported_by_then(
+    cumulative,
+):
+    text = text_of(cumulative)
+    tri = tr.read(text, cumulative, date="2026-03-20")
+    head, *rows = text.splitlines()
+    then = [r for r in rows if r.split(",")[1] <= "2026-03-20"]
+    same(tri, tr.read("\n".join([head, *then]), cumulative))
+    assert tri.dates[-1] == pd.Timestamp("2026-03-20")
+    assert tri.cutoff == pd.Timestamp("2026-03-20")
+    assert tri.reported[0, -1] == 10
+    # What was reported afterwards, for the dates ahead too.
+    now = tr.read(text, cumulative)
+    assert tri.latest == now.cutoff == pd.Timestamp("2026-03-30")
+    np.testing.assert_array_equal(tri.later["All"], now.reported[0])
+    assert tri.later.index.equals(now.dates)
+    assert tri.later["All"].iloc[3] == tri.reported[0, 3] - 5
+
+
+def test_the_nowcast_date_is_the_latest_report_date_unless_given():
+    text = csv(daily())
+    tri = tr.read(text)
+    assert tri.later is None
+    assert tri.cutoff == tri.latest == pd.Timestamp("2026-03-20")
+    for date in ("", None, "2026-03-20"):
+        again = tr.read(text, date=date)
+        same(again, tri)
+        assert again.later is None
+    assert tr.latest(text) == "2026-03-20"
+    assert tr.latest("nothing to read") is None
+
+
+def test_a_nowcast_date_with_no_reports_uses_the_latest_before_it():
+    rows = [r for r in daily() if r[1] != "2026-03-15"]
+    tri = tr.read(csv(rows), date="2026-03-15")
+    assert tri.cutoff == tri.dates[-1] == pd.Timestamp("2026-03-14")
+    assert any("15 March 2026" in n for n in tri.notes)
+
+
+def test_a_weekly_nowcast_date_within_a_week_leaves_out_its_later_reports():
+    tri = tr.read(csv(weekly()), date="2026-03-22")
+    # Of 21 March's week, the reports three days after its end are later.
+    assert tri.cutoff == pd.Timestamp("2026-03-21")
+    assert tri.dates[-1] == pd.Timestamp("2026-03-21")
+    assert tri.reported[0, -1] == 9
+    assert tri.later["All"]["2026-03-21"] == 16
+
+
+def test_later_reports_are_kept_by_location():
+    head = "reference_date,report_date,count,location"
+    rows = [(*r, p) for p in "BA" for r in daily()]
+    rows.append(("2026-03-18", "2026-03-20", 5, "C"))
+    tri = tr.read(csv(rows, head), date="2026-03-15")
+    # A place first reported later was not there to nowcast.
+    assert tri.places == ["A", "B"]
+    assert list(tri.later.columns) == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    ("date", "message"),
+    [
+        ("2026-03-21", "from 10 March 2026 to 20 March 2026"),
+        ("2026-03-09", "from 10 March 2026 to 20 March 2026"),
+        ("20/03/2026", "YYYY-MM-DD"),
+    ],
+)
+def test_a_nowcast_date_that_cannot_be_used_says_which_can(date, message):
+    with pytest.raises(tr.SettingError, match=message):
+        tr.read(csv(daily()), date=date)
+
+
+def test_a_nowcast_date_before_anything_was_reported_is_refused():
+    rows = [(a, max(b, "2026-03-14"), c) for a, b, c in daily()]
+    with pytest.raises(tr.SettingError, match="Nothing had been reported"):
+        tr.read(csv(rows), date="2026-03-12")
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [
