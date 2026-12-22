@@ -1,7 +1,7 @@
 """Deposit a record on Zenodo (`task workflow:publish-zenodo WHAT=...`).
 
     python workflow/scripts/publish_zenodo.py WHAT [--publish] [--dry-run]
-        [--test-round]
+        [--test-round] [--real-data]
 
 WHAT is one of three records (workflow/README.md, "Zenodo records"):
 
@@ -16,7 +16,8 @@ WHAT is one of three records (workflow/README.md, "Zenodo records"):
 - `checkpoints`: every saved checkpoint of each run in `train_runs`,
   one archive per run, `checkpoints-<run>.tar`, each checkpoint with its
   adapter, settings, training data record and validation losses, and the
-  run's selection record. A run with no reported checkpoint is refused.
+  run's selection record. A run trained on real data is left out unless
+  `--real-data` (REAL_DATA=1). A run with no reported checkpoint is refused.
   Its version is the hash of each checkpoint's settings hash.
 - `outputs`: each staged paper set (`paperpipe.stored`), as
   `paper-<set>.tar.gz`. A set not staged is refused. Its version is the
@@ -51,6 +52,7 @@ from flowlib import grids, localconfig, runs, segments, zenodo  # noqa: E402
 
 from nowcastfoundation import selection, sidecar  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
+from nowcastfoundation.finetune.realdata import is_real  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
 
 PAPER_SETS = ("synthetic", "finetune", "simulations", "germany")
@@ -255,7 +257,7 @@ def checked(checks: Mapping[int, str]) -> str:
                 "recorded when it was simulated."
                 if check == RECORDED
                 else f"{its} outbreaks are those the run `{check}` trained "
-                "on. No SHA-256 was recorded when simulated."
+                "on. No record of the SHA-256 was kept."
             )
         )
     return "\n".join(lines)
@@ -397,12 +399,44 @@ def run_members(train: Path, name: str) -> tuple[dict, list[str], str]:
     return members, hashes, chosen
 
 
+def _refuse_real(members: Mapping[str, Path], name: str) -> None:
+    """Raise SystemExit if a run has a checkpoint trained on real data."""
+    for path in members.values():
+        if path.name == "settings.json" and is_real(
+            json.loads(path.read_text())
+        ):
+            raise SystemExit(
+                f"{path} of run {name} was trained on real data, so nothing "
+                "is deposited."
+            )
+
+
 def checkpoints_record(
-    config: Mapping[str, Any], root: Path, out: Path
+    config: Mapping[str, Any],
+    root: Path,
+    out: Path,
+    *,
+    real_data: bool = False,
 ) -> Record:
-    """Return the checkpoints record: every checkpoint of each run."""
+    """Return the checkpoints record: every checkpoint of each run.
+
+    Without `real_data`, a run trained on real data (`data: real` in
+    `runs`) is left out, as the terms of the real line lists do not
+    clearly allow it to be published.
+    """
     names = list(config.get("train_runs") or config.get("runs") or [])
+    if not real_data:
+        runs_ = config.get("runs") or {}
+        names = [n for n in names if (runs_.get(n) or {}).get("data") != "real"]
     found = {n: run_members(root / "runs" / n / "train", n) for n in names}
+    if not real_data:
+        for n in names:
+            _refuse_real(found[n][0], n)
+    held = (
+        ""
+        if real_data
+        else "\nCheckpoints trained on real data are not in this record.\n"
+    )
     out.mkdir(parents=True, exist_ok=True)
     files = [
         zenodo.archive(out / f"checkpoints-{n}.tar", found[n][0]) for n in names
@@ -423,7 +457,7 @@ ablations.
 | Run | Checkpoints (simulations trained on) | Reported checkpoint |
 |---|---|---|
 {rows}
-
+{held}
 Each run reports the checkpoint with the lowest validation loss
 (`selected.json`). The fine-tuned models of the paper and the hub
 submissions load the main run's reported checkpoint; the ablations
@@ -530,6 +564,7 @@ def run(
     dry_run: bool,
     publish: bool,
     test_round: bool = False,
+    real_data: bool = False,
     config: Mapping[str, Any] | None = None,
     local: Mapping[str, str] | None = None,
     zsettings: Mapping[str, Any] | None = None,
@@ -552,7 +587,7 @@ def run(
             config, root / "rounds", out, test_round=test_round
         )
     elif what == "checkpoints":
-        record = checkpoints_record(config, root, out)
+        record = checkpoints_record(config, root, out, real_data=real_data)
     else:
         record = outputs_record(endpoints.local_root(), out)
     held = (zsettings["records"].get(what) or {}).get("record")
@@ -589,14 +624,23 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="Include the grid's test round in `sims`, left out by default",
     )
+    parser.add_argument(
+        "--real-data",
+        action="store_true",
+        help="Include runs trained on real data in `checkpoints`, left out "
+        "by default",
+    )
     args = parser.parse_args(argv)
     if args.test_round and args.what != "sims":
         parser.error("--test-round is for sims only")
+    if args.real_data and args.what != "checkpoints":
+        parser.error("--real-data is for checkpoints only")
     run(
         args.what,
         dry_run=args.dry_run,
         publish=args.publish,
         test_round=args.test_round,
+        real_data=args.real_data,
     )
     return 0
 

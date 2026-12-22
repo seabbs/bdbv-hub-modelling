@@ -342,7 +342,7 @@ Zenodo holds the archival copy, as four records, each with its own concept DOI.
 | Record | Made by | Holds | New version when |
 |---|---|---|---|
 | Simulations | `task workflow:publish-zenodo WHAT=sims` | the current grid's training and validation rounds, one `sims-r<N>.tar` per round, about 72 MB each. The test round is left out, and not read, unless `TEST_ROUND=1` | the grid file changes, or the test round joins |
-| Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs`, one `checkpoints-<run>.tar` per run, with its settings, training data record, validation losses and the run's reported checkpoint | a run's checkpoints change |
+| Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs` trained on simulations (a run trained on real data is left out unless `REAL_DATA=1`, as the Sierra Leone line list's terms are unclear), one `checkpoints-<run>.tar` per run, with its settings, training data record, validation losses and the run's reported checkpoint | a run's checkpoints change |
 | Paper outputs | `task workflow:publish-zenodo WHAT=outputs` | each staged paper set, as `paper-<set>.tar.gz` | a set changes |
 | Code | Zenodo's GitHub integration | the repository at each tagged GitHub release | a release is tagged |
 
