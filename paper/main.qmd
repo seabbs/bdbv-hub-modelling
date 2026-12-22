@@ -504,7 +504,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Sierra Leone blocks before the validation weeks whose targets reached the days the validation targets depend on were left out, so training ended at 28 February 2015.
   - German training targets on the validation targets' reference dates were masked out of the loss, so no validation target was trained on.
   - The German test period, from 10 February 2022, was not trained on.
-  - Unlike the other analyses, we scored it on the case studies only, on the German test period and on the Ebola rounds after its last training release.
+  - To test whether the simulation fine-tune is a better start for fine-tuning on real data than pretrained Chronos-3, we repeated this fine-tune from the fine-tuned model's reported checkpoint (Fine-tuned on simulations, then real data (reporting triangle)).
+    The two real-data fine-tunes differed only in their start, so they had the same real training series, but the second had also had the simulation training.
+  - Unlike the other analyses, we scored both on the case studies only, on the German test period and on the Ebola rounds after their last training release.
 
 - **A nowcast as input.**
   - We tested whether Chronos-3 does better given the delay information than given a nowcast as complete counts.
@@ -762,6 +764,7 @@ On the Ebola {{< meta results.ebola.scope >}}, zero-shot Chronos-3 and the fine-
 :::
 
 Fine-tuning on real data instead of simulations changed the German held-out score by [X] and the Ebola score after {{< meta results.realdata_after >}} by [X] (Supporting Information, *Real-data fine-tune against synthetic*).
+Fine-tuning on real data from the fine-tuned model instead of from pretrained Chronos-3 changed these scores by [X] and [X].
 
 Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the ablation without the attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}} (Supporting Information, *Attention biases against none*).
 During development, the German development score at each run's reported checkpoint changed by {{< meta evidence.ablations.nobiases >}} without the attention biases.
@@ -786,7 +789,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - Fine-tuned Chronos-3 tiny and mini scored @placeholder and @placeholder (Supporting Information, *Model size*).
   - On the German nowcast hub it scored [X] relative to the random walk nowcast, ranking [X] of [X] models.
   - On the Ebola hub it scored [X] as submitted from its first submission, in real time, ranking [X] of [X] submissions.
-  - Fine-tuning on real data instead scored [X] against fine-tuning on simulations (Supporting Information, *Real-data fine-tune against synthetic*).
+  - Fine-tuning on real data instead scored [X] against fine-tuning on simulations, and [X] when it started from the fine-tuned model (Supporting Information, *Real-data fine-tune against synthetic*).
   - Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the ablation without the attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}} (Supporting Information, *Attention biases against none*).
   - Given the random walk nowcast's median as complete counts, the fine-tuned model scored {{< meta results.synthetic.models.foundation_baselinenowcast >}}, [X] and [X] relative to the random walk nowcast on held-out simulations, the German hub and the Ebola hub.
   - Correlated trajectories changed the random walk nowcast's national CRPS by [X] (Supporting Information, *Impact of correlated trajectories*).
@@ -809,7 +812,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - Our fine-tuned submissions were Chronos-2 until @placeholder, so their real-time scores are in part of a different model from the one we describe (Supporting Information, *Chronos-2*).
     The final model's scores on every round are retrospective and benefit from hindsight.
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
-    The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
+    The real-data fine-tunes' Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
   - The German test period is a temporal hold-out of the same hub, reporting system and wave as the development period.
     The German hub comparison is also retrospective, against the teams' real-time submissions.
 - **Strengths and limitations of the model and data.**

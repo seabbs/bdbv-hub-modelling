@@ -408,7 +408,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - A step whose loss or gradients are not finite is skipped and counted.
 - We do not stop early: every run trains to its full budget.
 - We then report the saved checkpoint chosen on the validation simulations as in the main text (Methods, *Fine-tuning*), never the test simulations.
-- The real data are finite, so the real-data run holds out the last 7 German nowcast dates and the last 8 weeks of Sierra Leone nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
+- The real data are finite, so each real-data run holds out the last 7 German nowcast dates and the last 8 weeks of Sierra Leone nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
 
 **Training blocks.**
 A simulation gives daily counts by onset and report date, and a release counts every case reported by its cut-off.
@@ -540,6 +540,11 @@ The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were val
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
 Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the series the fine-tuned model's run trained on by its last checkpoint, at most 20, with the learning rate falling linearly to zero.
+
+To test whether the simulation fine-tune is a better start for this training than pretrained Chronos-3, we repeated it from the fine-tuned model (`foundation_finetuned_real`).
+The adapter and the attention biases started as those of the fine-tuned model's reported checkpoint.
+The blocks, validation dates, number of passes, learning rates, random seed and choice of the reported checkpoint were the same, so the start was the only difference.
+Both had the same number of real training series, but this model had also had the simulation training.
 
 ### Baselines
 
@@ -1437,19 +1442,23 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 ### Real-data fine-tune against synthetic
 
 - We fine-tune Chronos-3 base on the German development period, the BDBV releases and the Sierra Leone Ebola line list [@Fang2016] (`realdata`), and compare it with the fine-tuned model (`finetuned`).
-- Its BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score it only on Ebola rounds after that release.
-- It saw the German development period, so we score it on the test period only.
-- Both use the same recipe and the reporting-triangle layout.
+- We also repeat the real-data fine-tune from the fine-tuned model's reported checkpoint (`realdata-finetuned`), to compare the two starts.
+- The real-data runs' BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score them only on Ebola rounds after that release.
+- They saw the German development period, so we score them on the test period only.
+- All use the same recipe and the reporting-triangle layout.
 - @tbl-real-finetune gives the scores.
-- @fig-progress-realdata gives the real-data run's own progress, in the panels of @fig-progress-finetuned.
-- We leave the real-data model out of every other table and figure.
+- @fig-progress-realdata and @fig-progress-realdata-finetuned give the real-data runs' own progress, in the panels of @fig-progress-finetuned.
+  Their validation losses are on the same dates, so they show how quickly each start improves.
+- Of the other tables and figures, only the variants of our models (@fig-germany-si-variants and @fig-ebola-si-variants) show a real-data model, the one from pretrained Chronos-3.
 
 ![Progress of the real-data run (`realdata`) over its checkpoints, in the panels of @fig-progress-finetuned. Its German development scores are on data it trained on. Development data only.](build/figures/si/progress-realdata.png){#fig-progress-realdata}
+
+![Progress of the real-data run from the fine-tuned model (`realdata-finetuned`) over its checkpoints, in the panels of @fig-progress-finetuned. Its German development scores are on data it trained on. Development data only.](build/figures/si/progress-realdata-finetuned.png){#fig-progress-realdata-finetuned}
 
 ::: {#tbl-real-finetune}
 {{< include build/tables/si/real-finetune.md >}}
 
-Chronos-3 base zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
+Chronos-3 base zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`), fine-tuned on real data (`foundation_real`) and fine-tuned on simulations then real data (`foundation_finetuned_real`), by level: WIS on the German test period and on Ebola rounds after the real-data models' last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
 :::
 
 ### Attention biases against none

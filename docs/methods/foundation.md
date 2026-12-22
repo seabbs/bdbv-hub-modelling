@@ -16,6 +16,7 @@ The data and notation are on the [Data methods page](data.md#target-and-notation
 | `foundation_baselinenowcast` | fine-tuned on simulations | baselinenowcast |
 | `foundation_zeroshot_baselinenowcast` | pretrained | baselinenowcast |
 | `foundation_real` | fine-tuned on real data alone | reporting triangle |
+| `foundation_finetuned_real` | fine-tuned on simulations, then real data | reporting triangle |
 
 - None is fitted to these data. Chronos-3 forecasts in context.
 - They run Chronos-3 `base` (`amazon/chronos-3-base`) unless `CHRONOS_SIZE` names another size (`tiny`, `mini`, `small`, `base` or `large`). The Fit store's CI runs `tiny`.
@@ -130,7 +131,7 @@ Upstream Chronos-3 has no fine-tuning (`Chronos3Pipeline.fit` raises `NotImpleme
 - A step trains one block, or several small blocks packed together while they hold at most 256 series. Packed blocks do not attend to each other.
 - The LoRA adapter has rank 8 and alpha 16. It trains at a learning rate of 1e-5 and the biases at 1e-3 (`finetune` in `workflow/config.yaml`).
 - `precision = "auto"` trains in bf16 autocast on an A40 or A100, fp16 autocast with a gradient scaler on an RTX 2070, and fp32 on a CPU or an Apple GPU. The adapter, the biases and the loss stay fp32.
-- The runs are `finetuned` (the main run), `realdata` (real data alone), `nobiases` (no attention biases, for the SI), and `tiny-finetuned` and `mini-finetuned` (the smaller sizes, for the SI, released as `checkpoint-tiny-finetuned` and `checkpoint-mini-finetuned`).
+- The runs are `finetuned` (the main run), `realdata` (real data alone), `realdata-finetuned` (the same real data from the main run's reported checkpoint, for the SI), `nobiases` (no attention biases, for the SI), and `tiny-finetuned` and `mini-finetuned` (the smaller sizes, for the SI, released as `checkpoint-tiny-finetuned` and `checkpoint-mini-finetuned`).
 The simulations, the training and the checkpoints' scores are in the paper's [supporting information](../paper/si.html#fine-tuning), and how to load a checkpoint is on [Using the fine-tuned model](finetuned-chronos.md).
 
 | Part | Where |

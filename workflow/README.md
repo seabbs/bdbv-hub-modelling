@@ -50,7 +50,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
 | `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. Without `ROUNDS`, its seeds of every round of the grid. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
-| `task workflow:finetune-realdata` | Train, score and stage the real-data run. |
+| `task workflow:finetune-realdata` | Train, score and stage the real-data run. `RUNS=realdata-finetuned` does so for the one that starts from the fine-tuned model. |
 | `task workflow:publish` | Verify and stage each checkpoint locally. |
 | `task workflow:score` | Score each released checkpoint. |
 | `task workflow:paper-inputs` | Make and stage the paper's stored inputs. |
@@ -384,7 +384,7 @@ As many runs train at once as there are trainer GPUs, one GPU each (`compute.par
 With one GPU, one run trains at a time.
 `PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
 When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`), on Slurm too, where a run's trainer parts are queued only then (`Training.turn_come`).
-`train_runs` holds tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases and realdata, which takes its turn as the others do; `task workflow:finetune-realdata` trains it alone.
+`train_runs` holds tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases, realdata and realdata-finetuned, which take their turns as the others do; `task workflow:finetune-realdata` trains realdata alone.
 How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
@@ -515,6 +515,14 @@ The real-data blocks are cut at the block limit of the card the trainer uses, fo
 - `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `checkpoint-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
+
+The `realdata-finetuned` run, whose reported checkpoint `foundation_finetuned_real` loads, is the same fine-tune from the fine-tuned model in place of pretrained Chronos-3.
+Its adapter starts as the reported checkpoint of the run `start_from` names (`finetuned`).
+That run's selection record is an input of `train_real`, so training starts only once the checkpoint is chosen.
+The start's settings hash and adapter SHA-256 are in each checkpoint's settings (`init_adapter`), so in its hash, and a run does not resume from another start.
+It trains on the block files of the run `blocks_from` names (`realdata`), and every other setting is that run's.
+The paper loads it through `BDBV_CHRONOS_FINETUNED_REAL` (`realdata_finetuned_run` in `paper/workflow/config.yaml`), and leaves the model out until its checkpoint is selected.
+`task workflow:finetune-realdata RUNS=realdata-finetuned` trains it alone, after `finetuned`.
 
 ### 3. Publish (`rules/publish.smk`)
 
@@ -753,7 +761,7 @@ Outputs are in `paper/results/<mode>/`.
 - Evidence read from git: `evidence_checkpoint_scores`, gathered by `evidence`.
 - Outputs: `figures_synthetic`, `figures_germany`, `figures_ebola`, `score_tables_synthetic`, `score_tables_germany`, `score_tables_ebola`, `sim_examples`, `sim_summary`, `sim_realism`, `grid_tables`, `summary` and `publish_paper`.
 - Paper-mode outputs: `pairing_ebola` (pairing on the Ebola backtest), `coupling_ebola` (Chronos-3's Ebola trajectories under each coupling) and `renewal_variants` (the renewal variants on the Ebola rounds).
-- Progress figures: `progress_finetuned`, `progress_nobiases` and `progress_realdata`, one per paper run.
+- Progress figures: `progress_finetuned`, `progress_nobiases`, `progress_realdata` and `progress_realdata-finetuned`, one per paper run.
 - Stored inputs: `stage_paper_synthetic`, `stage_paper_finetune`, `stage_paper_simulations` and `stage_paper_germany`, gathered by the opt-in target `paper_inputs`. `task workflow:release-paper-inputs` uploads them.
 
 </details>
