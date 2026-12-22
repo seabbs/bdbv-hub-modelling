@@ -16,7 +16,7 @@ from chronos_toy import (  # noqa: E402
 from test_group_attention import _masks  # noqa: E402
 from test_series_bias import predict, toy_rows  # noqa: E402
 
-from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation import group_attention, series_bias  # noqa: E402
 from nowcastfoundation.finetune import stream  # noqa: E402
 
 
@@ -204,3 +204,34 @@ def test_a_run_never_resumes_a_shared_state(tmp_path):
     fresh = adapter.lora_model(tiny_model(), bias=True)
     with pytest.raises(ValueError, match="shared by the heads"):
         stream.load_state(tmp_path, fresh, None)
+
+
+def _one_slice(group, attention_mask, dtype, pairs=None, bias=None):
+    """The group mask with each pair's bias one number for every head."""
+    low = torch.finfo(dtype).min
+    observed = (attention_mask != 0).T[:, None, None, :]
+    value = torch.zeros((), dtype=dtype, device=attention_mask.device)
+    for i, pair in enumerate((pairs or {}).values()):
+        value = value + bias[i].to(dtype) * pair.to(dtype)
+    keep = observed & group[None, None]
+    return torch.where(keep, value, low).contiguous()
+
+
+@pytest.mark.parametrize("bias", ["shared", "none"])
+def test_a_shared_or_absent_bias_forecasts_bit_for_bit(
+    tmp_path, monkeypatch, bias
+):
+    # Its forecasts and scores made before stay current
+    # (nowcastutils/equivalences.toml).
+    if bias == "shared":
+        _saved(tmp_path / "ad", per_head=False)
+        model = series_bias.load_adapter(tiny_model(), tmp_path / "ad")
+    else:
+        model = tiny_model()
+        group_attention.install(model)
+    rows = two_block_rows()
+    with torch.no_grad(), series_bias.assigned(model, rows):
+        got = model(**ragged_inputs()).quantile_preds
+        monkeypatch.setattr(group_attention, "group_mask", _one_slice)
+        want = model(**ragged_inputs()).quantile_preds
+    assert torch.equal(got, want)
