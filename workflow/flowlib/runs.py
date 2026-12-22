@@ -149,6 +149,9 @@ def resolve(
 ZERO_SHOT_MODEL = "foundation_zeroshot"
 """Zero-shot Chronos-3, every run's validation reference."""
 
+CHRONOS_MODELS = "foundation"
+"""How the models that forecast with Chronos-3, so at a size, are named."""
+
 
 def scored_validation_seeds(run: Run, config: Mapping[str, Any]) -> list[int]:
     """Return the validation seeds whose batches hold the scored outbreaks.
@@ -167,12 +170,13 @@ def scored_validation_seeds(run: Run, config: Mapping[str, Any]) -> list[int]:
 def zero_shot_key(
     run: Run, config: Mapping[str, Any], model: str = ZERO_SHOT_MODEL
 ) -> str:
-    """Return the key of a zero-shot model's forecasts of a run's validation.
+    """Return the key of an untuned model's forecasts of a run's validation.
 
     A hash of the scored seeds, outbreaks, draws and model, and the run's
     Chronos-3 size where it is not the default: the folder
     `validation-synthetic/zero-shot-<key>` (rules/common.smk), so each
-    size has its own.
+    size has its own. A model without Chronos-3, such as
+    randomwalknowcast, has one key for every size.
     """
     val = config["score"]["validation"]
     what: dict[str, Any] = {
@@ -181,7 +185,7 @@ def zero_shot_key(
         "samples": val["samples"],
         "model": model,
     }
-    if run.size != SIZE:
+    if run.size != SIZE and model.startswith(CHRONOS_MODELS):
         what["size"] = run.size
     text = json.dumps(what, sort_keys=True).encode()
     return hashlib.sha256(text).hexdigest()[:12]

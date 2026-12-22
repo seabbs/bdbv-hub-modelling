@@ -106,6 +106,7 @@ set-resources:
   # The CPU parts of the references' GPU units, fitted first on CPUs.
   - score_germany_cpu_shard:runtime=240
   - validation_synthetic_nowcasts_shard:runtime=240
+  - validation_synthetic_random_walk_shard:runtime=240
   - score_germany:runtime=240
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120

@@ -435,6 +435,10 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   - Zero-shot Chronos-3 is the same for every run scored on the same validation simulations, so it runs once for them all, in `<ROOT>/validation-synthetic/zero-shot-<key>/`, keyed by the scored seeds, outbreaks, draws and model, and by the run's Chronos-3 size when it is not base, at which it forecasts (`CHRONOS_SIZE`).
     It reads the simulations of the first trained run scored on them.
   - Zero-shot on the random walk nowcast is a further reference row, made the same way in its own folder, `<ROOT>/validation-synthetic/baselinenowcast-zero-shot-<key>/` (`validation_synthetic_reference_shard`, `validation_synthetic_reference`).
+  - The random walk nowcast (`randomwalknowcast`) is a reference row too, forecast on the CPU in `score.validation.shards` jobs (`validation_synthetic_random_walk_shard`), in `<ROOT>/validation-synthetic/randomwalknowcast-<key>/`.
+    It has no Chronos-3, so runs of every size on the same validation simulations share it.
+  - `wis` and `rel_wis` are on the natural scale and `log_wis` and `rel_log_wis` on the log scale, both relative to zero-shot.
+    `rel_log_wis_random_walk` is the log-scale WIS relative to the random walk nowcast, on the `n_random_walk` forecasts both made.
   - Each checkpoint's forecasts and zero-shot's run as `score.validation.shards` jobs (`validation_synthetic_shard`, `validation_synthetic_base_shard`; `VALIDATION_SHARDS` overrides it), each forecasting every `shards`-th outbreak on a forecasting job's threads (`forecast.threads`).
     One cheap job joins them (`validation_synthetic`, `validation_synthetic_base`, `paper/scripts/gather_synthetic.py`) into what one job would give, row for row.
   - A shard claims the memory its last run took (`benchmarks/validation_synthetic_shard/`, `<ROOT>/validation-synthetic/benchmarks/`), at least that of one Chronos-3 process.
@@ -674,7 +678,8 @@ The overview (`flowlib.dashboard.overview`) is one bar chart of each model's rel
 Its groups are the synthetic validation set, Germany national, by age and by state, and Ebola national and by province.
 Germany's values are the relative WIS on the log scale from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
 Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
-The validation table scores no random walk nowcast, so that group has no bars, and Ebola's health zones are not scored.
+The validation set's are the relative WIS on the log scale from each run's table (`<run>/reports/validation-scores.csv`, `rel_log_wis_random_walk`), over all levels and every horizon.
+Ebola's health zones are not scored.
 The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`).

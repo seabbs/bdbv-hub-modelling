@@ -68,7 +68,7 @@ SIZED = "@"
 """Joins a series to the Chronos-3 size it forecasts at: zero-shot of a
 size other than the default, from `reference-<size>`, is `zero@tiny`."""
 
-SIZED_MODELS = "foundation"
+SIZED_MODELS = flowruns.CHRONOS_MODELS
 """Models whose forecasts depend on the Chronos-3 size: Chronos-3's."""
 
 

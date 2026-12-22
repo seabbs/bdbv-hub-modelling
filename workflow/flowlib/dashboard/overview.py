@@ -13,8 +13,10 @@ rescored here:
   each run's checkpoints' (`EBOLA_SKILL`), `rel_log_crps` from
   `nowcasteval.scoring.pairwise_skill` on the forecasts the models
   share (`bdbvhub.devunit.skill_rows`).
-- The validation set: its table (`page.VALIDATION_SCORES`) scores no
-  random walk nowcast, so the group is missing (`MISSING`).
+- The validation set: each run's table (`partial.VALIDATION_SCORES`),
+  `rel_log_wis_random_walk` over all levels and every horizon, on the
+  forecasts the model shares with the random walk nowcast
+  (`paperpipe.validation`).
 
 A checkpoint is `<run>#<simulations>`, a run's variant model's (such as
 fine-tuned on baselinenowcast) `<its selector entry>#<simulations>`
@@ -33,7 +35,7 @@ from typing import Any
 
 from nowcasteval import labels
 
-from . import logs, nowcasts, paperstyle
+from . import logs, nowcasts, paperstyle, partial
 from .runs import Classifier, Reference, Run, split_label
 
 REFERENCE_MODEL = "randomwalknowcast"
@@ -50,15 +52,15 @@ GROUPS: dict[str, str] = {
 """The groups, in page order: the levels the score tables have."""
 
 SCORES = {
+    "validation": "relative WIS, log scale",
     "germany": "relative WIS, log scale",
     "ebola": "pairwise relative CRPS, log scale",
 }
 """What a dataset's values are, for a bar's tooltip."""
 
-MISSING = {
-    "validation": "the validation table scores no random walk nowcast",
-}
-"""Why a group has no values where its tables do not give them."""
+NO_WALK = "the score table has no random walk nowcast yet"
+"""Why the validation group has no values where a run has a table: none
+scores the random walk nowcast."""
 
 NO_TABLE = "no score table yet"
 """Why a group with no table written has no values."""
@@ -160,6 +162,38 @@ def checkpoint(run: str, n: Any, model: str = nowcasts.RUN_MODEL) -> str | None:
         else nowcasts.variant_group(model, run)
     )
     return f"{key}#{got}"
+
+
+def validation(
+    values: _Values,
+    run_list: Sequence[Run],
+    references: Sequence[Reference],
+) -> bool:
+    """Add the validation set's values: each run's own table.
+
+    Over all levels and every horizon. Returns whether any run has a
+    table, so an empty group says what it waits on.
+    """
+    found = False
+    for r in run_list:
+        if r.folder is None:
+            continue
+        for row in _rows(Path(r.folder) / partial.VALIDATION_SCORES):
+            found = True
+            if (row.get("level"), row.get("horizons")) != ("all", "all"):
+                continue
+            model = row.get("model", "")
+            if row.get("checkpoint") == "zero-shot":
+                series = _reference(model, r.size, references)
+            else:
+                series = checkpoint(r.key, row.get("outbreaks"), model)
+            values.add(
+                "validation",
+                series,
+                row.get("rel_log_wis_random_walk"),
+                row.get("n_random_walk"),
+            )
+    return found
 
 
 def _german_row(row: Mapping[str, str], rule: str) -> bool:
@@ -337,16 +371,18 @@ def payload(
     series.
     """
     values = _Values()
+    scored = validation(values, run_list, references)
     german(values, run_list, references, score_rows, rule)
     ebola(values, run_list, references, cache)
     by = values.by
+    why = {"validation": NO_WALK} if scored else {}
     return {
         "groups": [
             {
                 "key": g,
                 "label": label,
                 "score": SCORES.get(g.split(":")[0], ""),
-                "missing": "" if by[g] else MISSING.get(g, NO_TABLE),
+                "missing": "" if by[g] else why.get(g, NO_TABLE),
             }
             for g, label in GROUPS.items()
         ],
@@ -380,8 +416,8 @@ def section(
         separators=(",", ":"),
     ).replace("</", "<\\/")
     return (
-        "<p class=mut>Relative WIS (Germany) or CRPS (Ebola) on the log "
-        "scale against the random walk nowcast, on the forecasts each "
+        "<p class=mut>Relative WIS (validation, Germany) or CRPS (Ebola) on "
+        "the log scale against the random walk nowcast, on the forecasts each "
         f"model shares with the others; below 1 beats it.{tip}</p>"
         "<div class=card><div id=ovplot></div>"
         "<div id=ovleg class=leg></div></div>"

@@ -9,9 +9,10 @@ paper's own steps (`paperpipe.studies`, `paperfigs.truth`,
 `paperfigs.scores`). The rows give the WIS, the WIS relative to
 zero-shot and the 50% and 90% coverage of each checkpoint on every
 horizon, the nowcasts and the forecasts to four weeks, by level and over
-all levels. They are for reporting and the checkpoint curves; the
-reported checkpoint is chosen by validation loss alone
-(`nowcastfoundation.selection`). The paper's held-out test seeds are
+all levels, and the WIS on the log scale relative to zero-shot and to the
+random walk nowcast (`RANDOM_WALK`). They are for reporting and the
+checkpoint curves; the reported checkpoint is chosen by validation loss
+alone (`nowcastfoundation.selection`). The paper's held-out test seeds are
 never scored here (`check_seeds`).
 """
 
@@ -32,6 +33,7 @@ __all__ = [
     "BASE",
     "COLUMNS",
     "HORIZON_PARTS",
+    "RANDOM_WALK",
     "TARGET",
     "TUNED",
     "check_seeds",
@@ -42,6 +44,10 @@ __all__ = [
 
 BASE: Final = "foundation_zeroshot"
 """Zero-shot Chronos-3, the reference each checkpoint is relative to."""
+
+RANDOM_WALK: Final = "randomwalknowcast"
+"""The reference every study has, which the dashboard's overview scales to
+(`flowlib.dashboard.overview`)."""
 
 TUNED: Final = "foundation"
 """The fine-tuned model, loading the checkpoint scored."""
@@ -72,8 +78,17 @@ COLUMNS: Final = (
     "rel_wis",
     "coverage_50",
     "coverage_90",
+    "log_wis",
+    "rel_log_wis",
+    "rel_log_wis_random_walk",
+    "n_random_walk",
 )
-"""The validation score table's columns."""
+"""The validation score table's columns.
+
+`rel_wis` and `rel_log_wis` are relative to zero-shot (`BASE`).
+`rel_log_wis_random_walk` is relative to `RANDOM_WALK`, on the
+`n_random_walk` forecasts it made too: it skips an outbreak's date with
+nothing to start its walk from. Both are empty without its scores."""
 
 
 def synthetic_level(location: str) -> str:
@@ -121,13 +136,28 @@ def score_file(forecasts: Path, seeds: Sequence[int]) -> pd.DataFrame:
 
 
 def _summary(scores: pd.DataFrame, by: list[str]) -> pd.DataFrame:
-    """Return the WIS, coverage and n of each model by `by`."""
-    out = summarise_scores(scores, by=by).rename(columns={"score": "wis"})
-    rel = relative_scores(scores, by=by, baseline=BASE)
-    out = out.merge(
-        rel[["model", *by, "rel_score"]], on=["model", *by], how="left"
+    """Return the WIS on both scales, coverage and n of each model by `by`."""
+    keys = ["model", *by]
+    out = summarise_scores(scores, by=by).rename(
+        columns={"score": "wis", "log_score": "log_wis"}
     )
-    return out.rename(columns={"rel_score": "rel_wis"})
+    rel = relative_scores(scores, by=by, baseline=BASE).rename(
+        columns={"rel_score": "rel_wis", "rel_log_score": "rel_log_wis"}
+    )
+    out = out.merge(rel[[*keys, "rel_wis", "rel_log_wis"]], on=keys, how="left")
+    if not (scores["model"] == RANDOM_WALK).any():
+        return out
+    walk = relative_scores(scores, by=by, baseline=RANDOM_WALK).rename(
+        columns={
+            "rel_log_score": "rel_log_wis_random_walk",
+            "n": "n_random_walk",
+        }
+    )
+    return out.merge(
+        walk[[*keys, "rel_log_wis_random_walk", "n_random_walk"]],
+        on=keys,
+        how="left",
+    )
 
 
 def validation_rows(
@@ -151,7 +181,8 @@ def validation_rows(
         The simulations the checkpoint was fine-tuned on.
     references : sequence of pandas.DataFrame
         Further untuned models' scores on the same simulations, such as
-        zero-shot on the random walk nowcast, each relative to `BASE`.
+        the random walk nowcast (`RANDOM_WALK`) and zero-shot on it, each
+        relative to `BASE`.
 
     Returns
     -------

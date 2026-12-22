@@ -1388,14 +1388,17 @@ def _validation_checkpoint(
 ) -> str:
     """Return a validation row's checkpoint, naming a further zero-shot model.
 
-    Zero-shot is `zero-shot`; another untuned reference, such as zero-shot
+    Zero-shot is `zero-shot`; another zero-shot model, such as zero-shot
     on the random walk nowcast, adds its model's name. With its `run`,
-    zero-shot names the run's size.
+    zero-shot names the run's size. A reference without Chronos-3, such
+    as the random walk nowcast, is its name alone.
     """
     checkpoint = str(row["checkpoint"])
     model = str(row.get("model") or "")
     if checkpoint != "zero-shot":
         return checkpoint
+    if model and not model.startswith(nowcasts.SIZED_MODELS):
+        return paperstyle.model_label(model)
     what = []
     if model not in ("", "foundation_zeroshot"):
         what.append(paperstyle.model_label(model))

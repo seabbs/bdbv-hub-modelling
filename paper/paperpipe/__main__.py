@@ -666,8 +666,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         action="append",
         default=[],
-        help="A further untuned model's forecasts, such as zero-shot on "
-        "the random walk nowcast, relative to zero-shot as each checkpoint.",
+        help="A further untuned model's forecasts, such as the random walk "
+        "nowcast or zero-shot on it, relative to zero-shot as each "
+        "checkpoint.",
     )
     p.add_argument(
         "--checkpoint",

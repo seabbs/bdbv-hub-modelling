@@ -1922,7 +1922,8 @@ def test_each_checkpoint_is_scored_on_the_validation_simulations(tmp_path):
         # The validation round's scored seeds, never the test round's.
         seeds = re.search(r"--seeds ([\d ]+) --", job["shell"])[1]
         assert f"--seeds {seeds} --" in scores["shell"]
-        assert set(seeds.split()) == {str(36900 + k) for k in range(4)}
+        held = re.search(r"--held-out-seeds ([\d ]+) --", scores["shell"])[1]
+        assert not set(seeds.split()) & set(held.split())
     shards = _jobs_of(out, "validation_synthetic_shard")
     shells = [j["shell"] for j in shards]
     assert all("BDBV_CHRONOS_FT=" in s for s in shells)
@@ -2058,6 +2059,48 @@ def test_a_finished_zero_shot_is_not_run_again(tmp_path):
     assert _jobs_of(out, "validation_synthetic_base_shard") == []
     assert _jobs_of(out, "validation_synthetic_base") == []
     assert len(_jobs_of(out, "validation_synthetic_reference_shard")) == 3
+
+
+def test_finished_validation_forecasts_are_not_made_again(tmp_path):
+    # With every checkpoint's and zero-shot's forecasts finished and
+    # scored in the table, `finetune` forecasts the random walk nowcast
+    # alone and scores the table again from the files there.
+    _validation_checkpoints(tmp_path, "finetuned")
+    target = _scores(tmp_path, "finetuned")
+    out = dry_run(tmp_path, target, config=VALIDATION_SHARDS, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    shell = _jobs_of(out, "validation_synthetic_base_shard")[0]["shell"]
+    sims = Path(re.search(r"run_synthetic\.py (\S+) ", shell)[1])
+    seeds = re.search(r"--seeds ([\d ]+) --", shell)[1].split()
+    files = [
+        sims / name
+        for seed in seeds
+        for name in (f"counts-{seed}.csv.gz", f"settings-{seed}.csv")
+    ]
+    # Each planned job's outputs, but the random walk nowcast's.
+    for block in re.split(r"\n(?=\s*(?:local)?rule \w+:)", out.stdout):
+        if re.search(r"rule validation_\w+:", block):
+            made = re.search(r"\n\s*output: (.*)", block)[1].split(", ")
+            files += [Path(f) for f in made if "/randomwalknowcast-" not in f]
+    assert Path(target) in files
+    for when, f in enumerate(files, 1):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("")
+        os.utime(f, (when, when))
+    for f in (tmp_path / "runs").glob("*/train/n*/**/*"):
+        if f.name in ("settings.json", "adapter_model.safetensors"):
+            os.utime(f, (1, 1))
+    os.utime(target, (10_000, 10_000))
+    out = dry_run(tmp_path, "finetune", config=VALIDATION_SHARDS, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    rules = set(re.findall(r"\n\s*(?:local)?rule (\w+):", out.stdout))
+    # The rules on the synthetic validation: its forecasts and scores.
+    assert {r for r in rules if re.match("validation_(synth|scores)", r)} == {
+        "validation_synthetic_random_walk_shard",
+        "validation_synthetic_reference",
+        "validation_scores",
+    }
+    assert len(_jobs_of(out, "validation_synthetic_reference")) == 1
 
 
 def _two_runs(tmp_path, parallel, quiet=True):

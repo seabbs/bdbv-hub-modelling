@@ -637,19 +637,69 @@ rule validation_synthetic_reference_shard:
         )
 
 
+RANDOM_WALK_SHARD_BENCHMARK = (
+    f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_random_walk_shard/"
+    "{prefix}-{key}-{shard}.tsv"
+)
+
+
+rule validation_synthetic_random_walk_shard:
+    # Shard `shard` of the random walk nowcast (`RANDOM_WALK`) on the
+    # scored validation simulations of every run keyed `key`, whatever its
+    # size: a CPU job, as the model needs no Chronos-3. Only the weekly
+    # totals, which are what the table scores.
+    input:
+        sims=lambda wc: run_validation_sims(reference_run(wc.prefix, wc.key)),
+    output:
+        **synthetic_outputs(f"{REFERENCE}/shards/{{shard}}.csv.gz"),
+    log:
+        f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}-shard-{{shard}}.log",
+    benchmark:
+        RANDOM_WALK_SHARD_BENCHMARK
+    wildcard_constraints:
+        prefix=RANDOM_WALK,
+        key=r"[0-9a-f]{12}",
+        shard=r"\d+",
+    priority: REFERENCE_PRIORITY
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=memory.from_benchmark(
+            RANDOM_WALK_SHARD_BENCHMARK,
+            VALIDATION_MEMORY,
+            like=[("shard",), ("key", "shard")],
+            cluster=cluster_rule("validation_synthetic_random_walk_shard"),
+        ),
+    params:
+        env=nowcast_env,
+        sims=lambda wc: f"{RUNS[reference_run(wc.prefix, wc.key)].dir}/sims",
+        seeds=lambda wc: " ".join(
+            map(str, validation_scored_seeds(reference_run(wc.prefix, wc.key)))
+        ),
+        outbreaks=VALIDATION["outbreaks"],
+        samples=VALIDATION["samples"],
+        shards=SYNTHETIC_NOWCAST_SHARDS,
+    shell:
+        "env {params.env} "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+        "--seeds {params.seeds} --models {wildcards.prefix} "
+        "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--shard {wildcards.shard} --shards {params.shards} "
+        "--aggregations weekly > {log} 2>&1"
+
+
 rule validation_synthetic_reference:
-    # A further zero-shot model's shards joined: what every run keyed
+    # A further untuned model's shards joined: what every run keyed
     # `key` reads.
     input:
-        shards=lambda wc: synthetic_shards(
-            os.path.join(REFERENCE.format(prefix=wc.prefix, key=wc.key), "shards")
-        ),
+        shards=lambda wc: reference_shards(wc.prefix, wc.key),
     output:
         f"{REFERENCE}/forecasts.csv.gz",
     log:
         f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}.log",
     wildcard_constraints:
-        prefix="|".join(REFERENCE_MODELS),
+        prefix="|".join(UNTUNED_MODELS),
         key=r"[0-9a-f]{12}",
     priority: REFERENCE_PRIORITY
     conda:
@@ -752,11 +802,11 @@ rule validation_synthetic:
 
 
 rule validation_scores:
-    # The run's checkpoints and zero-shot scored on the validation
-    # simulations, in one table (paperpipe validation-scores).
+    # The run's checkpoints, zero-shot and the random walk nowcast scored
+    # on the validation simulations, in one table (paperpipe validation-scores).
     input:
         base=lambda wc: zero_shot(wc.run),
-        references=lambda wc: zero_shot_references(wc.run),
+        references=lambda wc: untuned_references(wc.run),
         checkpoints=lambda wc: [
             f"{train_dir(wc.run)}/n{n}/validation-synthetic.csv.gz"
             for n in run_prefixes(wc.run)
