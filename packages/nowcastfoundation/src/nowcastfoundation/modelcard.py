@@ -138,7 +138,7 @@ def citation_bibtex(path: Path | str) -> str:
         "url": f"https://doi.org/{doi}" if doi else cff["repository-code"],
     }
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields.items() if v)
-    return f"@software{{abbott_bdbv_hub_modelling,\n{body}\n}}"
+    return f"@software{{holt_bdbv_hub_modelling,\n{body}\n}}"
 
 
 def _base_model(settings: Mapping[str, Any]) -> str:

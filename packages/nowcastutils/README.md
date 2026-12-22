@@ -58,8 +58,8 @@ More recipes: [how-to](https://samabbott.co.uk/bdbv-hub-modelling/nowcastutils/h
 Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its own](../../CITATION.cff).
 
 ```bibtex
-@software{abbott_nowcastutils,
-  author = {Abbott, Sam},
+@software{holt_nowcastutils,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{nowcastutils: shared pieces for nowcasting and forecasting: release dates, snapshot arrays, location hierarchies, the forecast task and model registry, and quantile-to-trajectory coupling}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastutils}

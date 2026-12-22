@@ -9,8 +9,8 @@ Each subproject has its own citation, with its own authors and abstract: cite th
 The entry below is the repository as a whole ([CITATION.cff](https://github.com/seabbs/bdbv-hub-modelling/blob/main/CITATION.cff), the "Cite this repository" button on GitHub).
 
 ```bibtex
-@software{abbott_bdbv_hub_modelling,
-  author = {Abbott, Sam},
+@software{holt_bdbv_hub_modelling,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{bdbv-hub-modelling}: renewal-model nowcasts and forecasts for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},

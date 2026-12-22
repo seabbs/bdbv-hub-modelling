@@ -64,8 +64,8 @@ The fine-tuning: [Fine-tuned foundation](https://samabbott.co.uk/bdbv-hub-modell
 Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its own](../../CITATION.cff).
 
 ```bibtex
-@software{abbott_nowcastfoundation,
-  author = {Abbott, Sam and Holt, Charlotte},
+@software{holt_nowcastfoundation,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{nowcastfoundation: foundation-model nowcasts and forecasts: Chronos-3 forecasters, fine-tuning helpers and checkpoint scoring}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastfoundation}
