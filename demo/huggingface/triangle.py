@@ -44,9 +44,13 @@ class InputError(ValueError):
     """The data cannot be used; the message says what to fix."""
 
 
+class SettingError(InputError):
+    """A setting cannot be used; the message says which values can."""
+
+
 @dataclass(frozen=True)
 class Triangle:
-    """A reporting triangle, up to its last report date.
+    """A reporting triangle, as it stood on a nowcast date.
 
     Attributes
     ----------
@@ -55,14 +59,22 @@ class Triangle:
     places : list of str
         The locations, sorted.
     dates : pandas.DatetimeIndex
-        Every reference date, to the last report date.
+        Every reference date, to the nowcast date.
     reported : numpy.ndarray
-        Each date's count at the last report date, `[place, date]`.
+        Each date's count as reported by `cutoff`, `[place, date]`.
     partial : numpy.ndarray
         Each date's count as reported d steps after it, NaN where nothing
         was reported that day or week, `[place, date, d]`.
     notes : list of str
         What the reader should know about how the data were read.
+    cutoff : pandas.Timestamp
+        The last report date used, on or before the nowcast date.
+    latest : pandas.Timestamp
+        The last report date in the data.
+    later : pandas.DataFrame or None
+        If `cutoff` is before `latest`, the count of each date (rows, to
+        the last in the data) and place (columns) reported by `latest`.
+        It is for showing alone and is never given to the model.
     """
 
     step: str
@@ -71,6 +83,14 @@ class Triangle:
     reported: np.ndarray
     partial: np.ndarray
     notes: list[str]
+    cutoff: pd.Timestamp | None = None
+    latest: pd.Timestamp | None = None
+    later: pd.DataFrame | None = None
+
+
+def said(date: pd.Timestamp) -> str:
+    """Return a date as read, such as 3 May 2026."""
+    return f"{date.day} {date:%B %Y}"
 
 
 def _first(bad: pd.Series) -> int:
@@ -168,7 +188,101 @@ def _rows(table: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def read(text: str, cumulative: bool = False) -> Triangle:
+def latest(text: str) -> str | None:
+    """Return the data's last report date, None if they cannot be read."""
+    try:
+        return str(_rows(_table(text))["report"].max().date())
+    except InputError:
+        return None
+
+
+def _cutoff(
+    rows: pd.DataFrame, date: str | None, width: int
+) -> tuple[pd.Timestamp, list[str]]:
+    """Return the last report date by the nowcast date, and any note."""
+    end = rows["report"].max()
+    if not date:
+        return end, []
+    asked = pd.to_datetime(date, format="%Y-%m-%d", errors="coerce")
+    if pd.isna(asked):
+        raise SettingError(
+            "The nowcast date is not a date. Write it as YYYY-MM-DD."
+        )
+    start = rows["reference"].min() + pd.Timedelta(days=width * (MIN_STEPS - 1))
+    # Data too short for any date are refused for that, once laid out.
+    if not start <= asked <= end and start <= end:
+        raise SettingError(
+            f"The nowcast date can be from {said(start)} to {said(end)}. The "
+            f"first leaves the {MIN_STEPS} {'weeks' if width == 7 else 'days'} "
+            "the model needs, and the last is the latest report date."
+        )
+    reports = rows.loc[rows["report"] <= asked, "report"]
+    if reports.empty:
+        raise SettingError(
+            f"Nothing had been reported by {said(asked)}. The first report "
+            f"date is {said(rows['report'].min())}."
+        )
+    cutoff = reports.max()
+    if cutoff == asked:
+        return cutoff, []
+    return cutoff, [
+        f"There are no reports on {said(asked)}, so the nowcast is from the "
+        f"latest report date before it, {said(cutoff)}."
+    ]
+
+
+def _checked(rows: pd.DataFrame, cumulative: bool) -> list[str]:
+    """Check the counts fit what they are said to be; return any notes."""
+    notes = []
+    repeated = rows.duplicated(["place", "reference", "report"])
+    if repeated.any():
+        if cumulative:
+            raise InputError(
+                f"Row {_first(repeated)} repeats an earlier row's dates and "
+                "location. Give one total for each."
+            )
+        notes.append(
+            "Rows with the same dates and location were added together."
+        )
+    falls = _falls(rows)
+    if cumulative and falls is not None and falls > MANY_FALLS:
+        notes.append(
+            "The counts often fall from one report date to the next, so they "
+            "look like new reports, not totals. If they are, change what the "
+            "counts are and run again."
+        )
+    if not cumulative and falls is not None and falls < FEW_FALLS:
+        notes.append(
+            "The counts of each reference date hardly ever fall from one "
+            "report date to the next, so they look like totals. If they are, "
+            "change what the counts are and run again."
+        )
+    return notes
+
+
+def _check_totals(rows: pd.DataFrame, cumulative: bool) -> None:
+    """Refuse new reports that add up to less than none by any step."""
+    steps = rows.groupby(["place", "reference", "r"])["count"].sum()
+    total = steps.groupby(level=["place", "reference"]).cumsum()
+    below = total.index[total < 0]
+    if below.empty:
+        return
+    place, reference, _ = below[0]
+    where = "" if place == ONE_PLACE else f" in {place}"
+    raise InputError(
+        f"The total reported for {reference.date()}{where} goes below zero. "
+        + (
+            "If the counts are new reports, not totals, change what the "
+            "counts are and run again."
+            if cumulative
+            else "Negative counts are read as corrections of earlier reports."
+        )
+    )
+
+
+def read(
+    text: str, cumulative: bool = False, date: str | None = None
+) -> Triangle:
     """Read a reporting triangle from CSV text.
 
     The steps are weeks when every reference date is on one weekday, else
@@ -183,6 +297,9 @@ def read(text: str, cumulative: bool = False) -> Triangle:
     cumulative : bool
         Whether `count` is the total reported by the report date, not the
         new reports on it.
+    date : str, optional
+        The nowcast date, as YYYY-MM-DD: the triangle holds only what had
+        been reported by then. The last report date by default.
 
     Returns
     -------
@@ -190,17 +307,31 @@ def read(text: str, cumulative: bool = False) -> Triangle:
 
     Raises
     ------
+    SettingError
+        If there is no triangle at `date`.
     InputError
         If the data are not a reporting triangle or are over a limit.
     """
     rows = _rows(_table(text))
-    notes = []
-    first = rows["reference"].min()
-    days = (rows["reference"] - first).dt.days
+    days = (rows["reference"] - rows["reference"].min()).dt.days
     weekly = bool((days > 0).any()) and not (days % 7).any()
     width, step = (7, "week") if weekly else (1, "day")
-    rows["t"] = days // width
+    cutoff, notes = _cutoff(rows, date, width)
+    notes += _checked(rows, cumulative)
+    if weekly and ((rows["report"] - rows["reference"]).dt.days % 7).any():
+        notes.append("Report dates were grouped into weeks.")
+    if cumulative:
+        key = ["place", "reference", "report"]
+        rows = rows.sort_values(key)
+        before = rows.groupby(["place", "reference"])["count"].shift()
+        rows["count"] = rows["count"] - before.fillna(0)
+    end = rows["report"].max()
+    known = rows["report"] <= cutoff
+    first = rows.loc[known, "reference"].min()
+    rows["t"] = (rows["reference"] - first).dt.days // width
     rows["r"] = (rows["report"] - first).dt.days // width
+    _check_totals(rows, cumulative)
+    everything, rows = rows, rows[known.reindex(rows.index)]
     last = int(rows["r"].max())
     n = last + 1
     if n > MAX_STEPS:
@@ -213,65 +344,50 @@ def read(text: str, cumulative: bool = False) -> Triangle:
             f"The dates span {n} {step}{'s' if n > 1 else ''}. The model "
             f"needs at least {MIN_STEPS}."
         )
-    key = ["place", "reference", "report"]
-    if rows.duplicated(key).any():
-        if cumulative:
-            raise InputError(
-                "Row "
-                f"{_first(rows.duplicated(key))} repeats an earlier row's "
-                "dates and location. Give one total for each."
-            )
-        notes.append(
-            "Rows with the same dates and location were added together."
-        )
-    if weekly and ((rows["report"] - first).dt.days % 7).any():
-        notes.append("Report dates were grouped into weeks.")
-    falls = _falls(rows)
-    if cumulative and falls is not None and falls > MANY_FALLS:
-        notes.append(
-            "The counts often fall from one report date to the next, so they "
-            "look like new reports, not totals. If they are, change what the "
-            "counts are and run again."
-        )
-    if not cumulative and falls is not None and falls < FEW_FALLS:
-        notes.append(
-            "The counts of each reference date hardly ever fall from one "
-            "report date to the next, so they look like totals. If they are, "
-            "change what the counts are and run again."
-        )
-    if cumulative:
-        rows = rows.sort_values(key)
-        before = rows.groupby(["place", "reference"])["count"].shift()
-        rows["count"] = rows["count"] - before.fillna(0)
     places = sorted(rows["place"].unique())
+    absent = sorted(set(everything["place"]) - set(places))
+    if absent:
+        notes.append(
+            f"Nothing had been reported by {said(cutoff)} in "
+            f"{', '.join(absent)}, so there is no nowcast there."
+        )
     place = rows["place"].map({p: i for i, p in enumerate(places)})
     new = np.zeros((len(places), n, n))
     np.add.at(new, (place, rows["t"], rows["r"] - rows["t"]), rows["count"])
     total = new.cumsum(axis=2)
     t, d = np.indices((n, n))
-    if (total < 0).any():
-        i, at, _ = np.argwhere(total < 0)[0]
-        date = (first + pd.Timedelta(days=int(at) * width)).date()
-        where = "" if places == [ONE_PLACE] else f" in {places[i]}"
-        raise InputError(
-            f"The total reported for {date}{where} goes below zero. "
-            + (
-                "If the counts are new reports, not totals, change what the "
-                "counts are and run again."
-                if cumulative
-                else "Negative counts are read as corrections of earlier "
-                "reports."
-            )
-        )
     reported = total[:, :, -1]
     if not reported.any():
-        raise InputError("There are no cases in the data.")
+        raise InputError(
+            "There are no cases in the data."
+            if cutoff == end
+            else f"No cases had been reported by {said(cutoff)}. Choose a "
+            "later nowcast date."
+        )
     # A release is a day or week with any row; others hold no report.
     released = np.zeros(2 * n, dtype=bool)
     released[rows["r"].unique()] = True
     partial = np.where(released[t + d] & (t + d <= last), total, np.nan)
     dates = pd.date_range(first, periods=n, freq=f"{width}D")
-    return Triangle(step, places, dates, reported, partial, notes)
+    later = None
+    if cutoff < end:
+        later = _later(everything, places, first, width)
+    return Triangle(
+        step, places, dates, reported, partial, notes, cutoff, end, later
+    )
+
+
+def _later(
+    rows: pd.DataFrame, places: list[str], first: pd.Timestamp, width: int
+) -> pd.DataFrame:
+    """Return each date's count by the data's last report, by place."""
+    # The model forecasts weeks, not years, so later dates need no room.
+    steps = min(int(rows["r"].max()) + 1, 2 * MAX_STEPS)
+    wide = rows.pivot_table(
+        index="t", columns="place", values="count", aggfunc="sum"
+    ).reindex(index=range(steps), columns=places, fill_value=0.0)
+    wide.index = pd.date_range(first, periods=steps, freq=f"{width}D")
+    return wide.fillna(0.0)
 
 
 def _falls(rows: pd.DataFrame) -> float | None:

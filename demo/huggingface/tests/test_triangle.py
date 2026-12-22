@@ -234,9 +234,9 @@ def test_a_nowcast_date_with_no_reports_uses_the_latest_before_it():
 
 
 def test_a_weekly_nowcast_date_within_a_week_leaves_out_its_later_reports():
-    tri = tr.read(csv(weekly()), date="2026-03-22")
+    tri = tr.read(csv(weekly()), date="2026-03-23")
     # Of 21 March's week, the reports three days after its end are later.
-    assert tri.cutoff == pd.Timestamp("2026-03-21")
+    assert tri.cutoff == pd.Timestamp("2026-03-22")
     assert tri.dates[-1] == pd.Timestamp("2026-03-21")
     assert tri.reported[0, -1] == 9
     assert tri.later["All"]["2026-03-21"] == 16

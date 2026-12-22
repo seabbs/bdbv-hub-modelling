@@ -42,8 +42,6 @@ A **forecast** goes on past the last report.
 This demo makes both with [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny), a time series model that we fine-tuned on simulated outbreaks.
 
 **This is a research demo.**
-The model was trained on simulated outbreaks only, and real reporting may differ from anything it has seen.
-Do not base clinical or public health decisions on it alone.
 """
 
 DATA = f"""
@@ -58,7 +56,7 @@ A count is either the new reports on that report date or the total reported by i
 A total can be left out when it has not changed, and either can go down when reports are corrected.
 
 If every reference date is on the same weekday, the data are read as weekly.
-The last report date is taken as today, so add a row with a count of 0 if nothing was reported that day.
+The nowcast date is the last report date unless you choose an earlier one, so add a row with a count of 0 if nothing was reported that day.
 Limits: {triangle.MAX_PLACES} locations, {triangle.MAX_STEPS} days or weeks and {triangle.MAX_ROWS:,} rows.
 
 **Do not give data that could identify anyone.**
@@ -70,7 +68,9 @@ NOTES = f"""
 **Reading the plot.**
 Filled points are dates whose reports are in, going by the reporting delays in the data.
 Hollow points are still filling in, and the blue nowcast covers them.
-The orange forecast starts after the last report date.
+The orange forecast starts after the nowcast date.
+With an earlier nowcast date, the model sees only what had been reported by then.
+The green diamonds show what was reported afterwards, and the most recent of those may still be filling in too.
 The darker band is the 50% interval and the lighter one the 90% interval.
 Nothing holds the nowcast at or above the count so far, so it can fall below it.
 
@@ -84,6 +84,7 @@ We turn off Chronos-3's symmetric averaging, which made the medians lower.
 
 **What is estimated.**
 Each date's count as it stands once reports have mostly settled (the delay by which 98% of dates have), so very late reports are left out.
+Set the longest delay under Options to choose how far back the nowcast goes, as older dates are taken as settled.
 With several locations, the model reads them together but the results need not add up to a total.
 
 **Models.**
@@ -96,25 +97,27 @@ The German data are COVID-19 hospitalisations as reported by 1 December 2021, fr
 """
 
 PICK = """
-(same, example) => new Promise((resolve) => {
+(same, example, date, delay) => new Promise((resolve) => {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = ".csv,text/csv,text/plain";
   input.id = "csv-file";
   input.style.display = "none";
-  const done = (text, note, from) => {
+  const done = (text, note, from, kept) => {
     input.remove();
-    resolve([text, note, from]);
+    resolve([text, note, from, ...kept]);
   };
-  input.addEventListener("cancel", () => done(same, "", example));
+  const as = [date, delay];
+  input.addEventListener("cancel", () => done(same, "", example, as));
   input.addEventListener("change", async () => {
     const file = input.files[0];
-    if (!file) return done(same, "", example);
+    if (!file) return done(same, "", example, as);
     if (file.size > LIMIT) {
       return done(same, "That file is too large: at most SIZE MB.",
-        example);
+        example, as);
     }
-    done(await file.text(), "File read. Press Run.", null);
+    done(await file.text(), "File read. Press Run.", null,
+      ["", null]);
   });
   document.body.appendChild(input);
   input.click();
@@ -164,6 +167,13 @@ def example(name: str, counts: str = NEW) -> str:
     return rows.to_csv(index=False)
 
 
+def choose(chosen: str, counts: str) -> tuple[Any, ...]:
+    """Return an example's text, with the settings of other data cleared."""
+    text = example(EXAMPLES[chosen], counts)
+    last = triangle.latest(text)
+    return text, "", None, last, last
+
+
 def reformat(text: str, chosen: str | None, counts: str) -> str:
     """Return an unedited example with its counts as asked, else `text`."""
     if chosen is None:
@@ -173,8 +183,22 @@ def reformat(text: str, chosen: str | None, counts: str) -> str:
     return example(name, counts) if unedited else text
 
 
-def summary(table: pd.DataFrame) -> pd.DataFrame:
-    """Return the table shown: each date's median and intervals."""
+def nowcast_date(text: str, date: str | None, filled: str | None) -> str | None:
+    """Return the nowcast date to show for the data.
+
+    `filled` is the date last filled in for the visitor. While they keep
+    it, the date follows the data's last report date.
+    """
+    if date and date != filled:
+        return date
+    return triangle.latest(text or "")
+
+
+def summary(table: pd.DataFrame, tri: triangle.Triangle) -> pd.DataFrame:
+    """Return the table shown: each date's median and intervals.
+
+    With an earlier nowcast date, also what was reported afterwards.
+    """
     wide = table.pivot(
         index=["location", "reference_date", "type"],
         columns="quantile_level",
@@ -195,6 +219,12 @@ def summary(table: pd.DataFrame) -> pd.DataFrame:
             "90% interval": interval(0.05, 0.95),
         }
     ).reset_index()
+    if tri.later is not None:
+        counts = tri.later.unstack().swaplevel()
+        at = pd.MultiIndex.from_frame(out[["reference_date", "location"]])
+        out[f"Reported by {triangle.said(tri.latest)}"] = [
+            "" if pd.isna(c) else f"{c:,.0f}" for c in counts.reindex(at)
+        ]
     out["reference_date"] = out["reference_date"].dt.strftime("%Y-%m-%d")
     return out.rename(
         columns={
@@ -208,31 +238,67 @@ def summary(table: pd.DataFrame) -> pd.DataFrame:
 def _said(tri: triangle.Triangle, table: pd.DataFrame) -> str:
     """Say what was run, and anything to know about the data."""
     past = table.loc[table["type"] == "nowcast", "reference_date"]
-    first, last = (f"{d.day} {d:%B %Y}" for d in (past.min(), past.max()))
-    end = table["reference_date"].max()
+    said = triangle.said
     lines = [
-        f"Nowcast from {first} to {last}, the last report date. "
-        f"Forecast to {end.day} {end:%B %Y}."
+        f"Nowcast from {said(past.min())} to {said(past.max())}, from what "
+        f"had been reported by {said(tri.cutoff)}. "
+        f"Forecast to {said(table['reference_date'].max())}."
     ]
+    if tri.later is not None:
+        lines[0] += (
+            " The green diamonds are the counts reported by "
+            f"{said(tri.latest)}."
+        )
     if tri.step == "week":
         lines[0] += " The data were read as weekly."
-    return "\n\n".join([*lines, *(f"**Note.** {n}" for n in tri.notes)])
+    return "\n\n".join(
+        [*lines, *(f"**Note.** {n}" for n in map(escape, tri.notes))]
+    )
 
 
-def run(text: str, counts: str, weeks: float, size: str) -> Result:
+def _whole(value: float | None) -> int | None:
+    """Return a number as an integer, None if it is not a whole one."""
+    return int(value) if value is not None and value == int(value) else None
+
+
+def run(
+    text: str,
+    counts: str,
+    weeks: float | None,
+    size: str,
+    date: str | None = None,
+    delay: float | None = None,
+) -> Result:
     """Return the message, plot, table and CSV of one run."""
     try:
-        tri = triangle.read(text or "", cumulative=counts == TOTAL)
-        ahead = int(weeks) * (1 if tri.step == "week" else 7)
-        table = model.forecast(tri, ahead, SIZES[size])
+        tri = triangle.read(text or "", counts == TOTAL, date)
+        ahead = _whole(weeks)
+        if ahead is None or not 1 <= ahead <= model.MAX_WEEKS:
+            raise triangle.SettingError(
+                f"The forecast can be from 1 to {model.MAX_WEEKS} weeks, in "
+                "whole weeks, as the model was trained to go no further."
+            )
+        if delay is not None and _whole(delay) is None:
+            raise triangle.SettingError(
+                "The longest delay must be a whole number of days or weeks."
+            )
+        ahead *= 1 if tri.step == "week" else 7
+        table = model.forecast(tri, ahead, SIZES[size], _whole(delay))
         return (
             _said(tri, table),
             chart.draw(tri, table),
-            summary(table),
+            summary(table, tri),
             table.to_csv(index=False, date_format="%Y-%m-%d"),
         )
     except triangle.InputError as err:
-        return f"**Please check the data.** {escape(str(err))}", None, None, ""
+        settings = isinstance(err, triangle.SettingError)
+        which = "settings" if settings else "data"
+        return (
+            f"**Please check the {which}.** {escape(str(err))}",
+            None,
+            None,
+            "",
+        )
     except Exception as err:
         # The error's text can hold the data, so only its type is logged.
         kind = (
@@ -248,6 +314,26 @@ def run(text: str, counts: str, weeks: float, size: str) -> Result:
             None,
             "",
         )
+
+
+def submit(
+    text: str,
+    counts: str,
+    weeks: float | None,
+    size: str,
+    date: str | None,
+    delay: float | None,
+    filled: str | None,
+) -> tuple[Any, ...]:
+    """Return `run`'s results, the nowcast date used and the date filled in."""
+    date = nowcast_date(text, date, filled)
+    latest = triangle.latest(text or "")
+    return *run(text, counts, weeks, size, date, delay), date, latest
+
+
+def refresh(text: str, date: str | None, filled: str | None) -> tuple[Any, ...]:
+    """Return the nowcast date to show for edited data, and that filled in."""
+    return nowcast_date(text, date, filled), triangle.latest(text or "")
 
 
 def build() -> gr.Blocks:
@@ -282,15 +368,37 @@ def build() -> gr.Blocks:
                 counts = gr.Radio(
                     [NEW, TOTAL], value=NEW, label="What the counts are"
                 )
+                date = gr.DateTime(
+                    triangle.latest(example(first)),
+                    include_time=False,
+                    type="string",
+                    label="Nowcast date",
+                    info="The latest report date, or an earlier one to use "
+                    "only what had been reported by then.",
+                    elem_id="nowcast-date",
+                )
                 weeks = gr.Slider(
-                    1, 4, value=2, step=1, label="Weeks to forecast"
+                    1,
+                    model.MAX_WEEKS,
+                    value=2,
+                    step=1,
+                    label="Weeks to forecast",
                 )
-                size = gr.Radio(
-                    list(SIZES),
-                    value="Tiny",
-                    label="Model",
-                    info="Mini is larger and slower.",
-                )
+                with gr.Accordion("Options", open=False):
+                    size = gr.Radio(
+                        list(SIZES),
+                        value="Tiny",
+                        label="Model",
+                        info="Mini is larger and slower.",
+                    )
+                    delay = gr.Number(
+                        None,
+                        precision=None,
+                        label="Longest reporting delay",
+                        info="In days, or weeks for weekly data. Older dates "
+                        "are taken as settled. Leave it blank to work it out "
+                        "from the data.",
+                    )
                 go_button = gr.Button("Run", variant="primary")
                 with gr.Accordion("Data format, limits and privacy"):
                     gr.Markdown(DATA)
@@ -304,29 +412,27 @@ def build() -> gr.Blocks:
                     )
                 gr.Markdown(NOTES)
         out = gr.Textbox(quantiles, visible="hidden")
+        filled = gr.Textbox(triangle.latest(example(first)), visible="hidden")
+        inputs = [data, counts, weeks, size, date, delay, filled]
+        outputs = [said, plot, shown, out, date, filled]
         private: dict[str, Any] = {"api_visibility": "private"}
         pick.click(
-            None, [data, chosen], [data, picked, chosen], js=PICK, **private
-        )
+            None,
+            [data, chosen, date, delay],
+            [data, picked, chosen, date, delay],
+            js=PICK,
+            **private,
+        ).then(refresh, [data, date, filled], [date, filled], **private)
+        data.blur(refresh, [data, date, filled], [date, filled], **private)
         save.click(None, out, None, js=SAVE, **private)
         chosen.input(
-            lambda name, counts: (example(EXAMPLES[name], counts), ""),
+            choose,
             [chosen, counts],
-            [data, picked],
+            [data, picked, delay, date, filled],
             **private,
-        ).then(
-            run,
-            [data, counts, weeks, size],
-            [said, plot, shown, out],
-            **private,
-        )
+        ).then(submit, inputs, outputs, **private)
         counts.input(reformat, [data, chosen, counts], data, **private)
-        go_button.click(
-            run,
-            [data, counts, weeks, size],
-            [said, plot, shown, out],
-            **private,
-        )
+        go_button.click(submit, inputs, outputs, **private)
     page.queue(max_size=20, default_concurrency_limit=1)
     return page
 

@@ -33,8 +33,8 @@ It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simu
 
 ## Limits
 
-- This is a research demo, not a tool for clinical or public health decisions on its own.
-- The adapters were trained on simulated outbreaks only, so real reporting may differ from anything they have seen.
+- This is a research demo.
+- It forecasts up to 4 weeks past the nowcast date.
 - It takes at most 10 locations, 365 days or weeks and 40,000 rows.
 
 ## Your data

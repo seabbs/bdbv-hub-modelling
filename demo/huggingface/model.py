@@ -40,7 +40,7 @@ import pandas as pd
 
 from nowcastfoundation import checkpoints, forecaster
 from nowcastfoundation.backends.runtime import _predict
-from triangle import InputError, Triangle
+from triangle import InputError, SettingError, Triangle
 
 LEVELS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 """Quantile levels given."""
@@ -54,6 +54,13 @@ COLUMNS = (
     "value",
 )
 """Columns of `forecast`'s output."""
+
+MAX_WEEKS = 4
+"""Most weeks to forecast, as in training (`finetune.AHEAD_WEEKS`)."""
+
+MAX_DELAY = {"day": 126, "week": 18}
+"""Longest delay to choose, by step: the simulated reports' longest
+(`max_delay_days` in packages/nowcastfoundation/config/finetune/grid.yaml)."""
 
 MAX_SERIES = 500
 """Most series of one block: each location's count and its lags."""
@@ -111,7 +118,29 @@ def preload() -> None:
         pipeline(size)
 
 
-def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
+def _lags(tri: Triangle, delay: int | None) -> int:
+    """Return the lag count: the longest delay given, or the data's own."""
+    n, n_places = len(tri.dates), len(tri.places)
+    if delay is not None:
+        most = min(
+            MAX_DELAY[tri.step], n - 2, max(1, MAX_SERIES // n_places - 1)
+        )
+        if not 1 <= delay <= most:
+            raise SettingError(
+                f"The longest delay can be from 1 to {most} {tri.step}s "
+                "with these data. Leave it blank to work it out from them."
+            )
+        return delay
+    whole = forecaster.HubTriangle(
+        [str(d.date()) for d in tri.dates], tri.reported, tri.partial, n - 1
+    )
+    source = "weekly" if tri.step == "week" else "daily"
+    return forecaster.lag_count(whole, source)
+
+
+def forecast(
+    tri: Triangle, ahead: int, size: str, delay: int | None = None
+) -> pd.DataFrame:
     """Nowcast the steps still filling in and forecast `ahead` more.
 
     Parameters
@@ -122,6 +151,9 @@ def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
         Days or weeks to forecast past the last report date.
     size : str
         One of `CHECKPOINTS`.
+    delay : int, optional
+        The longest reporting delay, in days or weeks: counts this old
+        are taken as settled. Worked out from the data by default.
 
     Returns
     -------
@@ -131,6 +163,8 @@ def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
 
     Raises
     ------
+    SettingError
+        If the model cannot take `delay` with these data.
     InputError
         If the block is over `MAX_SERIES`.
     RunError
@@ -138,17 +172,14 @@ def forecast(tri: Triangle, ahead: int, size: str) -> pd.DataFrame:
     """
     n = len(tri.dates)
     n_places = len(tri.places)
-    whole = forecaster.HubTriangle(
-        [str(d.date()) for d in tri.dates], tri.reported, tri.partial, n - 1
-    )
-    source = "weekly" if tri.step == "week" else "daily"
-    lags = forecaster.lag_count(whole, source)
+    lags = _lags(tri, delay)
     if n_places * (lags + 1) > MAX_SERIES:
         raise InputError(
             f"Reports take up to {lags} {tri.step}s to come in, which with "
             f"{n_places} location{'s' if n_places > 1 else ''} makes "
             f"{n_places * (lags + 1)} series. The demo takes at most "
-            f"{MAX_SERIES}. Use fewer locations."
+            f"{MAX_SERIES}. Use fewer locations, or set a shorter longest "
+            "delay under Options."
         )
     partial = np.pad(
         tri.partial[:, :, :lags],
