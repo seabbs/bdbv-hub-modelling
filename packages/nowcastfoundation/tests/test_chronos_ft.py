@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import runpy
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -77,7 +78,10 @@ def test_load_refuses_an_adapter_that_fails_its_sha256(
 
 
 class _FakePipeline:
-    """Records what it is given and returns fixed quantiles."""
+    """Stands in for Chronos-3 in `_predict`, which needs torch.
+
+    Records what it is given and returns fixed quantiles.
+    """
 
     quantiles = (0.1, 0.5, 0.9)
 
@@ -85,31 +89,26 @@ class _FakePipeline:
         self.value = value
         self.calls: list[dict] = []
 
-    def predict_quantiles(
-        self, inputs, prediction_length, quantile_levels, **_kw
-    ):
+    def predict(self, pipeline, groups, horizon, levels):
+        assert pipeline is self
         self.calls.append(
-            {
-                "inputs": inputs,
-                "prediction_length": prediction_length,
-                "quantile_levels": list(quantile_levels),
-            }
+            {"inputs": groups, "prediction_length": horizon, "levels": levels}
         )
-        out = [
+        return [
             np.full(
-                (len(g["target"]), prediction_length, len(quantile_levels)),
+                (len(g["target"]), horizon, len(levels)),
                 self.value,
             )
-            + np.arange(len(quantile_levels))
-            for g in inputs
+            + np.arange(len(levels))
+            for g in groups
         ]
-        return out, None
 
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> _FakePipeline:
     pipe = _FakePipeline()
     monkeypatch.setattr(chronos_ft, "_pipeline", lambda _checkpoint: pipe)
+    monkeypatch.setattr(chronos_ft, "_predict", pipe.predict)
     return pipe
 
 
@@ -182,6 +181,9 @@ def test_places_share_one_block(fake: _FakePipeline) -> None:
     assert group["target"].shape == (2, 4)
     assert "south_lag_1" in group["past_covariates"]
     assert set(out["place"]) == {"north", "south"}
+    # The learned biases read each row's place from the block.
+    assert group["places"] == ["north", "south"]
+    assert group["target_places"] == [0, 1]
 
 
 @pytest.mark.usefixtures("fake")
@@ -198,7 +200,7 @@ def test_too_short_a_triangle_fails() -> None:
         chronos_ft.forecast_triangle(_triangle(3, 3), model=None)
 
 
-@pytest.mark.usefixtures("releases", "fake")
+@pytest.mark.usefixtures("hub", "fake")
 def test_the_docs_example_runs() -> None:
     ns = runpy.run_path(str(EXAMPLE), run_name="example")
     out = ns["forecast"]
@@ -244,3 +246,80 @@ def test_horizon_must_be_a_whole_number_of_rows(horizon) -> None:
 def test_no_places_fails() -> None:
     with pytest.raises(ValueError, match="no places"):
         chronos_ft.forecast_triangle({}, model=None)
+
+
+# A published size, from the Hugging Face Hub ------------------------------
+
+
+@pytest.fixture
+def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A mocked Hub holding the tiny adapter, `slots-abc`."""
+    root = tmp_path / "hub"
+    root.mkdir()
+    settings = {"hash": "abc", "series_bias": {"lr": 1}}
+    files = {**_ADAPTER, "settings.json": json.dumps(settings).encode()}
+    for name, data in files.items():
+        (root / name).write_bytes(data)
+    (root / foundation.SUMS_FILE).write_text(
+        "".join(
+            f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+            for name, data in files.items()
+        )
+    )
+
+    def file(repo: str, revision: str, name: str) -> Path:
+        assert (repo, revision) == ("me/tiny", "commit")
+        return root / name
+
+    monkeypatch.setattr(foundation, "_hub_file", file)
+    monkeypatch.setattr(
+        chronos_ft,
+        "PUBLISHED",
+        {"tiny": chronos_ft.Published("me/tiny", "commit", "slots-abc")},
+    )
+    foundation.hub_checkpoint.cache_clear()
+    yield root
+    foundation.hub_checkpoint.cache_clear()
+
+
+def test_load_takes_a_published_size_from_the_hub(hub: Path) -> None:
+    model = chronos_ft.load("tiny")
+    assert model.checkpoint.hash == "slots-abc"
+    assert model.checkpoint.hub == ("me/tiny", "commit")
+    assert model.adapter == hub
+
+
+def test_load_refuses_a_hub_revision_of_another_checkpoint(
+    hub: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del hub
+    monkeypatch.setattr(
+        chronos_ft,
+        "PUBLISHED",
+        {"tiny": chronos_ft.Published("me/tiny", "commit", "slots-other")},
+    )
+    with pytest.raises(ValueError, match="slots-abc, not slots-other"):
+        chronos_ft.load("tiny")
+
+
+def test_load_refuses_a_hub_adapter_that_fails_its_sha256(hub: Path) -> None:
+    (hub / "adapter_model.safetensors").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="SHA-256"):
+        chronos_ft.load("tiny")
+
+
+@pytest.mark.usefixtures("hub")
+def test_load_names_the_published_sizes_for_one_that_is_not() -> None:
+    with pytest.raises(LookupError, match=r"base.*tiny"):
+        chronos_ft.load("base")
+
+
+def test_published_sizes_are_the_configured_repositories() -> None:
+    conf = tomllib.loads(foundation.FINETUNED_CONFIG.read_text())
+    for size, pin in chronos_ft.PUBLISHED.items():
+        table = conf["huggingface"][size]
+        assert pin.repo == table["repo"]
+        assert len(pin.revision) == 40
+        for key in ("revision", "hash"):
+            assert table[key] in ("", getattr(pin, key))
+    assert conf["run"] in chronos_ft.MAIN_RELEASE
