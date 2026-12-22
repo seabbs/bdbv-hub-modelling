@@ -171,6 +171,31 @@ def test_the_german_report_asks_for_more_than_it_was_killed_at():
     assert [mem({}, attempt=k) for k in (1, 2, 3)] == [4_096, 8_192, 16_384]
 
 
+def test_the_real_data_blocks_ask_for_more_than_they_were_killed_at():
+    # On Unicorn both were killed at the 2 GB default. The German blocks
+    # then peaked at 2,030 MB in 4 GB; the Sierra Leone blocks were
+    # killed again at 4 GB and at 8 GB, still growing past 8.6 GB.
+    assert memory.cluster_mb("realdata_blocks_germany") == memory.padded(2_030)
+    assert memory.cluster_mb("realdata_blocks_sierra_leone") == 32_768
+    rules = (RULES / "realdata.smk").read_text()
+    for rule in ("realdata_blocks_germany", "realdata_blocks_sierra_leone"):
+        (block,) = re.findall(
+            rf"\nrule {rule}:\n(.*?)\n    shell:", rules, flags=re.S
+        )
+        # Sized by from_benchmark, which doubles the request at each retry.
+        assert "benchmark:" in block, rule
+        assert "mem_mb=memory.from_benchmark(" in block, rule
+        assert f'cluster=cluster_rule("{rule}")' in block, rule
+    mem = memory.from_benchmark(
+        "none.tsv", 2_048, cluster="realdata_blocks_sierra_leone"
+    )
+    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [
+        32_768,
+        65_536,
+        131_072,
+    ]
+
+
 def test_the_profile_leaves_memory_to_the_measured_table():
     # One place for the numbers: the profile would override them.
     sized = _set("set-resources")
