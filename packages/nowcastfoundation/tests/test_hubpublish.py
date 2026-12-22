@@ -97,19 +97,60 @@ def test_a_dry_run_writes_the_folder_only(
 
     monkeypatch.setattr(hp, "upload", no_upload)
     out = tmp_path / "huggingface.json"
-    assert (
-        hp.main([str(checkpoint), str(out), "--repo", "org/m", "--dry-run"])
-        == 0
-    )
+    assert hp.main([str(checkpoint), str(out), "--dry-run"]) == 0
     record = json.loads(out.read_text())
     assert record == {
         "folder": str(checkpoint / "huggingface"),
         "tag": "slots-abc123",
+        "repo": "seabbs/chronos-3-base-nowcast",
         "dry_run": True,
     }
-    # No repository is a dry run too.
-    assert hp.main([str(checkpoint), str(out)]) == 0
-    assert json.loads(out.read_text())["dry_run"] is True
+
+
+@pytest.mark.parametrize("size", ["tiny", "mini", "base"])
+def test_the_repository_is_the_checkpoint_s_size_s(size: str) -> None:
+    want = f"seabbs/chronos-3-{size}-nowcast"
+    assert hp.repository({"size": size}) == want
+    # The base model it records is what the adapter is of.
+    assert hp.repository({"chronos_model": f"amazon/chronos-3-{size}"}) == want
+
+
+@pytest.mark.parametrize(
+    "settings", [{"size": "small"}, {"chronos_model": "amazon/other"}]
+)
+def test_a_size_with_no_repository_has_none(settings: dict[str, str]) -> None:
+    assert hp.repository(settings) == ""
+
+
+def test_an_upload_of_a_size_with_no_repository_is_refused(
+    checkpoint: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(hp.HF_TOKEN_ENV, "hf_secret")
+    monkeypatch.setattr(hp, "upload", lambda *_: pytest.fail("uploaded"))
+    (checkpoint / "settings.json").write_text(
+        json.dumps({**SETTINGS, "size": "small"})
+    )
+    with pytest.raises(SystemExit):
+        hp.main([str(checkpoint), str(tmp_path / "o.json")])
+
+
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]])
+def test_a_real_data_checkpoint_is_refused(
+    checkpoint: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dry: list[str],
+) -> None:
+    monkeypatch.setenv(hp.HF_TOKEN_ENV, "hf_secret")
+    monkeypatch.setattr(hp, "upload", lambda *_: pytest.fail("uploaded"))
+    (checkpoint / "settings.json").write_text(
+        json.dumps({**SETTINGS, "data": "real"})
+    )
+    with pytest.raises(ValueError, match="real data"):
+        hp.main([str(checkpoint), str(tmp_path / "o.json"), *dry])
+    assert not (checkpoint / "huggingface").exists()
 
 
 class _Api:
@@ -159,12 +200,14 @@ def test_an_upload_is_a_tagged_revision(
 ) -> None:
     monkeypatch.setenv(hp.HF_TOKEN_ENV, "hf_secret")
     out = tmp_path / "huggingface.json"
-    assert hp.main([str(checkpoint), str(out), "--repo", "org/m"]) == 0
+    assert hp.main([str(checkpoint), str(out)]) == 0
     record = json.loads(out.read_text())
     assert record["revision"] == "c0ffee"
-    assert record["repo"] == "org/m"
+    assert record["repo"] == "seabbs/chronos-3-base-nowcast"
     calls = {name: (args, kwargs) for name, args, kwargs in api.calls}
-    assert calls["upload_folder"][1]["repo_id"] == "org/m"
+    assert (
+        calls["upload_folder"][1]["repo_id"] == "seabbs/chronos-3-base-nowcast"
+    )
     assert calls["create_tag"][1]["tag"] == "slots-abc123"
     assert calls["create_tag"][1]["revision"] == "c0ffee"
     # The token is used, never written out.
@@ -181,7 +224,7 @@ def test_an_upload_needs_a_token(
 ) -> None:
     monkeypatch.delenv(hp.HF_TOKEN_ENV, raising=False)
     with pytest.raises(SystemExit):
-        hp.main([str(checkpoint), str(tmp_path / "o.json"), "--repo", "org/m"])
+        hp.main([str(checkpoint), str(tmp_path / "o.json")])
     assert not api.calls
 
 
@@ -196,7 +239,7 @@ def test_a_published_revision_never_moves(
     monkeypatch.setenv(hp.HF_TOKEN_ENV, "hf_secret")
     api.tags = ["slots-abc123"]
     with pytest.raises(ValueError, match="slots-abc123"):
-        hp.main([str(checkpoint), str(tmp_path / "o.json"), "--repo", "org/m"])
+        hp.main([str(checkpoint), str(tmp_path / "o.json")])
     names = [name for name, _, _ in api.calls]
     assert "upload_folder" not in names
     assert "create_tag" not in names
@@ -236,3 +279,13 @@ def test_the_card_links_the_checkpoints_doi_it_is_given(
     assert hp.main([*argv, "--checkpoints-doi", "10.5281/zenodo.99"]) == 0
     card = (checkpoint / "huggingface" / "README.md").read_text()
     assert "https://doi.org/10.5281/zenodo.99" in card
+
+
+def test_the_card_links_the_dataset_it_is_given(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "huggingface.json"
+    argv = [str(checkpoint), str(out), "--dry-run"]
+    assert hp.main([*argv, "--dataset", "org/sims"]) == 0
+    card = (checkpoint / "huggingface" / "README.md").read_text()
+    assert "https://huggingface.co/datasets/org/sims" in card
