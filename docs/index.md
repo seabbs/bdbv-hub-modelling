@@ -6,6 +6,7 @@ Nowcasts and forecasts of confirmed Bundibugyo virus disease cases for the BDBV 
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
 This site documents the models, their evaluation and the [paper](paper/main.html), for anyone who wants to use, check or reproduce them.
 To try the models, start with [Getting started](getting-started.ipynb).
+To use our fine-tuned models or simulated outbreaks, see [Use the models and data](foundation/index.md#use-the-models-and-data).
 
 ## Getting started
 

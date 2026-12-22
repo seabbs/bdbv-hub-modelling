@@ -49,3 +49,6 @@ The views expressed are those of the author(s) and not necessarily those of the 
 
 The code is under the MIT licence.
 See [LICENSE](https://github.com/seabbs/bdbv-hub-modelling/blob/main/LICENSE).
+The fine-tuned models on the Hugging Face Hub are under Apache-2.0, as Chronos-3 is.
+The simulated outbreaks are under CC-BY-4.0.
+See [Use the models and data](foundation/index.md#use-the-models-and-data).

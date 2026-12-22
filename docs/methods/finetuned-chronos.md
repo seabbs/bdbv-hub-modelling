@@ -4,7 +4,11 @@ How to nowcast your own reporting triangle with the Chronos-3 checkpoints we fin
 { .page-subtitle }
 
 This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-3.
-Install the package, then call `chronos_ft.load("latest")` and `chronos_ft.forecast_triangle`.
+Install the package, then call `chronos_ft.load("tiny")` or `chronos_ft.load("mini")`, and `chronos_ft.forecast_triangle`.
+
+Those two sizes are on the [Hugging Face Hub](../foundation/index.md#use-the-models-and-data), under Apache-2.0.
+Load them with this package.
+PEFT alone drops the attention biases with a warning, and the forecasts are then wrong.
 
 Each fine-tuning run's selected checkpoint is a GitHub release of this repository, `checkpoint-<run>`.
 A release holds a LoRA adapter for Chronos-3 with its attention biases, the settings that made it (`settings.json`) and the SHA-256 of each file (`sha256sums.txt`).
@@ -13,7 +17,7 @@ How the checkpoints are made is in the paper's [supporting information](../paper
 
 ## The fine-tuned model
 
-- Chronos-3 `base` (`amazon/chronos-3-base`) with a LoRA adapter of rank 8 and alpha 16, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
+- Chronos-3 `tiny`, `mini` or `base` (`amazon/chronos-3-<size>`) with a LoRA adapter of rank 8 and alpha 16, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
 - Three learned attention biases, each one value per layer shared by the heads: `delays` between a place's count series and its own lag series, `up` for a child's series reading its parent's, and `down` for a parent's series reading its child's.
 - Each training block is one simulated system at one cut-off, laid out daily, weekly or every 3 days, with every place as its own series. Small blocks are packed into one step and do not attend to each other.
 - A place's count and lag series share one location and scale, the mean and standard deviation of the place's observed values to its cut-off.
@@ -30,20 +34,22 @@ uv add chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"
 ```
 
 In a clone of this repository, `uv sync --group chronos` does the same.
-Chronos-3 runs on a CPU, a CUDA GPU or an Apple GPU.
+Chronos-3 runs on the CPU unless `forecast_triangle`'s `device`, or the environment variable `DEVICE`, names a CUDA GPU (`cuda`) or an Apple GPU (`mps`).
 Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, as anonymous requests are rate limited.
 
 ## Load a checkpoint
 
 `chronos_ft.load` takes one of:
 
+- `"tiny"` or `"mini"`, the default: that size's adapter on the Hugging Face Hub, at the commit this package pins;
 - `"latest"`: the main fine-tuning run's release, which holds its selected checkpoint;
 - `checkpoint-<run>`: a run's released checkpoint;
 - a settings hash, which pins that checkpoint, staged on this machine or held by the main run's release.
 
+A size is downloaded once to the Hugging Face cache, and refused if it is not the checkpoint pinned.
 A checkpoint staged on this machine by the workflow is read in place; otherwise its release is downloaded.
-It downloads the adapter once to `~/.cache/bdbv-hub-modelling/<release>`.
-It checks each adapter file against the release's `sha256sums.txt`, on download and on every later use, and fails if one differs.
+It downloads a release's adapter once to `~/.cache/bdbv-hub-modelling/<release>`.
+It checks each adapter file against the `sha256sums.txt` beside it, on download and on every later use, and fails if one differs.
 The check catches a damaged download, not a release whose files were replaced, as the sums come from the same release.
 Pin a hash for reproducible work, and record the SHA-256 in `model.checkpoint.sha256` with your results.
 A process resolves `"latest"` once, so restart it to pick up a newer release.
@@ -51,7 +57,7 @@ A process resolves `"latest"` once, so restart it to pick up a newer release.
 ```python
 from nowcastfoundation import checkpoints as chronos_ft
 
-model = chronos_ft.load("checkpoint-finetuned")
+model = chronos_ft.load("mini")
 model.checkpoint.hash, model.adapter
 ```
 
@@ -80,15 +86,18 @@ The output has one row per place, reference time and quantile level:
 | `value` | the quantile of the row's final count |
 
 A dict of triangles, one per place with the same rows and delays, is forecast as one group, so Chronos-3 sees every place at once.
+A place named with another's name, a dash and its own (`N-1` in `N`) is read as part of it.
 `model=None` uses the pretrained Chronos-3, for a comparison with the fine-tuned one.
 
 ## Example
 
+<!-- fmt: off -->
 ```python
---8 < --"chronos_ft.py"
+--8<-- "chronos_ft.py"
 ```
+<!-- fmt: on -->
 
-The test suite runs this example with a stand-in for Chronos-3 (`packages/nowcastfoundation/tests/test_chronos_ft.py`).
+The test suite runs this example from a pip install with the tiny model on the Hub (`packages/nowcastfoundation/tests/test_installed.py`).
 
 ## Limits
 
