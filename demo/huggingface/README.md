@@ -4,11 +4,10 @@ colorFrom: blue
 colorTo: yellow
 sdk: gradio
 sdk_version: 6.34.0
-python_version: "3.13"
+python_version: "3.12.12"
 app_file: app.py
 license: mit
 short_description: Nowcasts from reporting triangles with Chronos-3
-suggested_hardware: cpu-basic
 models:
   - seabbs/chronos-3-tiny-nowcast
   - seabbs/chronos-3-mini-nowcast

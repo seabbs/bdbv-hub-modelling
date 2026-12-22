@@ -8,8 +8,8 @@ tasks:
   setup:
     desc: Make the demo's own environment
     cmds:
-      - uv venv --allow-existing -p 3.13 .venv
-      - uv pip install --python .venv/bin/python --index-strategy unsafe-best-match -r requirements-dev.txt
+      - uv venv --allow-existing -p 3.12 .venv
+      - uv pip install --python .venv/bin/python -r requirements-dev.txt
 
   run:
     desc: Serve the demo at http://127.0.0.1:7860
