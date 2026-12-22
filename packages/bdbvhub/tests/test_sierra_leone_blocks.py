@@ -4,6 +4,8 @@ import datetime as dt
 import itertools
 import socket
 import tomllib
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +14,7 @@ import pytest
 
 from bdbvhub import sierra_leone_blocks as sl
 from nowcastfoundation.finetune import realdata as fr
-from nowcastfoundation.finetune.stream import BLOCK_KEYS
+from nowcastfoundation.finetune.stream import BLOCK_KEYS, load_blocks
 from nowcastutils.base import NATIONAL
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -248,7 +250,7 @@ def test_the_blocks_cover_the_cadences_layouts_and_systems():
     _, truth_until = sl.window(lines, 20)
     every = sl.cuts(lines, truth_until)
     some = [c for i, c in enumerate(every) if i % 9 == 0 or c[1] == "weekly"]
-    blocks = sl.realdata_blocks(lines, 20, 2, some, block_limit=1000)
+    blocks = list(sl.realdata_blocks(lines, 20, 2, some, block_limit=1000))
     assert blocks
     assert {b["cadence"] for b in blocks} == {"daily", "weekly"}
     assert {b["role"] for b in blocks} == {"train", "validation"}
@@ -265,6 +267,111 @@ def test_the_blocks_cover_the_cadences_layouts_and_systems():
         assert first <= b["cut"] < last
         if b["cadence"] == "weekly":
             assert b["source"] != "3day"
+
+
+def _same(a, b) -> bool:
+    if isinstance(a, np.ndarray):
+        return (
+            isinstance(b, np.ndarray)
+            and a.dtype == b.dtype
+            and a.shape == b.shape
+            and a.tobytes() == b.tobytes()
+        )
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list | tuple):
+        return type(a) is type(b) and len(a) == len(b) and all(map(_same, a, b))
+    return type(a) is type(b) and (a == b or (a != a and b != b))
+
+
+def _make(tmp_path, monkeypatch, lines, dates, workers, weeks=2):
+    """Cut the blocks of `dates` to a file as the command does."""
+    monkeypatch.setattr(sl, "load_linelist", lambda *_: lines)
+    monkeypatch.setattr(sl, "cuts", lambda *_: dates)
+    cfg = sl.RealdataSierraLeone(tmp_path / "in.csv", "", 20, weeks)
+    out = tmp_path / f"blocks-{workers}.pkl"
+    n = sl.make_blocks(cfg.path, out, cfg, block_limit=20, workers=workers)
+    return n, out
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_the_file_holds_every_block_cut_with_its_role(
+    tmp_path, monkeypatch, workers
+):
+    # Cut all together, given their roles, then compared with the file the
+    # trainer reads, whose blocks are written as they are cut.
+    lines = _linelist(days=150)
+    _, truth_until = sl.window(lines, 20)
+    every = sl.cuts(lines, truth_until)
+    first = sl.validation_start(sl.cut_dates(lines, truth_until), 2)
+    at = next(i for i, c in enumerate(every) if c[0] >= first)
+    # Training, dropped and validation dates, daily and weekly.
+    dates = [*every[40:42], *every[at - 3 : at + 2], every[-1]]
+    tris = {system: sl.counts(lines, system) for system in sl.SYSTEMS}
+    together = [
+        b for d, c in dates for b in sl.cut_blocks(tris, d, c, 20, 20, 1)
+    ]
+    roles = sl.assign_roles(together, first)
+    want = [b for b in roles if b is not None]
+    assert len(want) < len(together)
+    assert {b["role"] for b in want} == {"train", "validation"}
+    n, out = _make(tmp_path, monkeypatch, lines, dates, workers)
+    got = load_blocks(out)
+    assert n == len(got) == len(want)
+    assert type(got) is list
+    assert all(map(_same, got, want))
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_few_cut_blocks_are_held_in_memory(tmp_path, monkeypatch, workers):
+    # The blocks alive at once stay as few however many dates are cut.
+    lines = _linelist(days=150)
+    _, truth_until = sl.window(lines, 20)
+    dates = sl.cuts(lines, truth_until)
+    alive, most = 0, 0
+
+    def freed():
+        nonlocal alive
+        alive -= 1
+
+    def cut_blocks(_tris, cut, *_args):
+        nonlocal alive, most
+        context = np.zeros((2, 4), dtype=np.float32)
+        weakref.finalize(context, freed)
+        alive += 1
+        most = max(most, alive)
+        return [
+            {
+                "context": context,
+                "n_targets": 1,
+                "prediction_length": 1,
+                "levels": ("national",),
+                "cut": cut,
+                "target_days": (cut, cut),
+            }
+        ]
+
+    monkeypatch.setattr(sl, "cut_blocks", cut_blocks)
+    # Threads, whose blocks are counted here as a process's are not.
+    monkeypatch.setattr(sl, "ProcessPoolExecutor", ThreadPoolExecutor)
+    n, out = _make(tmp_path, monkeypatch, lines, dates, workers)
+    first = sl.validation_start(sl.cut_dates(lines, truth_until), 2)
+    want = [d for d, _ in dates if d >= first or sl.last_target_day(d) < first]
+    assert n == len(want) > 20 * workers
+    assert [b["cut"] for b in load_blocks(out)] == want
+    assert most <= 4 * workers
+
+
+def test_the_file_is_the_same_each_time_it_is_cut(tmp_path, monkeypatch):
+    # The trainer's settings hash the file (`blocks_sha256`).
+    lines = _linelist(days=150)
+    _, truth_until = sl.window(lines, 20)
+    dates = sl.cuts(lines, truth_until)[-3:]
+    files = []
+    for workers in (1, 2):
+        _, out = _make(tmp_path, monkeypatch, lines, dates, workers)
+        files.append(out.read_bytes())
+    assert files[0] == files[1]
 
 
 def test_the_real_data_trainer_validates_on_the_held_sierra_leone_blocks():

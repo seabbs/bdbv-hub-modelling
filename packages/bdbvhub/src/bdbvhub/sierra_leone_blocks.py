@@ -21,11 +21,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
-import pickle
 import re
 import tomllib
+from collections import Counter, deque
+from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,7 @@ import pandas as pd
 
 from nowcastfoundation.finetune import (
     AHEAD_WEEKS,
+    blockstore,
     release_days,
     training_block,
 )
@@ -286,16 +289,24 @@ def layouts_for(cadence: str) -> dict[str, float]:
     return {s: w / total for s, w in fits.items()}
 
 
+def last_target_day(cut: str) -> str:
+    """Return the last day the targets of any block cut at `cut` depend on.
+
+    The end of the week `AHEAD_WEEKS` weeks after the cut's
+    (`training_block`).
+    """
+    return (epiweek_end(cut) + dt.timedelta(weeks=AHEAD_WEEKS)).isoformat()
+
+
 def target_days(source: str, cut: str, horizon: int) -> tuple[str, str]:
     """Return the first and last day a block's targets depend on.
 
-    Its steps end `AHEAD_WEEKS` weeks after the cut's week
-    (`training_block`), the first target step `horizon` steps before
-    the last's end.
+    Its last is the cut's (`last_target_day`), the first target step
+    `horizon` steps before the last's end.
     """
-    last = epiweek_end(cut) + dt.timedelta(weeks=AHEAD_WEEKS)
-    back = horizon * ft.DAYS_PER_STEP[source] - 1
-    return (last - dt.timedelta(days=back)).isoformat(), last.isoformat()
+    last = last_target_day(cut)
+    back = dt.timedelta(days=horizon * ft.DAYS_PER_STEP[source] - 1)
+    return (dt.date.fromisoformat(last) - back).isoformat(), last
 
 
 def validation_start(dates: list[str], weeks: int) -> str:
@@ -304,17 +315,19 @@ def validation_start(dates: list[str], weeks: int) -> str:
 
 
 def assign_roles(
-    blocks: list[dict[str, Any]], first: str
+    blocks: list[dict[str, Any]], first: str, span: str | None = None
 ) -> list[dict[str, Any] | None]:
     """Return each block with its role, or None where it is dropped.
 
     Blocks cut on or after `first` validate. An earlier block trains if
     its targets end before the first day a validation target depends on
     (`target_days`), so no training target is a validation target or
-    feeds one; else it is dropped.
+    feeds one; else it is dropped. That day is `span`, or the first of
+    the validation blocks in `blocks`.
     """
-    held = [b for b in blocks if b["cut"] >= first]
-    span = min((b["target_days"][0] for b in held), default=None)
+    if span is None:
+        held = [b for b in blocks if b["cut"] >= first]
+        span = min((b["target_days"][0] for b in held), default=None)
     out: list[dict[str, Any] | None] = []
     for b in blocks:
         if b["cut"] >= first:
@@ -446,8 +459,49 @@ def cut_blocks(
     return out
 
 
-def _cut(args: tuple[Any, ...]) -> list[dict[str, Any]]:
-    return cut_blocks(*args)
+Job = tuple[str, str, int, int, int]
+"""A nowcast date's cut: `cut_blocks`' arguments after its triangles."""
+
+_TRIS: dict[str, pd.DataFrame] = {}
+"""A cutting worker's triangles, by system (`_init_worker`)."""
+
+
+def _init_worker(tris: dict[str, pd.DataFrame]) -> None:
+    """Give a cutting worker the triangles once, not with every job."""
+    _TRIS.update(tris)
+
+
+def _cut(job: Job) -> list[dict[str, Any]]:
+    return cut_blocks(_TRIS, *job)
+
+
+def _first_target_days(job: Job) -> list[str]:
+    return [b["target_days"][0] for b in _cut(job)]
+
+
+def _in_order[T](
+    func: Callable[[Job], T],
+    jobs: list[Job],
+    tris: dict[str, pd.DataFrame],
+    workers: int,
+) -> Iterator[T]:
+    """Yield `func` of each job in order, as they are taken.
+
+    At most two jobs a worker are started ahead of the one taken, so few
+    results wait in memory (`Executor.map` starts every job at once).
+    """
+    if workers <= 1:
+        _init_worker(tris)
+        yield from map(func, jobs)
+        return
+    with ProcessPoolExecutor(
+        workers, initializer=_init_worker, initargs=(tris,)
+    ) as pool:
+        left = iter(jobs)
+        ahead = deque(pool.submit(func, j) for j in islice(left, 2 * workers))
+        while ahead:
+            yield ahead.popleft().result()
+            ahead.extend(pool.submit(func, j) for j in islice(left, 1))
 
 
 def realdata_blocks(
@@ -458,28 +512,36 @@ def realdata_blocks(
     block_limit: int = rt.BLOCK_LIMIT,
     seed: int = 1,
     workers: int = 1,
-) -> list[dict[str, Any]]:
-    """Return the blocks of every nowcast date in `dates`, with roles.
+) -> Iterator[dict[str, Any]]:
+    """Yield the blocks of every nowcast date in `dates`, with roles.
 
     Each date and cadence's blocks (`cut_blocks`), each step's target its
     count as reported `truth_delay` days later, the last
     `validation_weeks` weeks of the line list's nowcast dates validating
-    (`assign_roles`). In date order.
+    (`assign_roles`). In the order of `dates`, each cut as it is taken.
+
+    The validation dates are cut twice: first for the first day their
+    targets depend on, which an earlier block's role needs, their blocks
+    not kept. The earlier dates whose targets reach it are not cut.
     """
     _, truth_until = window(lines, truth_delay)
     first = validation_start(cut_dates(lines, truth_until), validation_weeks)
     tris = {system: counts(lines, system) for system in SYSTEMS}
     jobs = [
-        (tris, cut, cadence, truth_delay, block_limit, seed)
-        for cut, cadence in dates
+        (cut, cadence, truth_delay, block_limit, seed) for cut, cadence in dates
     ]
-    if workers > 1:
-        with ProcessPoolExecutor(workers) as pool:
-            parts = list(pool.map(_cut, jobs))
-    else:
-        parts = [_cut(job) for job in jobs]
-    every = [b for part in parts for b in part]
-    return [b for b in assign_roles(every, first) if b is not None]
+    held = [job for job in jobs if job[0] >= first]
+    days = _in_order(_first_target_days, held, tris, workers)
+    span = min((day for part in days for day in part), default=None)
+    kept = [
+        job
+        for job in jobs
+        if job[0] >= first or span is None or last_target_day(job[0]) < span
+    ]
+    for part in _in_order(_cut, kept, tris, workers):
+        for block in assign_roles(part, first, span):
+            if block is not None:
+                yield block
 
 
 def make_blocks(
@@ -487,30 +549,39 @@ def make_blocks(
     out: Path,
     cfg: RealdataSierraLeone,
     block_limit: int = rt.BLOCK_LIMIT,
-    workers: int = 4,
+    workers: int = 1,
 ) -> int:
-    """Cut the Sierra Leone blocks and pickle them, in date order."""
+    """Cut the Sierra Leone blocks and pickle them, in date order.
+
+    Written through gzip as they are cut (`blockstore.dump_list`), so few
+    are ever in memory; `finetune.stream.load_blocks` reads them.
+    """
     lines = load_linelist(linelist, cfg.sha256)
     as_of, truth_until = window(lines, cfg.truth_delay)
     dates = cuts(lines, truth_until)
-    blocks = realdata_blocks(
-        lines,
-        cfg.truth_delay,
-        cfg.validation_weeks,
-        dates,
-        block_limit,
-        workers=workers,
-    )
-    with out.open("wb") as f:
-        pickle.dump(blocks, f)
-    held = sum(b["role"] == "validation" for b in blocks)
+    roles: Counter[str] = Counter()
+
+    def counted() -> Iterator[dict[str, Any]]:
+        for block in realdata_blocks(
+            lines,
+            cfg.truth_delay,
+            cfg.validation_weeks,
+            dates,
+            block_limit,
+            workers=workers,
+        ):
+            roles[block["role"]] += 1
+            yield block
+
+    blockstore.dump_list(counted(), out)
     print(
-        f"{len(blocks)} Sierra Leone blocks ({held} validation) of "
-        f"{len(dates)} nowcast dates {dates[0][0]} to {dates[-1][0]}, "
+        f"{roles.total()} Sierra Leone blocks ({roles['validation']} "
+        f"validation) of {len(dates)} nowcast dates {dates[0][0]} to "
+        f"{dates[-1][0]}, "
         f"tests to {as_of}, truth to {truth_until}: {out}",
         flush=True,
     )
-    return len(blocks)
+    return roles.total()
 
 
 def main() -> None:  # pragma: no cover - command line
@@ -524,7 +595,7 @@ def main() -> None:  # pragma: no cover - command line
     blocks.add_argument(
         "--block-limit", type=rt.block_limit, default=rt.BLOCK_LIMIT
     )
-    blocks.add_argument("--workers", type=int, default=4)
+    blocks.add_argument("--workers", type=int, default=1)
     args = parser.parse_args()
     cfg = realdata_sierra_leone()
     make_blocks(args.linelist, args.out, cfg, args.block_limit, args.workers)
