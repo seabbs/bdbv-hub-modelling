@@ -127,6 +127,16 @@ PICK = """
 )
 """Read a file in the browser into the text box."""
 
+TYPED = """
+(...inputs) => {
+  const box = document.querySelector("#nowcast-date input");
+  if (box) inputs[DATE] = box.value;
+  return inputs;
+}
+"""
+"""Send the nowcast date as typed: the field keeps the last date it could
+read, so another would be run without a word."""
+
 SAVE = """
 (text) => {
   if (!text) { alert("There is no result to download yet."); return; }
@@ -373,8 +383,6 @@ def build() -> gr.Blocks:
                     include_time=False,
                     type="string",
                     label="Nowcast date",
-                    info="The latest report date, or an earlier one to use "
-                    "only what had been reported by then.",
                     elem_id="nowcast-date",
                 )
                 weeks = gr.Slider(
@@ -432,7 +440,8 @@ def build() -> gr.Blocks:
             **private,
         ).then(submit, inputs, outputs, **private)
         counts.input(reformat, [data, chosen, counts], data, **private)
-        go_button.click(submit, inputs, outputs, **private)
+        typed = TYPED.replace("DATE", str(inputs.index(date)))
+        go_button.click(submit, inputs, outputs, js=typed, **private)
     page.queue(max_size=20, default_concurrency_limit=1)
     return page
 

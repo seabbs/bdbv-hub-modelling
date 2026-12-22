@@ -110,6 +110,7 @@ def test_the_nowcast_date_follows_new_data_until_it_is_chosen():
         (None, "", None, "from 1 to 4 weeks"),
         (1.5, "", None, "from 1 to 4 weeks"),
         (2, "2027-01-01", None, "10 May 2026"),
+        (2, "20/04/2026", None, "YYYY-MM-DD"),
         (2, "", 1.5, "whole number"),
     ],
 )

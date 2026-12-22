@@ -127,7 +127,7 @@ def _place(
             marker={
                 "color": LATER,
                 "symbol": "diamond",
-                "size": 8,
+                "size": 7,
                 "line": {"color": SURFACE, "width": 1},
             },
             hoverinfo="skip",
