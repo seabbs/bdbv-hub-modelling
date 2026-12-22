@@ -11,19 +11,12 @@ Usage: python -I .github/scripts/forecast_install.py
 from __future__ import annotations
 
 import importlib.util
-import os
 import sys
-
-os.environ.setdefault("DEVICE", "cpu")
 
 import numpy as np
 import pandas as pd
 
-from nowcastfoundation import checkpoints, forecaster
-
-REPO = "seabbs/chronos-3-tiny-nowcast"
-REVISION = "99245f72b2b815aef16c2ebcd01323e6e0655065"
-"""The published tiny model, at one commit."""
+from nowcastfoundation import checkpoints
 
 LEVELS = (0.05, 0.25, 0.5, 0.75, 0.95)
 AHEAD = 7
@@ -46,18 +39,17 @@ def main() -> int:
     absent = ("nowcastrenewal", "nowcasteval", "pyrenew", "numpyro")
     for name in absent:
         assert importlib.util.find_spec(name) is None, name
-    checkpoint = forecaster.hub_checkpoint(REPO, REVISION)
-    model = checkpoints.FineTunedChronos(
-        checkpoint, forecaster.finetuned_adapter(checkpoint)
-    )
+    model = checkpoints.load("tiny")
     cases = triangle()
-    out = checkpoints.forecast_triangle(cases, AHEAD, model, LEVELS)
+    out = checkpoints.forecast_triangle(
+        cases, AHEAD, model, LEVELS, device="cpu"
+    )
     table = out.pivot(index="step", columns="quantile_level", values="value")
     assert table.index.max() == AHEAD
     assert np.isfinite(table.to_numpy()).all()
     assert (table.to_numpy() >= 0).all()
     assert (np.diff(table.to_numpy(), axis=1) >= 0).all()
-    print(sys.version.split()[0], checkpoint.hash)
+    print(sys.version.split()[0], model.checkpoint.hash)
     print(table.to_string())
     return 0
 

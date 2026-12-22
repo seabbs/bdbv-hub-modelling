@@ -20,14 +20,8 @@ pytest.importorskip("chronos.chronos3")
 
 ROOT = Path(__file__).parents[3]
 
-PACKAGES = (
-    "nowcastutils",
-    "nowcasteval",
-    "nowcastbaselines",
-    "nowcastrenewal",
-    "nowcastfoundation",
-)
-"""The package and those it needs of the workspace."""
+PACKAGES = ("nowcastutils", "nowcastbaselines", "nowcastfoundation")
+"""The package and those a forecast needs of the workspace."""
 
 SCRIPT = """
 import json
