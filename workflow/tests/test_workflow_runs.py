@@ -295,3 +295,18 @@ def test_the_paper_config_merges_into_the_workflow_s_as_snakemake_does(
     assert got["live_run"] == "x"
     assert got["a"] == 1
     assert base["endpoints"]["source"] == "local"
+
+
+def test_a_per_head_bias_run_tells_the_trainer():
+    cfg = runs.load_config()
+    cfg["runs"] = {"h": {"bias_per_head": True}, "s": {}}
+    got = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    assert "--bias-per-head" in runs.trainer_options(got["h"])
+    assert "--bias-per-head" not in runs.trainer_options(got["s"])
+
+
+def test_a_per_head_bias_without_the_bias_is_refused():
+    cfg = runs.load_config()
+    cfg["runs"] = {"x": {"series_bias": False, "bias_per_head": True}}
+    with pytest.raises(ValueError, match="bias_per_head"):
+        runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})

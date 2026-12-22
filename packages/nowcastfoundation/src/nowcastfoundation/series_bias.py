@@ -13,7 +13,9 @@ lag rows, either way round); `up`, a child's row reading its parent's;
 and `down`, the other way. Each is one learned value per layer, shared
 by the heads, starting at zero and added to the group mask, so a model
 with them starts exactly as upstream's. Every other pair of a block
-gets nothing added. They train beside the LoRA adapter as one of PEFT's
+gets nothing added. With `per_head`, each kind of pair has a value per
+layer and attention head instead, as Chronos-2's had. They train beside
+the LoRA adapter as one of PEFT's
 `modules_to_save`, so they are saved in, and loaded from, the adapter's
 files. A model without them holds an empty bias, which carries only the
 rows.
@@ -38,6 +40,7 @@ __all__ = [
     "STATE",
     "adapter_has_bias",
     "adapter_pairs",
+    "adapter_per_head",
     "assigned",
     "attach",
     "attach_for",
@@ -47,6 +50,7 @@ __all__ = [
     "has_bias",
     "load_adapter",
     "model_pairs",
+    "model_per_head",
     "pair_masks",
     "pairs_in",
     "parents_of",
@@ -193,22 +197,30 @@ def pair_masks(
     return {k: masks[k]() for k in pairs}
 
 
-def _bias_module(n_layers: int, pairs: Sequence[str]) -> Any:
+def _bias_module(
+    n_layers: int, pairs: Sequence[str], n_heads: int | None = None
+) -> Any:
     import torch
     from torch import nn
 
+    shape = (n_layers,) if n_heads is None else (n_layers, n_heads)
+
     class SeriesBias(nn.Module):
-        """Per layer, the bias of each kind of pair, fp32."""
+        """Per layer, or per layer and head, each kind of pair's bias, fp32."""
 
         def __init__(self) -> None:
             super().__init__()
             self.pairs = tuple(pairs)
+            self.per_head = n_heads is not None
             for name in self.pairs:
-                zero = torch.zeros(n_layers, dtype=torch.float32)
+                zero = torch.zeros(shape, dtype=torch.float32)
                 setattr(self, name, nn.Parameter(zero))
 
         def forward(self, layer: int) -> Any:
-            """Return layer `layer`'s bias of each pair, `[pairs]`."""
+            """Return layer `layer`'s bias of each pair.
+
+            `[pairs]`, or `[pairs, heads]` per head.
+            """
             return torch.stack([getattr(self, n)[layer] for n in self.pairs])
 
     return SeriesBias()
@@ -237,11 +249,14 @@ def needs_rows(model: Any) -> bool:
     return has_bias(model) or place_scale.installed(model)
 
 
-def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
+def attach(
+    model: Any, pairs: Sequence[str] = PAIRS, per_head: bool = False
+) -> None:
     """Add a zero bias of each of `pairs` to a model.
 
-    One value per layer for each of `pairs`, in fp32 whatever the model's
-    dtype, in place of an empty bias, and the group attention
+    One value per layer for each of `pairs`, or with `per_head` one per
+    layer and attention head, in fp32 whatever the model's dtype, in
+    place of an empty bias, and the group attention
     (`group_attention.install`) if it has none.
 
     Raises
@@ -255,7 +270,8 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
     if model_pairs(model):
         raise ValueError("the model already has the series bias")
     pairs = chosen(pairs) if pairs else ()
-    module = _bias_module(model.config.num_layers, pairs)
+    heads = model.config.num_heads if per_head else None
+    module = _bias_module(model.config.num_layers, pairs, heads)
     weight = next(model.input_patch_embedding.parameters())
     setattr(model, BIAS_MODULE, module.to(weight.device))
     if not hasattr(model, STATE):
@@ -339,14 +355,35 @@ def pairs_in(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(p for p in PAIRS if p in found)
 
 
+def adapter_per_head(adapter: Path | str) -> bool:
+    """Whether an adapter's bias holds a value per layer and head.
+
+    Read from its saved tensors' shapes: `[layers, heads]` per head,
+    `[layers]` otherwise. False for an adapter without the bias.
+    """
+    from safetensors import safe_open
+
+    if not adapter_has_bias(adapter):
+        return False
+    path = Path(adapter) / "adapter_model.safetensors"
+    with safe_open(str(path), framework="pt") as f:
+        return any(
+            len(f.get_slice(k).get_shape()) == 2
+            # safe_open is not a mapping.
+            for k in f.keys()  # noqa: SIM118
+            if BIAS_MODULE in k
+        )
+
+
 def attach_for(model: Any, adapter: Path | str) -> bool:
     """Attach the bias an adapter holds, with its pairs; return whether.
 
-    So PEFT then loads the adapter's trained values (`load_adapter`).
+    Per head where the adapter's is (`adapter_per_head`), so PEFT then
+    loads the adapter's trained values (`load_adapter`).
     """
     if not adapter_has_bias(adapter):
         return False
-    attach(model, adapter_pairs(adapter))
+    attach(model, adapter_pairs(adapter), adapter_per_head(adapter))
     return True
 
 
@@ -355,6 +392,13 @@ def model_pairs(model: Any) -> tuple[str, ...]:
     base = _base(model)
     module = None if base is None else getattr(base, BIAS_MODULE, None)
     return module.pairs if module is not None else ()
+
+
+def model_per_head(model: Any) -> bool:
+    """Whether a model's series bias holds a value per layer and head."""
+    base = _base(model)
+    module = None if base is None else getattr(base, BIAS_MODULE, None)
+    return bool(module is not None and getattr(module, "per_head", False))
 
 
 def load_adapter(model: Any, adapter: Path | str) -> Any:
