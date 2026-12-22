@@ -312,7 +312,7 @@ Zenodo holds the archival copy, as four records, each with its own concept DOI.
 
 | Record | Made by | Holds | New version when |
 |---|---|---|---|
-| Simulations | `task workflow:publish-zenodo WHAT=sims` | every round of the current grid (validation, training and test), one `sims-r<N>.tar` per round, about 72 MB each | the grid file changes |
+| Simulations | `task workflow:publish-zenodo WHAT=sims` | the current grid's training and validation rounds, one `sims-r<N>.tar` per round, about 72 MB each. The test round is left out, and not read, unless `TEST_ROUND=1` | the grid file changes, or the test round joins |
 | Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs`, one `checkpoints-<run>.tar` per run, with its settings, training data record, validation losses and the run's reported checkpoint | a run's checkpoints change |
 | Paper outputs | `task workflow:publish-zenodo WHAT=outputs` | each staged paper set, as `paper-<set>.tar.gz` | a set changes |
 | Code | Zenodo's GitHub integration | the repository at each tagged GitHub release | a release is tagged |
@@ -321,7 +321,7 @@ Each data record also holds a README, which names the grid, the rounds' roles an
 Its metadata links the repository, the code's DOI and the other records' DOIs.
 The Hugging Face model card links the checkpoints record.
 
-- The records' creators, licence (CC-BY-4.0), links and ids are in `workflow/zenodo.yaml`.
+- The records' creators, licences, links and ids are in `workflow/zenodo.yaml`. The simulations and paper outputs are CC-BY-4.0, and the checkpoints Apache-2.0, as Chronos-3 is.
 - A record is new, or a new version of the record `workflow/zenodo.yaml` names when its version differs. A record that already holds the version is refused.
 - `sims` refuses a round with an unrecorded batch and a retired grid's round, `checkpoints` a run with no reported checkpoint, and `outputs` a set not staged.
 - The files are written to `<ROOT>/zenodo/<WHAT>/` first.
@@ -329,7 +329,7 @@ The Hugging Face model card links the checkpoints record.
 - The token is `ZENODO_TOKEN` in `config/local.env`, never committed: a personal access token with the `deposit:write` and `deposit:actions` scopes. `ZENODO_SANDBOX=1` deposits on sandbox.zenodo.org instead, with a sandbox token.
 - Once published, the task prints the record id and concept DOI to copy into `workflow/zenodo.yaml`, and the paper's data availability statement cites the DOI.
 
-To publish the simulations once rounds 69 to 80 are complete on the rounds host:
+To publish the simulations once every round but the test round is complete on the rounds host:
 
 ```sh
 task workflow:publish-zenodo WHAT=sims DRY_RUN=1   # check the rounds and the files

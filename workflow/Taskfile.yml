@@ -241,10 +241,11 @@ tasks:
 
   # Zenodo records (workflow/README.md, "Zenodo records"): the archival
   # copy. WHAT=sims, checkpoints or outputs; a draft unless PUBLISH=1,
-  # nothing uploaded with DRY_RUN=1. Only the value 1 counts.
+  # nothing uploaded with DRY_RUN=1. WHAT=sims leaves the grid's test round
+  # out unless TEST_ROUND=1. Only the value 1 counts.
   publish-zenodo:
     dir: ..
-    desc: "Deposit Zenodo record WHAT (sims: every round of the grid; checkpoints: every checkpoint of each trained run; outputs: the staged paper sets), new or as a new version of the record in workflow/zenodo.yaml, refusing an incomplete round, a retired grid or a run with no reported checkpoint (writes to Zenodo with ZENODO_TOKEN, ZENODO_SANDBOX=1 for the sandbox; a draft unless PUBLISH=1, DRY_RUN=1 to preview)"
+    desc: "Deposit Zenodo record WHAT (sims: the grid's training and validation rounds, and its test round only with TEST_ROUND=1; checkpoints: every checkpoint of each trained run; outputs: the staged paper sets), new or as a new version of the record in workflow/zenodo.yaml, refusing an incomplete round, a retired grid or a run with no reported checkpoint (writes to Zenodo with ZENODO_TOKEN, ZENODO_SANDBOX=1 for the sandbox; a draft unless PUBLISH=1, DRY_RUN=1 to preview)"
     requires:
       vars: [WHAT]
     cmds:
@@ -252,6 +253,7 @@ tasks:
         uv run python workflow/scripts/publish_zenodo.py {{.WHAT}}
         {{if eq (.PUBLISH | default "0") "1"}}--publish{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+        {{if eq (.TEST_ROUND | default "0") "1"}}--test-round{{end}}
 
 
   release-checkpoint:
