@@ -32,16 +32,18 @@ def test_each_readme_cites_from_its_cff(cff):
     assert citations.readme_section(cff) in text
 
 
-def test_the_foundation_work_names_charlotte_holt():
-    for cff in (
-        ROOT / "packages" / "nowcastfoundation" / "CITATION.cff",
-        ROOT / "paper" / "CITATION.cff",
-    ):
-        names = [
-            a["family-names"]
-            for a in yaml.safe_load(cff.read_text())["authors"]
-        ]
-        assert "Holt" in names, cff
+def test_every_citation_names_the_authors_in_order():
+    want = [("Holt", "Charlotte"), ("Schmid", "Nina"), ("Abbott", "Sam")]
+    for cff in (ROOT / "CITATION.cff", *citations.subprojects()):
+        authors = yaml.safe_load(cff.read_text())["authors"]
+        got = [(a["family-names"], a["given-names"]) for a in authors]
+        assert got == want, cff
+    zenodo = yaml.safe_load((ROOT / "workflow/zenodo.yaml").read_text())
+    names = [f"{family}, {given}" for family, given in want]
+    assert [c["name"] for c in zenodo["creators"]] == names
+    bibtex = f"author = {{{' and '.join(names)}}}"
+    for page in ("README.md", "docs/citation.md"):
+        assert bibtex in (ROOT / page).read_text(), page
 
 
 def test_the_root_points_to_each_subproject():
