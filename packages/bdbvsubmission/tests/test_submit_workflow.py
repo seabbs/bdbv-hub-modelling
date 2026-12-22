@@ -203,6 +203,12 @@ def test_chronos_reads_the_stored_forecast_and_never_forecasts() -> None:
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
     assert "--group chronos" not in runs
     assert "artifact.py fetch output/fit-store\n" in runs + "\n"
+    # The HPC's base forecast is in the round's release, read after the
+    # fetch, which would replace it.
+    fetch = runs.index("artifact.py fetch output/fit-store")
+    add = runs.index("-m bdbvhub.store.round_forecast")
+    assert runs.index("steps/pin_finetuned.sh") < fetch < add
+    assert '[ -n "$BDBV_CHRONOS_ROUND" ]' in runs
     # The checkpoint of the size await-fits chose: the HPC's base
     # forecast of the round's release, or the small one CI made.
     (pin,) = [

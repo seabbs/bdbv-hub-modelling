@@ -171,3 +171,64 @@ def test_the_fine_tuned_forecast_is_waited_for_at_its_own_key(
     (call,) = calls.read_text().splitlines()
     assert "--models foundation" in call
     assert "--usable" not in call
+
+
+def test_each_fetch_adds_the_hpc_s_forecast_when_the_round_is_at_base(
+    tmp_path: Path,
+) -> None:
+    # The fetch replaces the store, so the forecast the round's release
+    # holds is added again after it, and its message is not read as the
+    # count of missing fits.
+    release = "foundation-hub-submission-2026-12-26"
+    calls = tmp_path / "calls.log"
+    cli = tmp_path / "fake_cli.sh"
+    cli.write_text(
+        "while [ $# -gt 0 ]; do\n"
+        '  [ "$1" = --out ] && out=$2; [ "$1" = --store ] && store=$2\n'
+        "  shift\n"
+        "done\n"
+        'if [ -f "$store/added" ]; then echo \'{"include": []}\' > "$out"\n'
+        'else echo \'{"include": [{"model": "foundation"}]}\' > "$out"; fi\n'
+    )
+    add = tmp_path / "fake_add.sh"
+    add.write_text(
+        f'echo "$*" >> {calls}\nmkdir -p "$2"\ntouch "$2/added"\n'
+        'echo "Base forecast added"\n'
+    )
+    # No store artifact: `gh api` lists none.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text("#!/bin/sh\necho '{\"artifacts\": []}'\n")
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "WORK": str(tmp_path / "work"),
+        "CI_DIR": str(SCRIPT.parents[1]),
+        "FORECAST_CLI": f"bash {cli}",
+        "ROUND_FORECAST_CLI": f"bash {add}",
+        "GITHUB_REPOSITORY": "o/r",
+        "EXACT_MODELS": "foundation",
+        "AS_OF": "2026-12-20",
+        "BDBV_CHRONOS_ROUND": f"2026-12-20={release}",
+        "DISPATCH": "false",
+    }
+
+    def wait() -> str:
+        run = subprocess.run(
+            ["bash", str(SCRIPT)], cwd=tmp_path, env=env,
+            capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        assert run.returncode == 0, run.stderr
+        return run.stdout
+
+    assert "Every candidate's fit at 2026-12-20" in wait()
+    assert calls.read_text().splitlines() == [
+        f"--store output/fit-store --pin 2026-12-20={release}"
+    ]
+    # At the small size nothing is added.
+    calls.write_text("")
+    env["BDBV_CHRONOS_ROUND"] = ""
+    assert "1 candidate fit(s)" in wait()
+    assert calls.read_text() == ""

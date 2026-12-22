@@ -2,8 +2,10 @@
 # Pin the fine-tuned checkpoint whose stored forecast a hub round submits.
 #
 # Base: the round's own release, foundation-hub-submission-<reference
-# date>, when the fit store holds the HPC's base forecast of it at the
-# round's origin (`bdbvhub fit-store round-size`). Otherwise the small
+# date>, when it holds the HPC's base forecast at the round's origin, for
+# this code and data. That is added to the fetched store
+# (`round_forecast` in lib.sh), where `bdbvhub fit-store round-size` finds
+# it. Otherwise the small
 # size (`bdbvhub.store.store.FALLBACK_SIZE`), whose run's checkpoint CI's
 # fit store forecasts with. The hub model id is the same either way; the
 # stored forecast's checkpoint.json records which made it.
@@ -23,6 +25,9 @@ source "$(dirname "$0")/lib.sh"
 tag=$(cli finetuned-checkpoint --round "$REFERENCE_DATE") || tag=""
 size=${SIZE:-}
 if [ -z "$size" ]; then
+  if [ -n "$tag" ]; then
+    round_forecast "${STORE:-output/fit-store}" "$AS_OF=$tag"
+  fi
   size=$(BDBV_CHRONOS_ROUND=${tag:+$AS_OF=$tag} cli fit-store round-size \
     --store "${STORE:-output/fit-store}" --origin "$AS_OF")
 fi

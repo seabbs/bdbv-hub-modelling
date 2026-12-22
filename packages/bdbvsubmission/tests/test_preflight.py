@@ -454,6 +454,13 @@ def test_foundation_release_with_every_asset_is_ok() -> None:
     assert runner.gh_calls()[0][4:6] == ["-R", REPO]
 
 
+def test_the_hpc_s_forecast_beside_the_checkpoint_is_no_gap() -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, (*ASSETS, "foundation-forecast-2026-12-20-0f.json.gz"))
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=False)
+    assert check.status == "ok"
+
+
 def test_missing_foundation_release_names_the_command() -> None:
     runner = FakeRunner(real_git=False)
     release(runner, None)

@@ -26,6 +26,9 @@
 #                     names a fit-store-scratch* store)
 #   STORE             where to fetch the store (default output/fit-store)
 #   POLL_SECONDS      between checks (default 120)
+#   BDBV_CHRONOS_ROUND  <origin>=<release> when the round submits the HPC's
+#                     base forecast (pin_finetuned.sh), which each fetch
+#                     adds from the release (round_forecast in lib.sh)
 #   SKIP_FETCH=true   use STORE as it is (the dry run)
 #
 # Writes $WORK/await/missing.json, the fits still missing. Exits 0 unless
@@ -50,6 +53,10 @@ missing() {
   if [ "${SKIP_FETCH:-false}" != true ]; then
     rm -rf "$store"
     FIT_STORE=$name fit_store fetch "$store"
+    # At base, the HPC's forecast is in the round's release, not the store.
+    if [ -n "${BDBV_CHRONOS_ROUND:-}" ]; then
+      round_forecast "$store" "$BDBV_CHRONOS_ROUND" >&2
+    fi
   fi
   : > "$out/plan.log"
   local files=()

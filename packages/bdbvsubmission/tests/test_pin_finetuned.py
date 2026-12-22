@@ -19,7 +19,12 @@ TAG = f"foundation-hub-submission-{ROUND}"
 
 
 def _run(
-    tmp_path: Path, *, release: bool, stored: str, size: str = ""
+    tmp_path: Path,
+    *,
+    release: bool,
+    stored: str,
+    size: str = "",
+    add_exit: int = 0,
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str]:
     """Run the step; return it, the env it set and its `size` output.
 
@@ -36,12 +41,15 @@ def _run(
         f"  'fit-store round-size') echo {stored} ;;\n"
         "esac\n"
     )
+    adds = tmp_path / "fake_add.sh"
+    adds.write_text(f'echo "add $*" >> {calls}\nexit {add_exit}\n')
     env_file, out_file = tmp_path / "env", tmp_path / "out"
     env = {
         **os.environ,
         "WORK": str(tmp_path / "work"),
         "CI_DIR": str(SCRIPT.parents[1]),
         "FORECAST_CLI": f"bash {cli}",
+        "ROUND_FORECAST_CLI": f"bash {adds}",
         "AS_OF": AS_OF,
         "REFERENCE_DATE": ROUND,
         "GITHUB_ENV": str(env_file),
@@ -104,3 +112,24 @@ def test_base_without_the_round_s_release_fails(tmp_path: Path) -> None:
     res, _, _ = _run(tmp_path, release=False, stored="base", size="base")
     assert res.returncode == 1
     assert TAG.removesuffix(ROUND) in res.stdout + res.stderr
+
+
+def test_the_release_s_forecast_is_added_before_the_size_is_chosen(
+    tmp_path: Path,
+) -> None:
+    _run(tmp_path, release=True, stored="base")
+    log = (tmp_path / "log").read_text().splitlines()
+    add = f"add --store output/fit-store --pin {AS_OF}={TAG}"
+    size = next(i for i, x in enumerate(log) if "round-size" in x)
+    assert log.index(add) < size
+
+
+def test_no_release_has_no_forecast_to_add(tmp_path: Path) -> None:
+    _run(tmp_path, release=False, stored="tiny")
+    assert "add " not in (tmp_path / "log").read_text()
+
+
+def test_a_failed_look_for_the_forecast_falls_back(tmp_path: Path) -> None:
+    res, env, _ = _run(tmp_path, release=True, stored="tiny", add_exit=1)
+    assert res.returncode == 0, res.stderr
+    assert env["CHRONOS_SIZE"] == "tiny"
