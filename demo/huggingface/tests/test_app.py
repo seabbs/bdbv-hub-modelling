@@ -1,0 +1,115 @@
+"""The Space's page: what a run gives back, and what it keeps and logs."""
+
+import io
+import logging
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from test_model import simulated
+
+import app
+import model
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    def forecast(tri, ahead, size):
+        del size
+        dates = pd.date_range(tri.dates[-3], periods=3 + ahead)
+        return pd.DataFrame(
+            [
+                (p, d, "nowcast" if s <= 0 else "forecast", s, q, 10 * q)
+                for p in tri.places
+                for s, d in enumerate(dates, start=-2)
+                for q in model.LEVELS
+            ],
+            columns=list(model.COLUMNS),
+        )
+
+    monkeypatch.setattr(model, "forecast", forecast)
+
+
+EXAMPLE = app.example("simulated-daily")
+
+
+def test_a_run_gives_a_plot_a_table_and_a_csv(quick):
+    message, figure, table, text = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    assert "10 May 2026" in message
+    assert figure.data
+    # Three nowcast days and two weeks ahead.
+    assert len(table) == 17
+    out = pd.read_csv(io.StringIO(text))
+    assert list(out.columns) == list(model.COLUMNS)
+    assert len(out) == 17 * len(model.LEVELS)
+
+
+def test_bad_data_gives_its_message_and_nothing_else():
+    message, *rest = app.run("a,b\n1,2", app.NEW, 2, "Tiny")
+    assert "Missing column" in message
+    assert rest == [None, None, ""]
+
+
+def test_a_place_name_is_shown_as_text_not_markup(quick):
+    text = EXAMPLE.splitlines()
+    rows = [f"{r},<img src=x onerror=alert(1)>" for r in text[1:]]
+    out = app.run("\n".join([text[0] + ",location", *rows]), app.NEW, 1, "Tiny")
+    assert "<img" not in out[0]
+    assert "<img" not in out[1].to_json()
+
+
+def test_a_failure_neither_shows_nor_logs_the_data(monkeypatch, caplog):
+    def fail(*_):
+        raise RuntimeError("secret-place 123")
+
+    monkeypatch.setattr(model, "forecast", fail)
+    with caplog.at_level(logging.DEBUG):
+        message, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    assert "secret-place" not in message + caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+def test_the_page_says_what_happens_to_data_and_what_it_is_not_for():
+    text = app.ABOUT + app.DATA
+    for words in ("not saved", "identif", "simulated outbreaks", "decisions"):
+        assert words in text
+
+
+def test_the_front_matter_matches_the_code():
+    import yaml
+
+    here = Path(app.__file__).parent
+    front = yaml.safe_load((here / "README.md").read_text().split("---")[1])
+    assert front["sdk"] == "gradio"
+    assert (here / front["app_file"]).is_file()
+    assert f"gradio=={front['sdk_version']}" in (
+        here / "requirements-dev.txt"
+    ).read_text()
+    preloaded = " ".join(front["preload_from_hub"])
+    for pin in model.CHECKPOINTS.values():
+        assert pin.repo in front["models"]
+        assert pin.revision in preloaded
+    from nowcastfoundation.backends import chronos3
+
+    for size in model.CHECKPOINTS:
+        assert chronos3.REVISIONS[size] in preloaded
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(app.EXAMPLES.values()))
+def test_each_example_runs_from_text_to_csv(name):
+    message, figure, table, text = app.run(
+        app.example(name), app.NEW, 2, "Tiny"
+    )
+    assert "Nowcast" in message
+    assert figure.data
+    assert len(table)
+    out = pd.read_csv(io.StringIO(text))
+    assert (out["value"] >= 0).all()
+
+
+@pytest.mark.slow
+def test_two_places_run_end_to_end():
+    tri = simulated()
+    out = model.forecast(tri, 7, "tiny")
+    assert set(out["location"]) == {"A", "B"}
