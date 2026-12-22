@@ -814,14 +814,16 @@ def finetuned_checkpoint(path: Path | str = FINETUNED_CONFIG) -> Checkpoint:
     """Return the checkpoint the fine-tuned models load, from its source.
 
     `source` in `path` is one of `FINETUNED_SOURCES`: `huggingface`
-    reads `[huggingface] repo` at `revision` (`hub_checkpoint`) and checks
-    its settings hash against the pinned `[huggingface] hash`, `github`
-    the release `hash` names (`resolve_checkpoint`), `local` the training
-    segment folder `local` (`local_checkpoint`). `FINETUNED_ENV`, when
-    set, overrides the file with a segment folder or a settings hash, as a
-    run pins the checkpoint it resolved once; a hash is read from the Hub
-    when the configured Hub revision holds it, else from its release.
-    Every source is checked against the adapter's SHA-256.
+    reads the `repo` of the size forecasts run at
+    (`[huggingface.<size>]`, `backends.chronos3.size_setting`) at its
+    `revision` (`hub_checkpoint`) and checks its settings hash against the
+    `hash` pinned there, `github` the release `hash` names
+    (`resolve_checkpoint`), `local` the training segment folder `local`
+    (`local_checkpoint`). `FINETUNED_ENV`, when set, overrides the file
+    with a segment folder or a settings hash, as a run pins the checkpoint
+    it resolved once; a hash is read from the Hub when the configured Hub
+    revision holds it, else from its release. Every source is checked
+    against the adapter's SHA-256.
 
     Parameters
     ----------
@@ -844,12 +846,13 @@ def finetuned_checkpoint(path: Path | str = FINETUNED_CONFIG) -> Checkpoint:
     conf = tomllib.loads(Path(path).read_text())
     source = str(conf.get("source", "github"))
     if source == "huggingface":
-        hub = conf.get("huggingface", {})
+        size = backend3.size_setting()
+        hub = conf.get("huggingface", {}).get(size, {})
         for key in ("repo", "revision", "hash"):
             if not hub.get(key):
                 raise ValueError(
-                    f"source is huggingface, but [huggingface] {key} in "
-                    f"{path} is empty."
+                    f"source is huggingface, but [huggingface.{size}] {key} "
+                    f"in {path} is empty."
                 )
         checkpoint = hub_checkpoint(str(hub["repo"]), str(hub["revision"]))
         want = str(hub["hash"]).removeprefix(SLOTS_PREFIX)
@@ -857,7 +860,7 @@ def finetuned_checkpoint(path: Path | str = FINETUNED_CONFIG) -> Checkpoint:
             raise ValueError(
                 f"{hub['repo']}@{hub['revision']} holds the checkpoint "
                 f"{checkpoint.hash}, not the pinned {hub['hash']} "
-                f"([huggingface] hash in {path})."
+                f"([huggingface.{size}] hash in {path})."
             )
         if not pinned or pinned == checkpoint.hash:
             return checkpoint

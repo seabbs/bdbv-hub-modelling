@@ -204,7 +204,7 @@ tasks:
 
   publish-hf:
     dir: ..
-    desc: "Publish checkpoint CK (for example CK=n6400) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN and [huggingface] repo); a checkpoint not saved yet is never trained"
+    desc: "Publish checkpoint CK (for example CK=n6400) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN; to the repository of the checkpoint's size, [huggingface.<size>] repo); a checkpoint not saved yet is never trained"
     requires:
       vars: [CK]
     vars:
@@ -268,7 +268,7 @@ tasks:
 
   release-hf:
     dir: ..
-    desc: "Build the Hugging Face Hub repository of the checkpoint RUN reports (staged), <checkpoint>/huggingface/ with its adapter, settings, sha256sums.txt and model card, and upload it to [huggingface] repo in packages/nowcastfoundation/config/finetune.toml as the revision tagged with its spec (needs HF_TOKEN from the environment; DRY_RUN=1 builds only)"
+    desc: "Build the Hugging Face Hub repository of the checkpoint RUN reports (staged), <checkpoint>/huggingface/ with its adapter, settings, sha256sums.txt and model card, and upload it to its size's repository ([huggingface.<size>] repo in packages/nowcastfoundation/config/finetune.toml) as the revision tagged with its spec (needs HF_TOKEN from the environment; DRY_RUN=1 builds only)"
     requires:
       vars: [RUN]
     cmds:

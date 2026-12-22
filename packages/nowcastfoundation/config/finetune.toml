@@ -1,11 +1,11 @@
 # Where the fine-tuned Chronos-3 checkpoint the fine-tuned models
 # (`foundation`, `foundation_baselinenowcast`) load is read
 # from (`nowcastfoundation.forecaster.finetuned_checkpoint`):
-# "huggingface" reads [huggingface] `repo` at its pinned `revision`, cached
-# by huggingface_hub, and refuses it unless its settings hash is the pinned
-# [huggingface] `hash`; "github" the release `hash` names; "local" the
-# training segment folder `local`. Every source is checked against the
-# adapter's SHA-256. GitHub while no Hub repository is set.
+# "huggingface" reads the size's [huggingface.<size>] `repo` at its pinned
+# `revision`, cached by huggingface_hub, and refuses it unless its settings
+# hash is the pinned `hash` there; "github" the release `hash` names;
+# "local" the training segment folder `local`. Every source is checked
+# against the adapter's SHA-256. GitHub while no Hub revision is pinned.
 source = "github"
 
 # The GitHub release of the checkpoint
@@ -107,16 +107,28 @@ sha256 = "c3e91b3ca90245fc55da04524976ac2b66fda1995ff476b173d23cdff159f249"
 truth_delay = 40
 validation_weeks = 8
 
-# The Hugging Face Hub repository (`<owner>/<name>`) of the fine-tuned
-# Chronos-3 adapter, the revision (a tag or a commit hash) pinned for
-# `source = "huggingface"`, and the settings hash of the checkpoint that
-# revision must hold (`<hash>` or its spec, `slots-<hash>`). Empty until
-# the repository is chosen and a checkpoint published. `task
-# workflow:release-hf RUN=<run>` uploads a run's reported checkpoint to
-# `repo` as the revision tagged with its spec, `slots-<hash>`, which is
+# The Hugging Face Hub repositories (`<owner>/<name>`) of the fine-tuned
+# Chronos-3 adapters, one per size: `repo`, the revision (a tag or a
+# commit hash) pinned for `source = "huggingface"`, and the settings hash
+# of the checkpoint that revision must hold (`<hash>` or its spec,
+# `slots-<hash>`). The forecasts read the table of the size they run at
+# (CHRONOS_SIZE, base by default). `task workflow:release-hf RUN=<run>`
+# uploads a run's reported checkpoint to the `repo` of the checkpoint's
+# own size as the revision tagged with its spec, `slots-<hash>`, which is
 # what `revision` and `hash` then pin; `publish_hf` (rules/publish.smk)
-# uploads one checkpoint folder.
-[huggingface]
-repo = ""
+# uploads one checkpoint folder. `revision` and `hash` are empty until a
+# checkpoint is pinned.
+[huggingface.tiny]
+repo = "seabbs/chronos-3-tiny-nowcast"
+revision = ""
+hash = ""
+
+[huggingface.mini]
+repo = "seabbs/chronos-3-mini-nowcast"
+revision = ""
+hash = ""
+
+[huggingface.base]
+repo = "seabbs/chronos-3-base-nowcast"
 revision = ""
 hash = ""

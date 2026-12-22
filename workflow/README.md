@@ -271,7 +271,7 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 | Task | Uploads to | Uploads |
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, validation losses and `sha256sums.txt` |
-| `task workflow:release-hf RUN=<run>` | `[huggingface] repo`, revision `slots-<hash>` | the run's selected checkpoint as a Hugging Face Hub repository: the Chronos-3 LoRA adapter (its series biases are in its weights), `settings.json`, `sha256sums.txt` and a model card naming the base model (`amazon/chronos-3-<size>`), the recipe, the settings hash, the training data, the licence and the citation. It needs `HF_TOKEN` in the environment, never stored. `DRY_RUN=1` builds `<checkpoint>/huggingface/` only. A published revision is never moved, and a real-data checkpoint is refused |
+| `task workflow:release-hf RUN=<run>` | the checkpoint's size's repository, `[huggingface.<size>] repo`, revision `slots-<hash>` | the run's selected checkpoint as a Hugging Face Hub repository: the Chronos-3 LoRA adapter (its series biases are in its weights), `settings.json`, `sha256sums.txt` and a model card naming the base model (`amazon/chronos-3-<size>`), the recipe, the settings hash, the training data and its Hub dataset, the licence and the citation. It needs `HF_TOKEN` in the environment, never stored. `DRY_RUN=1` builds `<checkpoint>/huggingface/` only. A published revision is never moved, and a real-data checkpoint is refused |
 | `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
@@ -287,7 +287,8 @@ The shared code is `nowcastutils.endpoints`, run by `workflow/scripts/release_en
 The hub submission's round releases (`.github/workflows/submit.yml`) and the Site workflow's `paper-build` release are made on CI.
 
 GitHub releases stay the source the fine-tuned models load from (`source = "github"` in `packages/nowcastfoundation/config/finetune.toml`).
-To load from the Hugging Face Hub instead, set `[huggingface] repo`, run `task workflow:release-hf RUN=finetuned`, then pin `revision` and `hash` to the uploaded checkpoint's spec and set `source = "huggingface"`.
+To load from the Hugging Face Hub instead, run `task workflow:release-hf RUN=finetuned`, then pin `revision` and `hash` in `[huggingface.base]` to the uploaded checkpoint's spec and set `source = "huggingface"`.
+Each Chronos-3 size has a repository, revision and hash of its own (`[huggingface.tiny]`, `[huggingface.mini]` and `[huggingface.base]`), and forecasts read those of the size they run at.
 The loader reads each file at the pinned revision and refuses a revision whose settings hash is not the pinned one.
 
 A machine can opt in to releasing each run's reported checkpoint as it is staged, with `AUTO_RELEASE` in `config/local.env`.
@@ -526,7 +527,7 @@ Nothing is uploaded.
 - `verify_checkpoint`: the checkpoint's hash recomputes from its commit (`finetune-verify`).
 - `publish_checkpoint`: stages the checkpoint under the local root as `checkpoint-slots-<hash>` or `checkpoint-<hash>`, with its `sha256sums.txt`. Its validation losses join it once scored.
 - `ft_check_release`: a staged checkpoint's BDBV check page (`<ck>/ft-check.done`).
-- `publish_hf`: opt-in. Writes a verified checkpoint's adapter, settings, `sha256sums.txt` and model card to `<ck>/huggingface/`, and uploads it to `[huggingface] repo` (`finetune.toml`) with the token `HF_TOKEN`. With `huggingface.dry_run` or no repository it only writes the folder.
+- `publish_hf`: opt-in. Writes a verified checkpoint's adapter, settings, `sha256sums.txt` and model card to `<ck>/huggingface/`, and uploads it to its size's repository (`[huggingface.<size>] repo` in `finetune.toml`) with the token `HF_TOKEN`. With `huggingface.dry_run` it only writes the folder. A real-data checkpoint is refused.
 - `publish`: every saved checkpoint staged.
 
 </details>
