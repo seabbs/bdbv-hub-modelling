@@ -247,6 +247,41 @@ def test_checkpoints_is_one_archive_per_run(pz, tmp_path):
     assert record.version.startswith("runs-")
 
 
+def _real(root):
+    """Add a run trained on real data; return its config."""
+    _run(root, "finetuned", {100: "aaa"}, 100)
+    _run(root, "realdata", {100: "ddd"}, 100)
+    path = root / "runs" / "realdata" / "train" / "n100" / "settings.json"
+    path.write_text(json.dumps({"hash": "ddd", "data": "real"}))
+    return _config(
+        root,
+        train_runs=["finetuned", "realdata"],
+        runs={"finetuned": {}, "realdata": {"data": "real"}},
+    )
+
+
+def test_a_real_data_run_is_left_out_unless_asked_for(pz, tmp_path):
+    config = _real(tmp_path)
+    record = pz.checkpoints_record(config, tmp_path, tmp_path / "out")
+    names = [p.name for p in record.files]
+    assert "checkpoints-realdata.tar" not in names
+    assert "realdata" not in record.description
+    readme = (tmp_path / "out" / "README.md").read_text()
+    assert "| realdata |" not in readme
+    assert "real data are not in this record" in readme
+    asked = pz.checkpoints_record(
+        config, tmp_path, tmp_path / "all", real_data=True
+    )
+    assert "checkpoints-realdata.tar" in [p.name for p in asked.files]
+    assert asked.version != record.version
+
+
+def test_a_real_checkpoint_in_another_run_is_refused(pz, tmp_path):
+    config = {**_real(tmp_path), "runs": {}}
+    with pytest.raises(SystemExit, match="real data"):
+        pz.checkpoints_record(config, tmp_path, tmp_path / "out")
+
+
 def test_a_run_with_no_reported_checkpoint_is_refused(pz, tmp_path):
     _run(tmp_path, "finetuned", {100: "aaa"}, 100)
     _run(tmp_path, "nobiases", {100: "ccc"}, None)
