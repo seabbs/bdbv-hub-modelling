@@ -56,7 +56,7 @@ rule ebola_reference_skill:
             f"{f}.done" for f in ebola_reference_folders(ebola_reference_size(wc.ref))
         ],
     output:
-        f"{CACHE}/ebola-skill/{{ref}}.csv",
+        table=f"{CACHE}/ebola-skill/{{ref}}.csv",
         scores=f"{CACHE}/ebola-scores/{{ref}}.csv.gz",
     log:
         f"{CACHE}/log/ebola-skill-{{ref}}.log",
@@ -84,7 +84,7 @@ rule ebola_reference_skill:
         reference=EBOLA["reference"],
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "
-        "--data {params.data} --out {output[0]} "
+        "--data {params.data} --out {output.table} "
         "--save-scores {output.scores} "
         "--reference {params.reference} "
         "{params.folders} > {log} 2>&1"

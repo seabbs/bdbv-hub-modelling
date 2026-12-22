@@ -552,6 +552,21 @@ def test_cached_reference_scores_give_the_same_skill_row_for_row(
         pd.testing.assert_frame_equal(new, old, check_exact=True)
 
 
+def test_checkpoints_scored_alone_give_the_skill_of_scoring_them_together(
+    scored, tmp_path
+):
+    from bdbvhub import devskill, devunit
+
+    refs, checkpoints, config = scored
+    old = devunit.skill(refs, checkpoints, FIXTURE_DATA, config=config)
+    stored = devskill.reference_scores(
+        refs, FIXTURE_DATA, tmp_path / "s.csv.gz", config=config
+    )
+    new = devskill.skill(stored, checkpoints, FIXTURE_DATA, config=config)
+    assert set(checkpoints) < set(new["model"])
+    pd.testing.assert_frame_equal(new, old, check_exact=True)
+
+
 def test_the_references_skill_is_unchanged_by_saving_their_scores(
     scored, tmp_path
 ):

@@ -27,7 +27,6 @@ from bdbvhub.devunit import (
     relabel,
     skill_rows,
 )
-from nowcasteval.nowcast import ReleaseForecasts
 
 __all__ = [
     "SCORED",
@@ -62,33 +61,29 @@ def complete_scores(
     """Return the complete-week scores of folders `parts` and `checkpoints`.
 
     Each checkpoint's folder is named by its key (`relabel`), as
-    `bdbvhub.devunit.skill` scores them. Columns are `SCORED`.
+    `bdbvhub.devunit.skill` names it, and scored alone. Columns are
+    `SCORED`.
     """
     from bdbvhub.ftcheck import BACKTEST_CONFIG, read, release_tasks
-    from nowcasteval import nowcast
+    from nowcasteval.nowcast import resolve_truth_delay, score_releases
 
-    folders = ([read(parts)] if parts else []) + [
+    runs = ([read(parts)] if parts else []) + [
         relabel(read([p]), name) for name, p in checkpoints.items()
     ]
-    if not folders:
+    if not runs:
         return _scored(pd.DataFrame())
     tasks, target, daily, conf = release_tasks(data, config or BACKTEST_CONFIG)
-    run = ReleaseForecasts(
-        **{
-            n: nowcast.stack_parts([getattr(r, n) for r in folders])
-            for n in ReleaseForecasts._NAMES
-        }
+    tasks = development_tasks(tasks, before)
+    delay = resolve_truth_delay(conf, target)
+    scores = [
+        score_releases(tasks, daily, target, run, truth_delay=delay).scores
+        for run in runs
+    ]
+    return pd.concat(
+        [_scored(s.loc[s["target"] == "complete"]) for s in scores if len(s)]
+        or [_scored(pd.DataFrame())],
+        ignore_index=True,
     )
-    scores = nowcast.score_releases(
-        development_tasks(tasks, before),
-        daily,
-        target,
-        run,
-        truth_delay=nowcast.resolve_truth_delay(conf, target),
-    ).scores
-    if not scores.empty:
-        scores = scores.loc[scores["target"] == "complete"]
-    return _scored(scores)
 
 
 def write_scores(scores: pd.DataFrame, out: Path | str) -> Path:
