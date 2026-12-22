@@ -134,6 +134,15 @@ class _Values:
         self.by[group].setdefault(series, [round(v, 4), _count(n)])
 
 
+def checkpoint(run: str, n: Any) -> str | None:
+    """Return a run's checkpoint series, `<run>#<simulations>`.
+
+    None without its simulations, so no bar stands for an unknown one.
+    """
+    got = _count(n)
+    return f"{run}#{got}" if got else None
+
+
 def _german_row(row: Mapping[str, str], rule: str) -> bool:
     return (
         row.get("study") == "germany"
@@ -161,7 +170,7 @@ def german(
             if ck == "zero-shot":
                 series = _reference(row.get("model", ""), r.size, references)
             else:
-                series = f"{r.key}#{_count(row.get('outbreaks'))}"
+                series = checkpoint(r.key, row.get("outbreaks"))
             values.add(
                 f"germany:{row.get('level')}",
                 series,
@@ -177,7 +186,7 @@ def german(
         if series is None and row.get("checkpoint") == "zero-shot":
             series = _reference(row.get("model", ""), None, references)
         elif series is not None and series not in keys:
-            series = f"{series}#{_count(row.get('outbreaks'))}"
+            series = checkpoint(series, row.get("outbreaks"))
         values.add(
             f"germany:{row.get('level')}",
             series,
@@ -214,7 +223,7 @@ def ebola(
             for row in _rows(path):
                 model = row.get("model", "")
                 if model == path.stem:
-                    series = f"{r.key}#{n}"
+                    series = checkpoint(r.key, n)
                 elif model == REFERENCE_MODEL:
                     series = _reference(model, r.size, references)
                 else:
