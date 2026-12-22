@@ -13,7 +13,9 @@ step never do.
 With the biases (`series_bias`), each kind of row pair gets a learned
 value per layer added to the mask, shared by the heads: `delays`, two
 rows of one place; `up`, a child's row reading its parent's; `down`,
-the other way. They move attention and never block a pair. The places
+the other way. Per head (`series_bias.attach`'s `per_head`), each head
+has its own value and the mask one slice per head. They move attention
+and never block a pair. The places
 and parents come from the rows given by `series_bias.assigned`
 (`series_bias.block_rows`). With no biases the mask is upstream's,
 exactly.
@@ -104,7 +106,8 @@ def group_mask(
 
     0 for an observed key of the query's group (`same_group`), plus
     `bias[i]` (one layer's value of the `i`th of `pairs`) where the pair
-    is that one, and the lowest value of `dtype` otherwise.
+    is that one, and the lowest value of `dtype` otherwise. With a bias
+    per head (`bias` of `[pairs, heads]`), `(time, heads, rows, rows)`.
     """
     import torch
 
@@ -113,7 +116,10 @@ def group_mask(
     value = torch.zeros((), dtype=dtype, device=attention_mask.device)
     for i, pair in enumerate((pairs or {}).values()):
         assert bias is not None
-        value = value + bias[i].to(dtype) * pair.to(dtype)
+        b = bias[i].to(dtype)
+        if b.ndim:  # one value per head: (heads, rows, rows)
+            b = b[:, None, None]
+        value = value + b * pair.to(dtype)
     keep = observed & group[None, None]
     # Contiguous keys, as upstream's own mask: SDPA's memory-efficient
     # kernel needs them, and otherwise runs the math kernel's full scores.

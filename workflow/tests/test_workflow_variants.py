@@ -117,11 +117,13 @@ def test_the_bias_heads_pilot_trains_tiny_per_head_and_without_biases():
         "bias-heads-tiny-nobiases",
     ]
     got = flowruns.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    head, none = got["bias-heads-tiny-per-head"], got["bias-heads-tiny-nobiases"]
+    head = got["bias-heads-tiny-per-head"]
+    none = got["bias-heads-tiny-nobiases"]
     for run in (head, none):
         # tiny-finetuned's schedule, stopped at its n1600 checkpoint.
         assert run.ft["size"] == "tiny"
         assert run.ft["outbreaks"] == 8000
         assert run.ft["prefixes"][-1] == 1600
-    assert head.ft["series_bias"] and head.ft["bias_per_head"]
+    assert head.ft["series_bias"]
+    assert head.ft["bias_per_head"]
     assert not none.ft["series_bias"]

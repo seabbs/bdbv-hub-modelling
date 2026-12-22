@@ -6,7 +6,13 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
-from chronos_toy import PER, ragged_inputs, tiny_model, toy_block, two_block_rows  # noqa: E402
+from chronos_toy import (  # noqa: E402
+    PER,
+    ragged_inputs,
+    tiny_model,
+    toy_block,
+    two_block_rows,
+)
 from test_group_attention import _masks  # noqa: E402
 from test_series_bias import predict, toy_rows  # noqa: E402
 
@@ -14,8 +20,8 @@ from nowcastfoundation import series_bias  # noqa: E402
 from nowcastfoundation.finetune import stream  # noqa: E402
 
 
-def _set(model, per_head, seed=3):
-    """Set each pair's bias to random values; per layer, or per head."""
+def _set(model, seed=3):
+    """Set each pair's bias to random values, whatever its shape."""
     gen = torch.Generator().manual_seed(seed)
     module = getattr(model, series_bias.BIAS_MODULE)
     with torch.no_grad():
@@ -45,7 +51,7 @@ def test_a_per_layer_bias_is_not_per_head():
 def test_each_head_gets_its_own_bias(monkeypatch):
     model = tiny_model()
     series_bias.attach(model, per_head=True)
-    _set(model, per_head=True)
+    _set(model)
     seen = _masks(monkeypatch)
     rows = two_block_rows()
     with torch.no_grad(), series_bias.assigned(model, rows):
@@ -70,14 +76,15 @@ def test_each_head_gets_its_own_bias(monkeypatch):
 def test_equal_heads_forecast_as_the_per_layer_bias():
     per_layer = tiny_model()
     series_bias.attach(per_layer)
-    _set(per_layer, per_head=False)
+    _set(per_layer)
     per_head = tiny_model()
     series_bias.attach(per_head, per_head=True)
     a = getattr(per_layer, series_bias.BIAS_MODULE)
     b = getattr(per_head, series_bias.BIAS_MODULE)
     with torch.no_grad():
         for name in a.pairs:
-            getattr(b, name).copy_(getattr(a, name)[:, None].expand_as(getattr(b, name)))
+            shared = getattr(a, name)[:, None]
+            getattr(b, name).copy_(shared.expand_as(getattr(b, name)))
     block = toy_block()
     want = predict(per_layer, block, toy_rows())
     assert torch.allclose(predict(per_head, block, toy_rows()), want, atol=1e-5)
@@ -141,13 +148,13 @@ def test_the_settings_state_a_per_head_bias():
         "encoder layer and attention head, added to the group mask"
     )
     shared = stream.bias_settings(True, 1e-3)["series_bias"]["per"]
-    assert shared == "encoder layer, shared by the heads, added to the group mask"
+    assert (
+        shared == "encoder layer, shared by the heads, added to the group mask"
+    )
 
 
 def test_the_trainer_takes_a_per_head_bias():
     parser = stream.build_parser()
-    args = parser.parse_args(
-        ["sims", "out", "--series-bias", "--bias-per-head"]
-    )
-    assert args.bias_per_head
-    assert not parser.parse_args(["sims", "out"]).bias_per_head
+    base = ["sims", "out", "--validation-seeds", "1", "2", "--series-bias"]
+    assert parser.parse_args([*base, "--bias-per-head"]).bias_per_head
+    assert not parser.parse_args(base).bias_per_head

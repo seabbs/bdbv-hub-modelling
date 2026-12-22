@@ -88,6 +88,9 @@ $defs:
       head_loss: {type: boolean}
       # Only some of the bias's kinds of pair (series_bias.PAIRS); unset,
       # all of them.
+      # A bias value per layer and attention head, as Chronos-2's were,
+      # in place of one per layer shared by the heads; unset, shared.
+      bias_per_head: {type: boolean}
       bias_pairs:
         oneOf:
           - {type: "null"}
