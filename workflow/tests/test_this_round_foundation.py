@@ -52,26 +52,42 @@ def _candidates(root: Path, size: str, tag: str, current: bool = True):
 
 def test_the_page_names_the_size_and_checkpoint_shown(report, tmp_path):
     table = _candidates(tmp_path, "base", TAG)
-    size, note = report.fine_tuned(tmp_path, table, AS_OF)
-    assert size == "base"
+    label, note = report.fine_tuned(tmp_path, table, AS_OF)
+    assert label == "foundation (base)"
     assert "Chronos-3 base" in note
     assert TAG in note
     assert "slots-abc" in note
     assert "older" not in note
+    assert "not built yet" not in note
 
 
-def test_the_small_checkpoint_is_said_to_stand_in(report, tmp_path):
-    table = _candidates(tmp_path, "tiny", "checkpoint-tiny", current=False)
-    size, note = report.fine_tuned(tmp_path, table, AS_OF)
-    assert size == "tiny"
-    assert "no base forecast" in note
+def test_a_later_round_s_forecast_shows_by_itself(report, tmp_path):
+    # Whatever size and release the round's forecast is of.
+    table = _candidates(tmp_path, "large", "foundation-hub-submission-later")
+    label, note = report.fine_tuned(tmp_path, table, AS_OF)
+    assert label == "foundation (large)"
+    assert "foundation-hub-submission-later" in note
+    assert "not built yet" not in note
+
+
+def test_the_fallback_is_labelled_plainly(report, tmp_path):
+    from bdbvhub.store.store import FALLBACK_SIZE
+
+    table = _candidates(tmp_path, FALLBACK_SIZE, "small-run", current=False)
+    label, note = report.fine_tuned(tmp_path, table, AS_OF)
+    assert label == f"foundation ({FALLBACK_SIZE}, fallback)"
+    assert "The round's own fine-tuned forecast is not built yet" in note
+    assert "would submit" in note
     assert "older code" in note
 
 
-def test_no_fine_tuned_forecast_has_no_note(report, tmp_path):
-    table = _candidates(tmp_path, "tiny", "checkpoint-tiny")
+def test_a_forecast_not_built_yet_is_said_so(report, tmp_path):
+    table = _candidates(tmp_path, "base", TAG)
     table["model"] = "randomwalk"
-    assert report.fine_tuned(tmp_path, table, AS_OF) == ("", "")
+    label, note = report.fine_tuned(tmp_path, table, AS_OF)
+    assert label == ""
+    assert "The round's own fine-tuned forecast is not built yet" in note
+    assert "added by the first build after it lands" in note
 
 
 def _stub(folder: Path, name: str, body: str) -> None:

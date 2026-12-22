@@ -97,6 +97,32 @@ def test_a_model_with_few_shared_cells_is_listed_apart(report):
     assert "Team-small (4 cells, 4 shared, 1 round)" in apart
 
 
+def test_coverage_is_marked_as_each_model_s_own_cells(report):
+    tab = report.pairwise(_scores(), REF)
+    ranked = report.score_tables(tab).split("Too few cells", 1)[0]
+    assert "<th>50% cover, own cells</th>" in ranked
+    assert "<th>90% cover, own cells</th>" in ranked
+    # Ranked by the pairwise score alone: best first.
+    ahead = ranked.split("<h3>Past weeks</h3>")[0]
+    assert ahead.index(MINE) < ahead.index(REF) < ahead.index(RERUN)
+
+
+def test_no_size_or_checkpoint_is_set_by_hand(report):
+    import yaml
+
+    from bdbvhub.store.store import FALLBACK_SIZE
+
+    config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
+    assert set(config["hub_rounds"]) == {"rounds", "models"}
+    rules = (ROOT / "workflow" / "rules" / "report.smk").read_text()
+    rule = rules.split("rule hub_comparison:")[1].split("\nrule ")[0]
+    assert "FALLBACK_SIZE" in rule
+    for name in ("hub_rounds_report.py", "this_round_report.py"):
+        text = (ROOT / "workflow" / "scripts" / name).read_text()
+        assert f'"{FALLBACK_SIZE}"' not in text
+        assert '"base"' not in text
+
+
 def test_the_summary_says_which_weeks_are_scored(report):
     scores = _scores()
     text = report.scored_text(scores, ROUNDS)

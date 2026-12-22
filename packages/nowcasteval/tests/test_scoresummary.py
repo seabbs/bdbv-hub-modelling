@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from nowcasteval.scoresummary import (
 from nowcasteval.scoring import pairwise_skill
 
 SUMMARISE = Path(__file__).parents[3] / "docs" / "javascripts" / "summarise.js"
+SUMMARY_JS = SUMMARISE.with_name("scoresummary.js")
 MODELS = ["randomwalk", "a", "b"]
 COLOURS = dict.fromkeys(MODELS, ("#000000", "#ffffff", ""))
 
@@ -588,3 +590,52 @@ def test_no_groups_leave_the_summary_as_it_was() -> None:
     data = summary_rows(_scores(), MODELS, COLOURS, {}, baseline="randomwalk")
     assert not {"week_groups", "round_groups", "min_cells"} & set(data)
     assert not [k for k in data["skill"] if "w" in k or "g" in k]
+
+
+def test_week_groups_leave_out_scores_over_every_week() -> None:
+    # An energy score is over all of a forecast's horizons, so it cannot
+    # be read beside scores by group of weeks.
+    with pytest.raises(ValueError, match="every horizon"):
+        summary_rows(
+            _scores(),
+            MODELS,
+            COLOURS,
+            {},
+            baseline="a",
+            energy=pd.DataFrame(),
+            week_groups={"Weeks ahead": (0, None)},
+        )
+
+
+def _score_note(data: dict[str, object]) -> str:
+    """The note scoresummary.js shows above its chart."""
+    script = f"""
+      global.window = {{ bdbvToggles: {{ h: null }} }};
+      global.document = {{ addEventListener: function () {{}} }};
+      require({json.dumps(str(SUMMARY_JS))});
+      console.log(window.bdbvScoreNote({json.dumps(data)}, 0));
+    """
+    return subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    ).stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_note_says_raw_means_are_not_comparable() -> None:
+    data: dict[str, object] = {
+        "models": [{"name": "a"}],
+        "baseline": 0,
+        "pools": [{"id": "zones", "label": "Health zones"}],
+    }
+    assert "not comparable" not in _score_note(data)
+    note = _score_note({**data, "min_cells": {"zones": 50}})
+    assert "pairwise relative skill" in note
+    assert "at least 50 (health zones) cells" in note
+    assert (
+        "Means, coverage and bias are over each model's own cells, so they "
+        "are not comparable between models" in note
+    )
+
+
+def test_no_view_pools_the_groups_of_weeks() -> None:
+    assert "All weeks" not in SUMMARY_JS.read_text()
