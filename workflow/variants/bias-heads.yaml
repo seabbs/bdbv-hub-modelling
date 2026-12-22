@@ -1,6 +1,6 @@
 # A variant of workflow/config.yaml (flowlib.variants): does a bias per
-# attention head help where one shared by a layer's heads does not
-# (#1628)? Two tiny runs on tiny-finetuned's schedule (its learning rate
+# layer and attention head, the trainer's own layout, help against no
+# biases? Two tiny runs on tiny-finetuned's schedule (its learning rate
 # falling to zero over all 8,000 simulations), stopped at its n1600
 # checkpoint, so each compares with tiny-finetuned's n1600 at the same
 # rate and data: one with a delay, up and down bias per layer and head,
@@ -11,7 +11,6 @@ finetune:
 runs:
   tiny-per-head:
     size: tiny
-    bias_per_head: true
     note: "tiny, a bias per layer and head, to n1600 of 8,000"
   tiny-nobiases:
     size: tiny

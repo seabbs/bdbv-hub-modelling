@@ -125,5 +125,4 @@ def test_the_bias_heads_pilot_trains_tiny_per_head_and_without_biases():
         assert run.ft["outbreaks"] == 8000
         assert run.ft["prefixes"][-1] == 1600
     assert head.ft["series_bias"]
-    assert head.ft["bias_per_head"]
     assert not none.ft["series_bias"]
