@@ -171,6 +171,24 @@ def test_the_german_report_asks_for_more_than_it_was_killed_at():
     assert [mem({}, attempt=k) for k in (1, 2, 3)] == [4_096, 8_192, 16_384]
 
 
+def test_the_sierra_leone_blocks_ask_for_their_measured_peak():
+    # Its blocks are written as they are cut, so its memory is that of
+    # its workers, one for each core it asks for.
+    rule = "realdata_blocks_sierra_leone"
+    peak = memory.CLUSTER_PEAK_MB[rule]
+    assert memory.cluster_mb(rule) == memory.padded(peak)
+    (block,) = re.findall(
+        rf"\nrule {rule}:\n(.*?)\n        \"--block-limit",
+        (RULES / "realdata.smk").read_text(),
+        flags=re.S,
+    )
+    assert "benchmark:" in block
+    assert "mem_mb=memory.from_benchmark(" in block
+    assert f'cluster=cluster_rule("{rule}")' in block
+    assert "\n    threads: 4\n" in block
+    assert "--workers {threads} " in block
+
+
 def test_the_profile_leaves_memory_to_the_measured_table():
     # One place for the numbers: the profile would override them.
     sized = _set("set-resources")
