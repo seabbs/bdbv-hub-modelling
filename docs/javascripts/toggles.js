@@ -161,6 +161,8 @@
     };
   }
 
+  function lowerFirst(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
+
   // A Rounds picker: a drop-down of tick boxes, All rounds and one per
   // round in labels. initial is null (all rounds) or a list of indices.
   // Ticking a round shows the rounds ticked; ticking All rounds, or
@@ -168,11 +170,15 @@
   // the sorted indices; indices() is always the indices shown. onChange
   // runs on a change.
   // With single, one round or all: ticking a round unticks the others.
-  function roundPicker(controls, labels, initial, onChange, single) {
+  // groups ([{label, rounds}]), if given, are listed after All rounds, each
+  // showing its rounds; group() is the index of the one picked, or null.
+  function roundPicker(controls, labels, initial, onChange, single, groups) {
     var box = h("details", { class: "roundpicker" }, controls);
     var summary = h("summary", {}, box);
     var list = h("div", { class: "roundpicker-list" }, box);
     var picked = initial === null ? null : initial.slice();
+    var group = null;
+    groups = groups || [];
     function tick(text) {
       var l = h("label", {}, list);
       var cb = h("input", { type: "checkbox" }, l);
@@ -180,17 +186,31 @@
       return cb;
     }
     var all = tick("All rounds");
+    var sets = groups.map(function (g) { return tick(g.label); });
     var boxes = labels.map(function (r) { return tick(r); });
     function paint() {
       all.checked = picked === null;
-      boxes.forEach(function (cb, i) { cb.checked = picked !== null && picked.indexOf(i) >= 0; });
-      summary.textContent = "Rounds: " + (picked === null ? "all" :
+      sets.forEach(function (cb, i) { cb.checked = group === i; });
+      boxes.forEach(function (cb, i) {
+        cb.checked = group === null && picked !== null && picked.indexOf(i) >= 0;
+      });
+      summary.textContent = "Rounds: " + (group !== null ? lowerFirst(groups[group].label) :
+        picked === null ? "all" :
         picked.length === 1 ? labels[picked[0]] : picked.length + " of " + labels.length);
     }
     all.addEventListener("change", function () {
       picked = null;
+      group = null;
       paint();
       onChange();
+    });
+    sets.forEach(function (cb, k) {
+      cb.addEventListener("change", function () {
+        group = cb.checked ? k : null;
+        picked = cb.checked ? groups[k].rounds.slice() : null;
+        paint();
+        onChange();
+      });
     });
     boxes.forEach(function (cb, k) {
       cb.addEventListener("change", function () {
@@ -198,6 +218,7 @@
         if (single) { if (cb.checked) on.push(k); }
         else boxes.forEach(function (b, i) { if (b.checked) on.push(i); });
         picked = on.length ? on : null;
+        group = null;
         paint();
         onChange();
       });
@@ -209,6 +230,7 @@
     paint();
     return {
       selected: function () { return picked === null ? null : picked.slice(); },
+      group: function () { return group; },
       indices: function () {
         return picked !== null ? picked.slice() : labels.map(function (_, i) { return i; });
       },

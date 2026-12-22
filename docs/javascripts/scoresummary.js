@@ -3,7 +3,8 @@
 // (scorechart.js) and a table. data-view="overall" draws one group of bars
 // for the scale; data-view="place" draws one group per place, and a place
 // picker narrows the table; data-view="horizon" draws a line per model by
-// horizon.
+// horizon. With week_groups in the data, the overall view scores one group
+// of horizons (such as the weeks ahead) at a time, or all weeks.
 (function () {
   "use strict";
   var T = window.bdbvToggles;
@@ -112,9 +113,20 @@
       if (byPlace && p.id === "national") return;
       h("option", { value: p.id }, selScale, p.label);
     });
-    // One round or all: the relative scores are computed per round and over
-    // every round, not for other sets of rounds.
-    var rounds = T.roundPicker(controls, d.origins, null, function () { update(); }, true);
+    // The first group of weeks is shown first, All weeks listed last.
+    var selWeeks = null;
+    if (view === "overall" && d.week_groups) {
+      selWeeks = h("select", {}, h("label", {}, controls, "Weeks "));
+      d.week_groups.forEach(function (g, i) { h("option", { value: i }, selWeeks, g.label); });
+      h("option", { value: "all" }, selWeeks, "All weeks");
+      selWeeks.addEventListener("change", function () { update(); });
+    }
+    // The index of the group of weeks shown, or null for all weeks.
+    function weeks() { return selWeeks && selWeeks.value !== "all" ? +selWeeks.value : null; }
+    // One round, a round group of the data or all: the relative scores are
+    // computed for these, not for other sets of rounds.
+    var rounds = T.roundPicker(controls, d.origins, null, function () { update(); }, true,
+      d.round_groups);
     var selPlace = null;
     if (byPlace) selPlace = h("select", {}, h("label", {}, controls, "Table for "));
     T.fullscreen(controls, root);
@@ -125,7 +137,16 @@
       note.textContent = "Cells counts a model's own scores: one per place, " +
         "target week, round and release it forecast. Relative scores are pairwise " +
         "relative skill (each pair of models compared on the forecasts both made), " +
-        "scaled so " + d.models[baseline].name + " is 1.";
+        "scaled so " + d.models[baseline].name + " is 1." + least() +
+        (selWeeks && d.energy ? " Energy scores are over all weeks only." : "");
+    }
+    // The fewest shared cells a relative score needs, by scale.
+    function least() {
+      if (!d.min_cells) return "";
+      var each = d.pools.filter(function (p) { return d.min_cells[p.id]; })
+        .map(function (p) { return d.min_cells[p.id] + " (" + lower(p.label) + ")"; });
+      return " A model has a relative score only where it shares at least " +
+        each.join(", ") + " cells with " + d.models[d.baseline].name + ".";
     }
     sayBaseline();
     var panes = h("div", { class: "chart-map" }, root);
@@ -181,6 +202,7 @@
       metrics.push({ key: "rel_" + m.key, label: "Relative " + lower(m.label), ref: 1, log: true });
     });
     function joint() {
+      if (weeks() !== null) return {};
       var pool = d.pools.map(function (p) { return p.id; }).indexOf(selScale.value);
       var inRounds = summarise.inRounds(rounds.selected());
       return summariseEnergy(d, function (r) {
@@ -194,8 +216,9 @@
       return "p" + d.pools.map(function (p) { return p.id; }).indexOf(selScale.value);
     }
     function group(select, horizon) {
-      var rs = rounds.selected();
-      return summarise.key(rs === null ? null : rs[0], select, horizon);
+      var rs = rounds.selected(), g = rounds.group();
+      if (horizon === undefined && weeks() !== null) horizon = "w" + weeks();
+      return summarise.key(g !== null ? "g" + g : rs === null ? null : rs[0], select, horizon);
     }
     function places() {
       return d.places.map(function (p, i) { return { i: i, p: p }; })
@@ -203,8 +226,10 @@
     }
     function keep(placeSet, horizon) {
       var inRounds = summarise.inRounds(rounds.selected());
+      var only = weeks() === null ? null : d.week_groups[weeks()].horizons;
       return function (r, i) {
         return placeSet[r[3]] && inRounds(r) &&
+          (only === null || only.indexOf(d.horizons[i]) >= 0) &&
           (horizon === undefined || d.horizons[i] === horizon);
       };
     }
@@ -304,6 +329,17 @@
         emptyNote(d, baseline, k2));
     }
 
+    // With groups of weeks, open on the first scale where a model other than
+    // the baseline has a relative score, as a scale may have too few cells.
+    if (selWeeks) {
+      var open = d.pools.filter(function (p, i) {
+        var s = d.skill[group("p" + i)];
+        return s && Object.keys(s).some(function (k) {
+          return s[k].filter(function (v) { return v !== null; }).length > 1;
+        });
+      })[0];
+      if (open) selScale.value = open.id;
+    }
     fillPlaces();
     var first = chartRows();
     var chart = window.bdbvScoreChart.build(chartDiv, {

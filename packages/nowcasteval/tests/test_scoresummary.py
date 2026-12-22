@@ -9,7 +9,13 @@ import pandas as pd
 import pytest
 
 from nowcasteval.nowcast import relative_crps, relative_energy
-from nowcasteval.scoresummary import skill_key, summary_html, summary_rows
+from nowcasteval.scoresummary import (
+    SKILL_MATCH,
+    shared_cells,
+    skill_key,
+    summary_html,
+    summary_rows,
+)
 from nowcasteval.scoring import pairwise_skill
 
 SUMMARISE = Path(__file__).parents[3] / "docs" / "javascripts" / "summarise.js"
@@ -478,3 +484,107 @@ def test_bdbv_summaries_and_labels_say_crps() -> None:
     assert _METRIC_LABELS["log_crps"] == "Mean CRPS, log scale"
     assert set(_METRICS) == {"crps", "log_crps", "coverage_90"}
     assert not any("WIS" in v for v in _METRICS.values())
+
+
+def _by_weeks(scores: pd.DataFrame, **more: object) -> dict[str, object]:
+    return summary_rows(
+        scores,
+        MODELS,
+        COLOURS,
+        {},
+        baseline="randomwalk",
+        week_groups={"Weeks ahead": (0, None), "Past weeks": (None, -1)},
+        round_groups={"Last round": ["2026-10-24"]},
+        **more,
+    )
+
+
+@pytest.mark.parametrize(
+    ("weeks", "horizon"), [("Weeks ahead", 0), ("Past weeks", -1)]
+)
+@pytest.mark.parametrize("last", [False, True])
+def test_browser_summary_by_week_and_round_group(
+    weeks: str, horizon: int, last: bool
+) -> None:
+    # The past weeks and the weeks ahead are scored apart, over every
+    # round or a group of rounds, by pairwise_skill on those cells.
+    scores = _scores()
+    data = _by_weeks(scores)
+    group = data["week_groups"][
+        [w["label"] for w in data["week_groups"]].index(weeks)
+    ]
+    assert group["horizons"] == [horizon]
+    assert [g["label"] for g in data["round_groups"]] == ["Last round"]
+    rounds = data["round_groups"][0]["rounds"]
+    assert [data["origins"][i] for i in rounds] == ["2026-10-24"]
+    w = data["week_groups"].index(group)
+    pool = [p["id"] for p in data["pools"]].index("provinces")
+    places = [
+        i for i, p in enumerate(data["places"]) if p["pool"] == "provinces"
+    ]
+    got = _node(
+        data,
+        f"function (r, i) {{ return {places}.includes(r[3]) && "
+        f"d.horizons[i] === {horizon} && "
+        f"({json.dumps(not last)} || {rounds}.includes(r[1])); }}",
+        skill_key("g0" if last else None, f"p{pool}", f"w{w}"),
+    )
+    keep = scores["location"].isin(["CD-IT", "CD-NK"])
+    keep &= scores["horizon"] == horizon
+    if last:
+        keep &= scores["origin"] == "2026-10-24"
+    want = pairwise_skill(
+        scores.loc[keep],
+        "randomwalk",
+        metrics=("crps", "log_crps"),
+        match_on=SKILL_MATCH,
+        rounds="origin",
+    ).set_index("model")
+    assert len(got) == len(MODELS)
+    for row in got:
+        exp = want.loc[MODELS[row["model"]]]
+        assert row["n"] == exp["n"]
+        for k in ("crps", "log_crps"):
+            assert row["rel"][k] == pytest.approx(
+                exp[f"relative_{k}"], rel=1e-8
+            )
+
+
+def test_a_model_with_too_few_shared_cells_has_no_relative_score() -> None:
+    # "b" keeps one national cell of the baseline's: it is left out before
+    # the models are paired, so it moves no other model's skill either.
+    scores = _scores()
+    few = (scores["model"] == "b") & (scores["location"] == "CD")
+    scores = scores.drop(scores.index[few][1:])
+    data = _by_weeks(scores, min_cells={"national": 2})
+    assert data["min_cells"] == {"national": 2}
+    skill = data["skill"][skill_key(None, "p0", None)]["crps"]
+    assert skill[MODELS.index("b")] is None
+    want = pairwise_skill(
+        scores.loc[(scores["location"] == "CD") & (scores["model"] != "b")],
+        "randomwalk",
+        metrics=("crps",),
+        match_on=SKILL_MATCH,
+        rounds="origin",
+    ).set_index("model")
+    assert skill[MODELS.index("a")] == pytest.approx(
+        want.loc["a", "skill_crps"]
+    )
+    # A scale with no minimum keeps every model.
+    assert None not in data["skill"][skill_key(None, "p1", None)]["crps"]
+
+
+def test_shared_cells_are_those_the_baseline_also_has() -> None:
+    scores = _scores()
+    got = shared_cells(scores, "randomwalk", ["location"])
+    assert got.index.equals(scores.index)
+    by = got.groupby([scores["model"], scores["location"]]).first()
+    # randomwalk lacks one week of CD-NK, in all 3 origins and releases.
+    assert by[("a", "CD-NK")] == 3
+    assert by[("a", "CD")] == 6
+
+
+def test_no_groups_leave_the_summary_as_it_was() -> None:
+    data = summary_rows(_scores(), MODELS, COLOURS, {}, baseline="randomwalk")
+    assert not {"week_groups", "round_groups", "min_cells"} & set(data)
+    assert not [k for k in data["skill"] if "w" in k or "g" in k]
