@@ -44,6 +44,18 @@ cli() {
   env -u VIRTUAL_ENV $FORECAST_CLI "$@"
 }
 
+# Add the HPC's base forecast of a round to the fetched store $1, from the
+# round's checkpoint release (bdbvhub.store.round_forecast). $2 is
+# <origin>=<release>. It says what it found, and any failure leaves the
+# store as it is. ROUND_FORECAST_CLI replaces the command in the tests.
+round_forecast() {
+  # shellcheck disable=SC2086
+  env -u VIRTUAL_ENV \
+    ${ROUND_FORECAST_CLI:-uv run python -m bdbvhub.store.round_forecast} \
+    --store "$1" --pin "$2" \
+    || echo "::warning::could not look for a base forecast of $2"
+}
+
 # After `prepare`, MODEL and MODEL_ID come from the run's context.json,
 # so every job of a run uses the values `prepare` resolved.
 ctx_value() {

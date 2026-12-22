@@ -737,11 +737,18 @@ jobs:
           git config --global user.name "seabbs-bot"
           git config --global user.email "signin@samabbott.co.uk"
       # The walks' stored forecasts, which `prepare` waited for, and the
-      # fine-tuned forecast, which `await-fits` waited for.
+      # fine-tuned forecast, which `await-fits` waited for. At base that is
+      # the HPC's, read from the round's release (BDBV_CHRONOS_ROUND, set
+      # above).
       - name: Fetch the fit store
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch output/fit-store
+        run: |
+          python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch output/fit-store
+          if [ -n "$BDBV_CHRONOS_ROUND" ]; then
+            uv run python -m bdbvhub.store.round_forecast \
+              --store output/fit-store --pin "$BDBV_CHRONOS_ROUND"
+          fi
       - name: Check and submit
         id: track
         env:
