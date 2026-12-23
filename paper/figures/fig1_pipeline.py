@@ -25,7 +25,7 @@ The panels are:
   (`nowcastfoundation.finetune.training_block`), Chronos-3's layers
   with the LoRA adapters (`finetune.stream.lora_config`), and one
   adapted weight, h = W x + (alpha / r) B A x;
-- E, forecasting with the fine-tuned model
+- E, forecasting with synthetic reporting
   (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-3's
   quantiles for each place and step, the Gaussian copula that joins the
   cells (`nowcastutils.trajectories.couple`), and sampled trajectories
@@ -1099,14 +1099,14 @@ def _grid(
 
 
 def panel_e(g: Svg, oy: float) -> float:
-    """Draw panel E, forecasting with the fine-tuned model.
+    """Draw panel E, forecasting with synthetic reporting.
 
     Chronos-3 gives each place and step its quantiles; the Gaussian
     copula (`nowcastutils.trajectories.couple`) draws levels that join
     the cells; each trajectory reads every cell's quantiles at its
     level.
     """
-    g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
+    g.label(0, oy + 9, "E", "Forecasting with synthetic reporting")
     top = oy + 18
     h = 84.0
     gap = 14.0
