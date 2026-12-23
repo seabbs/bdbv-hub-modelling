@@ -77,10 +77,9 @@ class Triangle:
     final : pandas.DataFrame or None
         The final count of each date (rows) and place (columns), None if
         there are none to know: the count reported within `settles` days
-        of the date, which the model was trained to forecast. From the
-        first date not yet settled at `cutoff` to the last settled by
-        `latest`. It is for checking alone and is never given to the
-        model.
+        of the date, which the model was trained to forecast. To the last
+        date settled by `latest`. It is for showing and checking alone
+        and is never given to the model.
     settles : int or None
         Days by which 98% of cases are reported, over all the data
         (`truth_delay_days`); None if the data are too short to tell.
@@ -123,9 +122,9 @@ class Loaded:
     cutoff: pd.Timestamp
 
 
-def said(date: pd.Timestamp) -> str:
-    """Return a date as read, such as 3 May 2026."""
-    return f"{date.day} {date:%B %Y}"
+def said(date: pd.Timestamp, short: bool = False) -> str:
+    """Return a date as read, such as 12 April 2026, or 12 Apr 2026."""
+    return f"{date.day} {date:{'%b' if short else '%B'} %Y}"
 
 
 def _first(bad: pd.Series) -> int:
@@ -224,9 +223,14 @@ def _width(rows: pd.DataFrame) -> int:
     return 7 if (days > 0).any() and not (days % 7).any() else 1
 
 
-def look(text: str) -> Loaded:
+def parse(text: str) -> pd.DataFrame:
+    """Return the rows of CSV text, checked, for `look` and `read`."""
+    return _rows(_table(text))
+
+
+def look(text: str | pd.DataFrame) -> Loaded:
     """Return what the data hold, or raise `InputError`."""
-    rows = _rows(_table(text))
+    rows = parse(text) if isinstance(text, str) else text
     width = _width(rows)
     first, end = rows["reference"].min(), rows["report"].max()
     reports = pd.DatetimeIndex(rows["report"].drop_duplicates().sort_values())
@@ -359,7 +363,7 @@ def _check_totals(rows: pd.DataFrame, cumulative: bool) -> None:
 
 
 def read(
-    text: str,
+    text: str | pd.DataFrame,
     cumulative: bool = False,
     date: str | None = None,
     places: Sequence[str] | None = None,
@@ -372,9 +376,9 @@ def read(
 
     Parameters
     ----------
-    text : str
+    text : str or pandas.DataFrame
         A CSV with `reference_date`, `report_date`, `count` and,
-        optionally, `location`.
+        optionally, `location`, or its rows (`parse`).
     cumulative : bool
         Whether `count` is the total reported by the report date, not the
         new reports on it.
@@ -397,7 +401,7 @@ def read(
     InputError
         If the data are not a reporting triangle or are over a limit.
     """
-    rows = _rows(_table(text))
+    rows = parse(text) if isinstance(text, str) else text.copy()
     width = _width(rows)
     weekly = width == 7
     step = "week" if weekly else "day"
@@ -457,8 +461,8 @@ def read(
     dates = pd.date_range(first, periods=n, freq=f"{width}D")
     settles = _settles(everything)
     final = None
-    if cutoff < end and settles is not None:
-        final = _final(everything, held, first, width, cutoff, settles)
+    if settles is not None:
+        final = _final(everything, held, first, width, settles)
     return Triangle(
         step,
         held,
@@ -489,13 +493,11 @@ def _final(
     places: list[str],
     first: pd.Timestamp,
     width: int,
-    cutoff: pd.Timestamp,
     settles: int,
 ) -> pd.DataFrame:
     """Return the counts reported by `settles` days after each date."""
     wait = pd.Timedelta(days=settles)
     dates = pd.date_range(first, rows["report"].max() - wait, freq=f"{width}D")
-    dates = dates[dates + wait > cutoff]
     rows = rows[rows["report"] <= rows["reference"] + wait]
     wide = rows.pivot_table(
         index="reference", columns="place", values="count", aggfunc="sum"

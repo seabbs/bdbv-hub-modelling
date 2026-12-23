@@ -36,14 +36,15 @@ def test_the_german_example_holds_nothing_of_the_held_out_half():
     assert split == me.SPLIT_DATE
     assert max(r[1] for r in rows) == me.GERMAN_DATES[1] < split
     # Nor does the forecast shown, at its longest.
-    end = pd.Timestamp(app.DATES["german-hospitalisations"])
+    end = pd.Timestamp(max(app.OPENING["german-hospitalisations"]))
     assert end + pd.Timedelta(weeks=4) < pd.Timestamp(split)
 
 
 @pytest.mark.parametrize("name", list(app.EXAMPLES.values()))
 def test_each_example_opens_with_every_final_count_known(name):
-    tri = tr.read(app.example(name), date=app.DATES[name])
-    assert str(tri.cutoff.date()) == app.DATES[name]
+    last = max(app.OPENING[name])
+    tri = tr.read(app.example(name), date=last)
+    assert str(tri.cutoff.date()) == last
     ahead = tri.cutoff + pd.Timedelta(weeks=2)
     final = tri.final[tri.final.index <= ahead]
     assert final.index[-1] == ahead

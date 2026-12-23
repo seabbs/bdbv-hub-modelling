@@ -229,9 +229,7 @@ def test_a_final_count_is_read_at_the_model_s_own_settling_delay(cumulative):
     assert tri.settles == 6
     # The last 2 of 100 cases come later, so are not in the target.
     assert set(tri.final["All"]) == {98.0}
-    # From the first date not settled on the nowcast date, to the last that
-    # is by the last report date (31 March).
-    assert tri.final.index[0] == pd.Timestamp("2026-02-24")
+    # To the last that is by the last report date (31 March).
     assert tri.final.index[-1] == pd.Timestamp("2026-03-25")
 
 
@@ -247,11 +245,11 @@ def test_a_weekly_final_count_is_read_the_same_days_after_the_week():
     assert tri.step == "week"
     assert tri.settles == 10
     assert set(tri.final["All"]) == {99.0}
-    assert tri.final.index[0] == pd.Timestamp("2026-05-02")
 
 
-def test_there_are_no_final_counts_at_the_last_report_date():
-    assert tr.read(csv(settling())).final is None
+def test_at_the_last_report_date_only_settled_counts_are_final():
+    tri = tr.read(csv(settling()))
+    assert tri.final.index[-1] == tri.cutoff - pd.Timedelta(days=6)
 
 
 def test_data_too_short_to_show_the_delay_have_no_final_counts():

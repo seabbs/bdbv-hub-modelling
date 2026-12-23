@@ -37,13 +37,15 @@ def run(code: str, **env: str) -> str:
     return done.stdout.splitlines()[-1]
 
 
-def test_zerogpu_runs_one_short_task_on_the_gpu():
+def test_zerogpu_is_asked_for_time_to_match_the_dates():
     code = STAND_IN + (
         "import os, model; "
-        "print(asked, os.environ['DEVICE'], os.environ['PRECISION'])"
+        "((name, how),) = asked; blocks = [1, 2, 3]; "
+        "seconds = how['duration']('tiny', blocks, [1] * 3, True); "
+        "print(name, seconds, os.environ['DEVICE'], os.environ['PRECISION'])"
     )
     out = run(code, SPACES_ZERO_GPU="true")
-    assert out == "[('_quantiles', {'duration': 15})] cuda fp32"
+    assert out == "_quantiles 25 cuda fp32"
 
 
 def test_plain_cpu_ignores_an_installed_spaces_package():
@@ -66,7 +68,7 @@ def test_a_model_failure_leaves_the_task_without_its_text(monkeypatch):
         raise RuntimeError("secret-place 123")
 
     monkeypatch.setattr(model, "pipeline", fail)
-    assert model._quantiles("tiny", {}, 1) == "RuntimeError"
+    assert model._quantiles("tiny", [{}], [1], True) == "RuntimeError"
 
 
 def test_a_failed_task_raises_its_type_alone(monkeypatch):
@@ -76,4 +78,4 @@ def test_a_failed_task_raises_its_type_alone(monkeypatch):
 
     monkeypatch.setattr(model, "_quantiles", lambda *_: "RuntimeError")
     with pytest.raises(model.RunError, match=r"^RuntimeError$"):
-        model.forecast(simulated(), 1, "tiny")
+        model.forecast([simulated()], 1, "tiny")

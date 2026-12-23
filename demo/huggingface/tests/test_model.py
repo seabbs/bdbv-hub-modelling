@@ -13,6 +13,12 @@ import model
 import triangle as tr
 
 
+def one(tri, ahead, size, delay=None):
+    """The forecast of one nowcast date."""
+    (out,) = model.forecast([tri], ahead, size, delay)
+    return out
+
+
 def simulated(n=60, places=("A", "B"), seed=1):
     """A daily triangle of steady counts with a three-day median delay."""
     rng = np.random.default_rng(seed)
@@ -66,7 +72,7 @@ def test_the_block_holds_settled_counts_as_context_and_lags_as_covariates(
     seen,
 ):
     tri = simulated()
-    out = model.forecast(tri, ahead=7, size="tiny")
+    out = one(tri, ahead=7, size="tiny")
     ((block, horizon),) = seen
     lags = len(block["past_covariates"]) // 2
     start = block["target"].shape[1]
@@ -80,14 +86,14 @@ def test_the_block_holds_settled_counts_as_context_and_lags_as_covariates(
 
 def test_place_names_never_reach_the_model(seen):
     # A name such as DE or CD-NK would be read as part of a hierarchy.
-    model.forecast(simulated(places=("DE", "DE-BY")), ahead=1, size="tiny")
+    one(simulated(places=("DE", "DE-BY")), ahead=1, size="tiny")
     assert seen[0][0]["places"] == ["P1", "P2"]
 
 
 @pytest.mark.usefixtures("seen")
 def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after():
     tri = simulated()
-    out = model.forecast(tri, ahead=7, size="tiny")
+    out = one(tri, ahead=7, size="tiny")
     assert list(out.columns) == list(model.COLUMNS)
     last = out[out["reference_date"] == tri.dates[-1]]
     assert set(last["type"]) == {"nowcast"}
@@ -98,7 +104,7 @@ def test_rows_say_nowcast_up_to_the_last_report_and_forecast_after():
 
 def test_a_longest_delay_sets_the_lags_and_the_dates_nowcast(seen):
     tri = simulated()
-    out = model.forecast(tri, ahead=7, size="tiny", delay=14)
+    out = one(tri, ahead=7, size="tiny", delay=14)
     ((block, horizon),) = seen
     assert len(block["past_covariates"]) == 2 * 14
     assert block["target"].shape[1] == len(tri.dates) - 14
@@ -110,16 +116,16 @@ def test_a_longest_delay_sets_the_lags_and_the_dates_nowcast(seen):
 def test_a_longest_delay_the_model_cannot_take_says_what_it_can():
     tri = simulated()
     # Two settled dates are left at the longest.
-    model.forecast(tri, ahead=1, size="tiny", delay=58)
+    one(tri, ahead=1, size="tiny", delay=58)
     for delay in (0, 59, 200):
         with pytest.raises(tr.SettingError, match="from 1 to 58 days"):
-            model.forecast(tri, ahead=1, size="tiny", delay=delay)
+            one(tri, ahead=1, size="tiny", delay=delay)
     long = slow_reports(200, 1, 5)
     with pytest.raises(tr.SettingError, match="from 1 to 126 days"):
-        model.forecast(long, ahead=1, size="tiny", delay=127)
+        one(long, ahead=1, size="tiny", delay=127)
     many = slow_reports(200, 10, 5)
     with pytest.raises(tr.SettingError, match="from 1 to 49 days"):
-        model.forecast(many, ahead=1, size="tiny", delay=50)
+        one(many, ahead=1, size="tiny", delay=50)
 
 
 @pytest.mark.parametrize(
@@ -128,7 +134,7 @@ def test_a_longest_delay_the_model_cannot_take_says_what_it_can():
 @pytest.mark.parametrize("cumulative", [False, True])
 def test_no_later_report_reaches_the_model(name, cumulative, seen):
     text = app.example(name, app.TOTAL if cumulative else app.NEW)
-    date = app.DATES[name]
+    date = app.OPENING[name][1]
     head, *rows = text.splitlines()
     changed = [
         r
@@ -140,7 +146,7 @@ def test_no_later_report_reaches_the_model(name, cumulative, seen):
     gone = [r for r in rows if r.split(",")[1] <= date]
     for kept in (rows, changed, gone):
         tri = tr.read("\n".join([head, *kept]), cumulative, date)
-        model.forecast(tri, ahead=14, size="tiny")
+        one(tri, ahead=14, size="tiny")
     (first, horizon), *others = seen
     for block, h in others:
         assert h == horizon
@@ -148,6 +154,72 @@ def test_no_later_report_reaches_the_model(name, cumulative, seen):
         for part in ("past_covariates", "future_covariates"):
             for key, row in first[part].items():
                 np.testing.assert_array_equal(block[part][key], row)
+
+
+def _changed_after(text, date):
+    """The data with every count reported after a date replaced by 7."""
+    head, *rows = text.splitlines()
+    out = [head]
+    for row in rows:
+        reference, report, count, *place = row.split(",")
+        late = "7" if report > date else count
+        out.append(",".join([reference, report, late, *place]))
+    assert out[1:] != rows
+    return "\n".join(out)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(app.OPENING))
+@pytest.mark.parametrize("tuned", [True, False])
+def test_each_date_sees_only_its_own_past_and_not_the_others(name, tuned):
+    text, dates = app.example(name), app.OPENING[name]
+    tris = [tr.read(text, date=d) for d in dates]
+    together = model.forecast(tris, 2, "tiny", tuned=tuned)
+    for date, tri, table in zip(dates, tris, together, strict=True):
+        (alone,) = model.forecast([tri], 2, "tiny", tuned=tuned)
+        pd.testing.assert_frame_equal(alone, table)
+        later = tr.read(_changed_after(text, date), date=date)
+        (again,) = model.forecast([later], 2, "tiny", tuned=tuned)
+        pd.testing.assert_frame_equal(again, table)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", list(model.CHECKPOINTS))
+def test_the_model_before_fine_tuning_is_amazon_s_own(size):
+    import torch
+    from chronos import Chronos3Pipeline
+
+    from nowcastfoundation.backends import chronos3
+
+    ours = model.pipeline(size).model
+    loaded = model.base_pipeline(size)
+    bias = "SeriesBias"
+    learned = [
+        [n for m in x.modules() if type(m).__name__ == bias
+         for n, _ in m.named_parameters()]
+        for x in (ours, loaded.model)
+    ]  # fmt: skip
+    assert learned[0]
+    assert not learned[1]
+    assert not any("lora" in n for n, _ in loaded.model.named_parameters())
+    fresh = Chronos3Pipeline.from_pretrained(
+        chronos3.MODELS[size], revision=chronos3.REVISIONS[size]
+    ).model.state_dict()
+    held = loaded.model.state_dict()
+    assert held.keys() == fresh.keys()
+    for name, weight in fresh.items():
+        assert torch.equal(held[name], weight), name
+    # As the repository's registered zero-shot model is run.
+    assert loaded.options == chronos3.weights_of(size=size).options
+
+
+@pytest.mark.slow
+def test_running_the_model_before_fine_tuning_changes_nothing_else():
+    tri = simulated()
+    before = one(tri, 7, "tiny")
+    (base,) = model.forecast([tri], 7, "tiny", tuned=False)
+    assert not base["value"].equals(before["value"])
+    pd.testing.assert_frame_equal(one(tri, 7, "tiny"), before)
 
 
 def test_the_weeks_ahead_are_those_trained_on():
@@ -159,8 +231,8 @@ def test_the_weeks_ahead_are_those_trained_on():
 @pytest.mark.usefixtures("seen")
 def test_the_size_limit_is_stated(monkeypatch):
     monkeypatch.setattr(model, "MAX_SERIES", 5)
-    with pytest.raises(tr.InputError, match="at most 5"):
-        model.forecast(simulated(), ahead=1, size="tiny")
+    with pytest.raises(tr.InputError, match="more than the model takes"):
+        one(simulated(), ahead=1, size="tiny")
 
 
 def test_the_model_does_not_average_with_the_negated_series(monkeypatch):
@@ -192,7 +264,7 @@ def test_the_checkpoints_are_pinned_to_commits():
 @pytest.mark.parametrize("size", list(model.CHECKPOINTS))
 def test_a_nowcast_on_the_cpu_fills_in_the_truncated_days(size):
     tri = simulated()
-    out = model.forecast(tri, ahead=7, size=size)
+    out = one(tri, ahead=7, size=size)
     wide = out.pivot(
         index=["location", "reference_date"],
         columns="quantile_level",
@@ -221,7 +293,7 @@ def test_the_learned_biases_are_given_each_row_s_place():
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(series_bias, "assigned", record)
-        model.forecast(simulated(), ahead=1, size="tiny")
+        one(simulated(), ahead=1, size="tiny")
     (rows,) = given
     assert set(rows[0]) == {0, 1}
 
@@ -230,7 +302,7 @@ def test_the_learned_biases_are_given_each_row_s_place():
 def test_the_largest_input_fits_a_free_space():
     lags = model.MAX_SERIES // tr.MAX_PLACES - 1
     tri = slow_reports(tr.MAX_STEPS, tr.MAX_PLACES, lags)
-    model.forecast(tri, ahead=28, size="mini")
+    one(tri, ahead=28, size="mini")
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak /= 2**30 if sys.platform == "darwin" else 2**20
     assert peak < 12
@@ -266,9 +338,11 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
     from nowcastfoundation import forecaster as fc
 
     folder = Path(model.__file__).parent / "examples"
-    tri = tr.read((folder / f"{name}.csv").read_text(), date=app.DATES[name])
+    tri = tr.read(
+        (folder / f"{name}.csv").read_text(), date=app.OPENING[name][1]
+    )
     ahead = 3
-    model.forecast(tri, ahead=ahead, size="tiny")
+    one(tri, ahead=ahead, size="tiny")
     ((block, _),) = seen
     source = "weekly" if tri.step == "week" else "daily"
     width = pd.Timedelta(days=7 if tri.step == "week" else 1)
@@ -287,18 +361,22 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("size", list(model.CHECKPOINTS))
-def test_the_quantiles_are_the_hub_model_s_own(size):
+@pytest.mark.parametrize("tuned", [True, False])
+def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
     from nowcastutils.base import ForecastTask
 
+    from nowcastfoundation import checkpoints
     from nowcastfoundation import forecaster as fc
 
     folder = Path(model.__file__).parent / "examples"
     tri = tr.read(
         (folder / "simulated-weekly.csv").read_text(),
-        date=app.DATES["simulated-weekly"],
+        date=app.OPENING["simulated-weekly"][1],
     )
     ahead = 2
-    ours = model.forecast(tri, ahead, size)
+    (ours,) = model.forecast([tri], ahead, size, tuned=tuned)
+    # The registered zero-shot model is this with no checkpoint.
+    monkeypatch.setenv("CHRONOS_SIZE", size)
     history = releases(tri).assign(location="CD")
     last = tri.dates[-1]
     ends = pd.date_range(
@@ -319,12 +397,18 @@ def test_the_quantiles_are_the_hub_model_s_own(size):
         target_history=history,
     )
     pin = model.CHECKPOINTS[size]
-    full = fc.FoundationModel(
+    hub = fc.FoundationModel(
         name="foundation",
         source="weekly",
         layout="ragged",
-        checkpoint=fc.hub_checkpoint(pin.repo, pin.revision),
+        checkpoint=fc.hub_checkpoint(pin.repo, pin.revision) if tuned else None,
         coupling=False,
-    ).quantiles(task, model.LEVELS)
+    )
+    if not tuned:
+        # The pretrained pipeline is kept whatever its size.
+        fc._chronos.cache_clear()
+        model.pipeline.cache_clear()
+    with checkpoints._settings("cpu"):
+        full = hub.quantiles(task, model.LEVELS)
     want = full.sort_values(["target_end_date", "quantile"])["value"]
     np.testing.assert_array_equal(ours["value"], want)

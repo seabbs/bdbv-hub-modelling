@@ -13,7 +13,7 @@ forecasts at upstream's options, so it is not used here.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import cache
 from typing import Any
@@ -39,8 +39,9 @@ import numpy as np
 import pandas as pd
 
 from nowcastfoundation import checkpoints, forecaster
+from nowcastfoundation.backends import chronos3
 from nowcastfoundation.backends.runtime import _predict
-from triangle import InputError, SettingError, Triangle
+from triangle import SettingError, Triangle
 
 LEVELS = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 """Quantile levels given."""
@@ -66,8 +67,8 @@ MAX_SERIES = 500
 """Most series of one block: each location's count and its lags."""
 
 
-GPU_SECONDS = 15
-"""Longest GPU time asked of ZeroGPU for a run; it counts the time used."""
+GPU_SECONDS = (10, 5)
+"""GPU time asked of ZeroGPU: to start, and for each nowcast date."""
 
 
 class RunError(RuntimeError):
@@ -92,30 +93,63 @@ def pipeline(size: str) -> Any:
     return loaded
 
 
+@cache
+def base_pipeline(size: str) -> Any:
+    """Return Chronos-3 of a size as published, with no adapter.
+
+    As the repository's `foundation_zeroshot`: the block the fine-tuned
+    model is given, forecast at upstream's own options.
+    """
+    with checkpoints._settings(os.environ["DEVICE"]):
+        return chronos3.load(chronos3.weights_of(size=size))
+
+
+def gpu_seconds(size: str, blocks: Sequence[Any], *_: Any) -> int:
+    """Return the GPU time to ask for a call of `_quantiles`."""
+    del size
+    start, each = GPU_SECONDS
+    return start + each * len(blocks)
+
+
 def _on_gpu(task: Callable[..., Any]) -> Callable[..., Any]:
     """Run a function on ZeroGPU's card, or as it is on any other host."""
-    return spaces.GPU(duration=GPU_SECONDS)(task) if ZERO else task
+    return spaces.GPU(duration=gpu_seconds)(task) if ZERO else task
 
 
 @_on_gpu
-def _quantiles(size: str, block: Any, horizon: int) -> np.ndarray | str:
-    """Return the block's quantiles, or the type of the error met.
+def _quantiles(
+    size: str, blocks: Sequence[Any], horizons: Sequence[int], tuned: bool
+) -> list[np.ndarray] | str:
+    """Return each block's quantiles, or the type of the error met.
 
     ZeroGPU runs this in a process of its own, which logs the traceback of
     an error that leaves it. It is given counts and place codes, not names.
+    The blocks are forecast one by one, so a date's numbers do not depend
+    on which others are asked for.
     """
+    out = []
     try:
-        (q,) = _predict(pipeline(size), [block], horizon, np.array(LEVELS))
-        q = q.float().cpu().numpy() if hasattr(q, "cpu") else np.asarray(q)
+        loaded = pipeline(size) if tuned else base_pipeline(size)
+        for block, horizon in zip(blocks, horizons, strict=True):
+            steps = horizon
+            if not tuned:
+                # Its context upsampling depends on the horizon, so it is
+                # given the repository's: whole output patches, then cut.
+                steps = forecaster._whole_patches(loaded, horizon)
+                block = forecaster._widened(block, steps)
+            (q,) = _predict(loaded, [block], steps, np.array(LEVELS))
+            q = q.float().cpu().numpy() if hasattr(q, "cpu") else np.asarray(q)
+            out.append(np.sort(q[:, :horizon], axis=-1))
     except Exception as err:
         return type(err).__name__
-    return np.sort(q, axis=-1)
+    return out
 
 
 def preload() -> None:
     """Load every size, as ZeroGPU needs before the first call."""
     for size in CHECKPOINTS:
         pipeline(size)
+        base_pipeline(size)
 
 
 def _lags(tri: Triangle, delay: int | None) -> int:
@@ -138,48 +172,19 @@ def _lags(tri: Triangle, delay: int | None) -> int:
     return forecaster.lag_count(whole, source)
 
 
-def forecast(
-    tri: Triangle, ahead: int, size: str, delay: int | None = None
-) -> pd.DataFrame:
-    """Nowcast the steps still filling in and forecast `ahead` more.
-
-    Parameters
-    ----------
-    tri : Triangle
-        The triangle (`triangle.read`).
-    ahead : int
-        Days or weeks to forecast past the last report date.
-    size : str
-        One of `CHECKPOINTS`.
-    delay : int, optional
-        The longest reporting delay, in days or weeks: counts this old
-        are taken as settled. Worked out from the data by default.
-
-    Returns
-    -------
-    pandas.DataFrame
-        `COLUMNS`, one row per location, date and quantile level.
-        `steps_ahead` is 0 at the last report date.
-
-    Raises
-    ------
-    SettingError
-        If the model cannot take `delay` with these data.
-    InputError
-        If the block is over `MAX_SERIES`.
-    RunError
-        If the model fails.
-    """
+def _block(
+    tri: Triangle, ahead: int, delay: int | None
+) -> tuple[Any, int, pd.DatetimeIndex]:
+    """Return the model's input, its first step forecast and every date."""
     n = len(tri.dates)
     n_places = len(tri.places)
     lags = _lags(tri, delay)
     if n_places * (lags + 1) > MAX_SERIES:
-        raise InputError(
+        raise SettingError(
             f"Reports take up to {lags} {tri.step}s to come in, which with "
-            f"{n_places} location{'s' if n_places > 1 else ''} makes "
-            f"{n_places * (lags + 1)} series. The demo takes at most "
-            f"{MAX_SERIES}. Use fewer locations, or set a shorter longest "
-            "delay under Options."
+            f"{n_places} locations is more than the model takes here. Set a "
+            f"longest delay of up to {MAX_SERIES // n_places - 1} under "
+            "Options, or use fewer locations."
         )
     partial = np.pad(
         tri.partial[:, :, :lags],
@@ -197,17 +202,72 @@ def forecast(
     start = padded.n_context
     # Codes, not names: the model reads a hierarchy from names like CD-NK.
     codes = [f"P{i + 1}" for i in range(n_places)]
-    block = forecaster.layout_block(padded, "ragged", codes, start)
-    horizon = len(dates) - start
-    q = _quantiles(size, block, horizon)
-    if isinstance(q, str):
-        raise RunError(q)
-    steps = np.arange(start, len(dates)) - (n - 1)
+    return forecaster.layout_block(padded, "ragged", codes, start), start, dates
+
+
+def forecast(
+    tris: Sequence[Triangle],
+    ahead: int,
+    size: str,
+    delay: int | None = None,
+    tuned: bool = True,
+) -> list[pd.DataFrame]:
+    """Nowcast the steps still filling in and forecast `ahead` more.
+
+    Parameters
+    ----------
+    tris : sequence of Triangle
+        The triangle at each nowcast date (`triangle.read`). Each is
+        forecast from itself alone.
+    ahead : int
+        Days or weeks to forecast past each nowcast date.
+    size : str
+        One of `CHECKPOINTS`.
+    delay : int, optional
+        The longest reporting delay, in days or weeks: counts this old
+        are taken as settled. Worked out from the data by default.
+    tuned : bool
+        Whether to use our fine-tuned model, not Chronos-3 as published.
+
+    Returns
+    -------
+    list of pandas.DataFrame
+        For each triangle, `COLUMNS`, one row per location, date and
+        quantile level. `steps_ahead` is 0 at the nowcast date.
+
+    Raises
+    ------
+    SettingError
+        If the model cannot take the settings with these data.
+    RunError
+        If the model fails.
+    """
+    laid = [_block(tri, ahead, delay) for tri in tris]
+    got = _quantiles(
+        size,
+        [block for block, _, _ in laid],
+        [len(dates) - start for _, start, dates in laid],
+        tuned,
+    )
+    if isinstance(got, str):
+        raise RunError(got)
+    return [
+        _table(tri, q, start, dates)
+        for tri, q, (_, start, dates) in zip(tris, got, laid, strict=True)
+    ]
+
+
+def _table(
+    tri: Triangle, q: np.ndarray, start: int, dates: pd.DatetimeIndex
+) -> pd.DataFrame:
+    """Return a block's quantiles as `forecast` gives them."""
+    last = len(tri.dates) - 1
+    steps = np.arange(start, len(dates)) - last
     index = pd.MultiIndex.from_product(
         [tri.places, steps, LEVELS],
         names=["location", "steps_ahead", "quantile_level"],
     )
     out = pd.DataFrame({"value": q.reshape(-1)}, index=index).reset_index()
-    out["reference_date"] = dates[out["steps_ahead"].to_numpy() + n - 1]
+    out["reference_date"] = dates[out["steps_ahead"].to_numpy() + last]
     out["type"] = np.where(out["steps_ahead"] > 0, "forecast", "nowcast")
     return out[list(COLUMNS)]
