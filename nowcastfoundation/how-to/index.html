@@ -659,7 +659,7 @@ A checkpoint with the series bias has a <code>slots-</code> spec.</p>
 <span class="k">assert</span> <span class="n">staged_name</span><span class="p">(</span><span class="s2">"abc123"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"checkpoint-abc123"</span>
 <span class="k">assert</span> <span class="n">staged_name</span><span class="p">(</span><span class="s2">"slots-abc123"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"checkpoint-slots-abc123"</span>
 </code></pre></div>
-<p><code>nowcastfoundation.checkpoints.load</code> downloads a release and checks it against its SHA-256 sums.
+<p><code>nowcastfoundation.checkpoints.load</code> downloads a published size (<code>"tiny"</code> or <code>"mini"</code>) or a release and checks it against its SHA-256 sums.
 <code>forecast_triangle</code> then nowcasts your own reporting triangle with it.
 Both need the <code>chronos</code> group and the network, so they are not run here.</p>
 <h2 id="lay-out-the-series-bias">Lay out the series bias<a class="headerlink" href="#lay-out-the-series-bias" title="Permanent link">&para;</a></h2>
