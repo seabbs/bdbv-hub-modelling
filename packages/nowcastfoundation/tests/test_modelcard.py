@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from nowcastfoundation import modelcard as mc
+from nowcastfoundation.checkpoints import PUBLISHED
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -185,10 +186,63 @@ def test_the_card_has_no_archive_link_before_one_is_published() -> None:
 
 def test_the_card_opens_with_what_the_model_is_for() -> None:
     body = _card().partition("\n---\n")[2].split("\n")
-    title, first = [line for line in body if line][:2]
+    title, pitch, *rest = [line for line in body if line]
     assert title.startswith("# ")
-    for text in ("nowcast", "forecast", "infectious disease", "reporting del"):
-        assert text in first
+    assert SETTINGS["hash"] not in title
+    assert pitch == f"**{mc.PITCH}**"
+    assert rest[: len(mc.OPENING)] == list(mc.OPENING)
+
+
+def test_the_card_goes_from_use_to_results_to_details() -> None:
+    card = _card(checkpoints_doi="10.5281/zenodo.99")
+    order = [
+        mc.PITCH,
+        "<video",
+        "## Use",
+        "## Results",
+        "## Intended use",
+        "## Limitations",
+        "## Citation",
+        "<details>",
+        "## Base model and adapter",
+        "## Training data",
+        "## Expected input",
+        "## Files",
+        "</details>",
+        mc.SUPPORT,
+    ]
+    places = [card.index(text) for text in order]
+    assert places == sorted(places)
+    assert card.endswith(f"{mc.SUPPORT}\n")
+    details = card.partition("<details>")[2]
+    for raw in ("29ec3766d36d", "late_start", "08f3982239a3", "a" * 64):
+        assert raw in details
+        assert raw not in card.partition("<details>")[0]
+
+
+def test_the_card_says_which_model_the_video_shows() -> None:
+    lines = _card().split("\n")
+    (at,) = [i for i, x in enumerate(lines) if "<video" in x]
+    assert mc.VIDEO in lines[at + 1]
+    assert mc.VIDEO.startswith(f"{mc.DEMO}/resolve/main/")
+    assert "tiny" in "\n".join(lines[at + 2 : at + 6])
+
+
+@pytest.mark.parametrize("pin", list(PUBLISHED.values()))
+def test_the_results_open_with_this_model_s_demo_scores(pin) -> None:
+    card = _card(settings={**SETTINGS, "hash": pin.hash.split("-")[-1]})
+    results = card.partition("## Results")[2].lstrip().split("\n")
+    assert "random walk nowcast" in results[0]
+    scores = mc.DEMO_SCORES[pin.hash.split("-")[-1]]
+    better = sum(s.forecast < 1 for s in scores)
+    assert f"forecasts score better on {better} of the 5" in results[0]
+    better = sum(s.nowcast < 1 for s in scores)
+    assert f"nowcasts on {better or 'none'}" in results[0]
+    assert len(scores) == 5
+
+
+def test_a_model_the_demo_does_not_run_claims_no_demo_scores() -> None:
+    assert "Demo example" not in _card()
 
 
 def test_the_card_links_the_demo() -> None:

@@ -353,6 +353,14 @@ def test_the_card_configures_the_viewer(built):
             assert f"`{column}`" in body
 
 
+def test_the_card_says_what_the_data_are_for_and_ends_with_support(built):
+    from nowcastfoundation.modelcard import PITCH, SUPPORT
+
+    _, body = _card(built)
+    assert PITCH in body.partition("## Load")[0]
+    assert body.endswith(f"## Support\n\n{SUPPORT}\n")
+
+
 def test_the_sums_cover_every_file_but_the_card(built):
     lines = (built / "sha256sums.txt").read_text().splitlines()
     sums = {name: sha for sha, name in (x.split("  ") for x in lines)}
