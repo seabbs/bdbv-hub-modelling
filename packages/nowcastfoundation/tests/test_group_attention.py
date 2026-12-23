@@ -204,7 +204,8 @@ def test_a_tiny_adapter_and_bias_train_and_the_loss_falls():
     model = adapter.lora_model(tiny_model(), bias=True)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
-    optimiser = torch.optim.AdamW(params, lr=3e-2, weight_decay=0.0)
+    # Low enough that rounding, which differs by CPU, does not sway it.
+    optimiser = torch.optim.AdamW(params, lr=5e-3, weight_decay=0.0)
     inputs = ragged_inputs()
     losses = []
     for _ in range(40):
