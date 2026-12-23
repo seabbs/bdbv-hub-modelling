@@ -145,8 +145,8 @@ def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
     trained = [found[name] for name in cfg["train_runs"]]
     assert [r.name for r in trained] == [
         "update-size-lora-r8",
-        "update-size-lora-r32",
         "update-size-lora-r8-ff",
+        "update-size-lora-r32",
         "update-size-all",
     ]
     differ = {
@@ -178,3 +178,11 @@ def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
             assert "--lora-feed-forward" not in flowruns.trainer_options(run)
     rates = [r.ft["learning_rate"] for r in trained]
     assert rates == [1e-5, 1e-5, 1e-5, 1e-6]
+
+
+def test_runs_limit_a_variant_s_own_runs():
+    from flowlib import runs as flowruns
+
+    chosen = ["lora-r8", "lora-r8-ff"]
+    cfg = variants.apply(flowruns.load_config(), "update-size", chosen)
+    assert cfg["train_runs"] == [f"update-size-{r}" for r in chosen]
