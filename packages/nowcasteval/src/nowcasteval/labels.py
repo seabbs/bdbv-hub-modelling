@@ -26,6 +26,7 @@ from typing import Final
 
 __all__ = [
     "CATEGORICAL",
+    "FEED_FORWARD_COLOUR",
     "HORIZON_FILLS",
     "HORIZON_PARTS",
     "LAYOUT_COLOURS",
@@ -194,6 +195,11 @@ CATEGORICAL: Final[tuple[str, ...]] = (
 """Colours in order for series with no named colour of their own (such as
 the kinds of attention module), assigned by fixed position, never cycled
 past the end without a legend."""
+
+FEED_FORWARD_COLOUR: Final = "#c2408f"
+"""Colour of the encoder's feed-forward layers, drawn beside the kinds
+and projections that take every `CATEGORICAL` colour: a magenta darker
+than the reference palette's."""
 
 RELATION_COLOURS: Final[dict[str, str]] = {
     "delays": _SLOT_BLUE,
