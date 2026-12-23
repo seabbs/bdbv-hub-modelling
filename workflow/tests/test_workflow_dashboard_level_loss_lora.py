@@ -198,3 +198,72 @@ def test_a_run_on_every_weight_is_listed_as_without_lora(tmp_path):
     got = level_loss_lora.payload([run])
     assert got["runs"] == []
     assert [m["key"] for m in got["missing"]] == [run.key]
+
+
+def _feed_forward(layer, side):
+    stem = f"base_model.model.encoder.block.{layer}.layer.2.mlp.{side}"
+    return f"{stem}.lora_A.weight", f"{stem}.lora_B.weight"
+
+
+def _feed_forward_run(folder):
+    """Save two checkpoints with LoRA on attention and feed-forward."""
+    a, b = _lora(0, 0, "q")
+    in_a, in_b = _feed_forward(1, "wi")
+    out_a, out_b = _feed_forward(1, "wo")
+    # The aggregation head's own feed-forward is not an encoder layer's.
+    head = "base_model.model.aggregation_head.layers.1.mlp.wi"
+    for n, k in ((250, 3.0), (500, 6.0)):
+        _adapter(
+            folder,
+            f"n{n}",
+            {
+                a: [[1.0, 0.0]],
+                b: [[1.0], [0.0]],
+                in_a: [[k, 0.0]],
+                in_b: [[1.0], [0.0]],
+                out_a: [[4.0, 0.0]],
+                out_b: [[1.0], [0.0]],
+                f"{head}.lora_A.weight": [[9.0, 0.0]],
+                f"{head}.lora_B.weight": [[9.0], [0.0]],
+            },
+            n,
+        )
+
+
+def test_the_feed_forward_layers_have_every_view(tmp_path):
+    _feed_forward_run(tmp_path)
+    got = level_loss_lora.payload([runs.make_run("ff", tmp_path)])
+    (run,) = got["runs"]
+    kind = "feed-forward"
+    # Its two layers (in and out) in quadrature, by encoder layer.
+    assert run["size"][kind][0] == pytest.approx([0.0, 5.0])
+    assert run["change"][kind][1] == pytest.approx([None, 3 / math.sqrt(52)])
+    assert run["rank"][kind] == pytest.approx([None, 1.0])
+    assert run["a"][kind] == pytest.approx([None, math.sqrt(52)])
+    assert run["b"][kind] == pytest.approx([None, math.sqrt(2)])
+    # The projections are attention's alone.
+    assert run["proj"]["q"] == pytest.approx([1.0, 1.0])
+    # A colour of its own.
+    assert list(got["col"].values()).count(got["col"][kind]) == 1
+
+
+def test_a_run_without_feed_forward_lora_has_no_such_views(tmp_path):
+    a, b = _lora(0, 0, "q")
+    _adapter(tmp_path, "n250", {a: [[1.0, 0.0]], b: [[1.0], [0.0]]}, 250)
+    (run,) = level_loss_lora.payload([runs.make_run("old", tmp_path)])["runs"]
+    for view in ("size", "change", "rank", "a", "b"):
+        assert list(run[view]) == ["time attention", "group attention"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_feed_forward_panels_are_drawn_only_with_such_a_run():
+    js = level_loss_lora.ASSET.read_text()
+    call = "\nconsole.log(JSON.stringify([loraLayout(),loraLayout(true)]))"
+    out = subprocess.run(
+        ["node", "-e", js + call], capture_output=True, text=True, check=True
+    )
+    without, with_ff = json.loads(out.stdout)
+    assert set(with_ff) - set(without) == {"row1:ff", "row2:change-ff"}
+    # Two even rows.
+    rows = [p.split(":")[0] for p in with_ff]
+    assert rows.count("row1") == rows.count("row2")

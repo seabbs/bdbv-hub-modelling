@@ -31,9 +31,11 @@ LORA = re.compile(r"\.lora_([AB])\.weight$")
 """A LoRA matrix, by side."""
 
 BLOCK = re.compile(r"encoder\.block\.(\d+)\.layer\.(\d+)\..*?\.(\w+)$")
-"""An encoder block's sublayer and projection: 0 time, 1 group attention."""
+"""An encoder block's sublayer and module: an attention projection, or the
+feed-forward network's layer in or out (`mlp.wi`, `mlp.wo`)."""
 
-KINDS = {"0": "time attention", "1": "group attention"}
+FEED_FORWARD = "feed-forward"
+KINDS = {"0": "time attention", "1": "group attention", "2": FEED_FORWARD}
 """Encoder sublayers by index (`Chronos3EncoderBlock.layer`)."""
 
 OUTPUT = "output layer"
@@ -43,10 +45,11 @@ PROJECTIONS = ("q", "k", "v", "o")
 COLOURS = {
     "time attention": labels.CATEGORICAL[0],
     "group attention": labels.CATEGORICAL[1],
+    FEED_FORWARD: labels.FEED_FORWARD_COLOUR,
     OUTPUT: labels.CATEGORICAL[2],
     **{p: labels.CATEGORICAL[3 + i] for i, p in enumerate(PROJECTIONS)},
 }
-"""Kinds then projections, in the categorical order, so no two share."""
+"""Kinds then projections, each its own colour."""
 
 EXPLAINERS = (
     "lorasize",
@@ -334,7 +337,9 @@ def run_payload(run: Run, at: float | None = None) -> dict[str, Any] | None:
     layers = 1 + max(
         (m.layer for m in every.values() if m.layer is not None), default=-1
     )
-    kinds = list(KINDS.values())
+    # The attention kinds always; feed-forward where the run adapts it.
+    held = {m.kind for m in every.values()}
+    kinds = [k for k in KINDS.values() if k != FEED_FORWARD or k in held]
     size: dict[str, list] = {k: [] for k in kinds}
     change: dict[str, list] = {k: [] for k in kinds}
     proj: dict[str, list] = {p: [] for p in PROJECTIONS}
