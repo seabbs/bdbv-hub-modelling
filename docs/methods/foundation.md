@@ -118,7 +118,7 @@ The renewal models fit the zones and sum them to their provinces instead ([Healt
 
 The fine-tuned models (`foundation`, `foundation_complete`, `foundation_baselinenowcast`) load one LoRA checkpoint of Chronos-3, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
 The checkpoint also holds three learned attention biases (`nowcastfoundation.series_bias`, `nowcastfoundation.group_attention`).
-Each is one value per layer, shared by the heads, starting at zero and added to the attention between a kind of series pair:
+Each is one value per layer and attention head, starting at zero and added to the attention between a kind of series pair:
 
 - `delays`, a place's count series and its own lag series;
 - `up`, a child's series reading its parent's;

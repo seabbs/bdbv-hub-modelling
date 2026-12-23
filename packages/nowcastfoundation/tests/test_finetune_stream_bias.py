@@ -1,5 +1,7 @@
 """The trainer's series bias (`finetune.stream --series-bias`)."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -172,7 +174,7 @@ def test_the_bias_round_trips_through_the_trainer_state(tmp_path):
     assert all(bool((p == 0.25).all()) for p in got)
 
 
-def test_bias_summary_gives_each_pairs_values_by_layer():
+def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
     model = tiny_model()
     assert fs.bias_summary(model) == {}
     series_bias.attach(model)
@@ -184,11 +186,29 @@ def test_bias_summary_gives_each_pairs_values_by_layer():
     summary = fs.bias_summary(model)
     assert set(summary) == set(series_bias.PAIRS)
     delays = summary["delays"]
-    n = len(delays["values"])
+    values = delays["values"]
+    assert len(values) == tiny_model().config.num_layers
+    n = sum(len(layer) for layer in values)
     assert delays["min"] == 0.0
     assert delays["max"] == float(n - 1)
     assert delays["mean"] == pytest.approx((n - 1) / 2)
     assert summary["up"]["max"] == 0.0
+
+
+def test_the_logged_values_of_base_s_heads_stay_small():
+    # Each evaluation step logs them in history.json: base has 24 layers
+    # by 16 heads by three pairs.
+    module = series_bias._bias_module(series_bias.PAIRS, (24, 16))
+    model = torch.nn.Module()
+    model.series_bias = module
+    with torch.no_grad():
+        for p in module.parameters():
+            p.copy_(torch.randn(p.shape))
+    summary = fs.bias_summary(model)
+    assert len(json.dumps(summary)) < 12_000
+    values = torch.tensor(summary["up"]["values"])
+    assert values.shape == (24, 16)
+    assert torch.allclose(values, module.up, atol=1e-4)
 
 
 def test_each_group_reports_its_current_rate_by_name():

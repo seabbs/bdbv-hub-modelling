@@ -1,0 +1,267 @@
+"""Results of the attention biases' check (`check_biases.sh`).
+
+    check_biases.py OUT speed RUN            a timed run's rate and memory
+    check_biases.py OUT reload RUN N         checkpoint N against the state
+    check_biases.py OUT resumed RUN N M      the biases at N, then at M
+    check_biases.py OUT adapter RUN ADAPTER  a saved adapter's forecasts
+
+Each appends one line to OUT/results.jsonl with `ok` and what it
+measured, and exits 1 where it is not ok. RUN is a trainer's folder in
+OUT; its validation blocks are those forecast.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+MOST_SERIES = 300
+"""The largest block forecast in a comparison, at full precision."""
+
+BLOCKS = 12
+"""The validation blocks forecast in a comparison."""
+
+CLOSE = 1e-3
+"""The largest difference allowed between two forecasts of one model with
+its adapter merged or not, relative to the forecasts' largest value."""
+
+
+def speed(run: Path) -> dict[str, Any]:
+    """Return a timed run's steps a minute, losses and memory."""
+    log = (run / "run.log").read_text()
+    bench = json.loads((run / "bench.json").read_text())
+    steps: list[dict[str, str]] = []
+    if (run / "memory.csv").exists():  # only on a GPU
+        with (run / "memory.csv").open() as f:
+            steps = list(csv.DictReader(f))
+    held = [r for r in steps if r["recomputed"] == "False"]
+    return {
+        "ok": all(math.isfinite(x) for x in bench["losses"]),
+        "steps_per_min": round(bench["steps_per_min"], 1),
+        "series_per_s": round(bench["series_per_s"]),
+        "steps": len(bench["losses"]),
+        "mean_loss": sum(bench["losses"]) / len(bench["losses"]),
+        "peak_gb": max((float(r["measured"]) for r in steps), default=0) / 1e9,
+        "recomputed": len(steps) - len(held),
+        "largest_held": max((int(r["series"]) for r in held), default=0),
+        "out_of_memory": log.count("memory allocation failed"),
+        "costliest_steps": re.findall(r"worst-block check: .*", log),
+    }
+
+
+def biases(adapter: Path) -> dict[str, Any]:
+    """Return an adapter's bias values by kind of pair."""
+    from safetensors import safe_open
+
+    from nowcastfoundation import series_bias
+
+    with safe_open(str(adapter / "adapter_model.safetensors"), "pt") as f:
+        return {
+            k.rsplit(".", 1)[-1]: f.get_tensor(k)
+            for k in f.keys()  # noqa: SIM118
+            if f".{series_bias.BIAS_MODULE}." in f".{k}"
+        }
+
+
+def moved(adapter: Path) -> dict[str, Any]:
+    """Return whether every bias left zero and differs by layer and head."""
+    found = biases(adapter)
+    return {
+        "ok": len(found) == 3
+        and all(
+            v.ndim == 2
+            and min(v.shape) > 1
+            and bool(v.isfinite().all())
+            and bool((v != 0).all())
+            and all(bool((v.amax(d) > v.amin(d)).all()) for d in (0, 1))
+            for v in found.values()
+        ),
+        "shape": {k: list(v.shape) for k, v in found.items()},
+        "values": {
+            k: [[round(x, 5) for x in row] for row in v.tolist()]
+            if v.ndim == 2
+            else [round(x, 5) for x in v.tolist()]
+            for k, v in found.items()
+        },
+    }
+
+
+def forecasts(model: Any, run: Path, device: str) -> list[Any]:
+    """Return a model's quantiles of the run's validation blocks."""
+    import torch
+    from chronos.chronos2.dataset import DatasetMode
+
+    from nowcastfoundation import series_bias
+    from nowcastfoundation.finetune import adapter, stream
+
+    blocks = [
+        b
+        for b in stream.load_blocks(run / "held-out-blocks.pkl")
+        if 20 <= len(b["context"]) <= MOST_SERIES
+    ][:BLOCKS]
+    data = stream.ByLength(
+        blocks, 1, DatasetMode.VALIDATION, series_bias.needs_rows(model)
+    )
+    accepted = adapter.accepted_inputs()
+    model.eval()
+    out = []
+    with torch.no_grad():
+        for indices in data.indices():
+            batch = data._build_batch(indices)
+            got = stream.forward(model, batch, accepted, device)
+            out.append(got.quantile_preds.float().cpu())
+    if not out:
+        raise ValueError(f"{run} has no validation block to forecast")
+    return out
+
+
+def apart(a: list[Any], b: list[Any]) -> float:
+    """Return the largest relative difference between two forecasts."""
+    import torch
+
+    return max(
+        float((x - y).abs().max() / torch.clamp(x.abs().max(), min=1e-9))
+        for x, y in zip(a, b, strict=True)
+    )
+
+
+def _base(device: str, size: str) -> Any:
+    from nowcastfoundation import group_attention
+    from nowcastfoundation.finetune import adapter
+
+    model = adapter.load_base(device, size)
+    group_attention.install(model)
+    return model
+
+
+def reload(run: Path, n: int, device: str) -> dict[str, Any]:
+    """Compare checkpoint `n` with the trainer's state saved with it."""
+    from nowcastfoundation import series_bias
+    from nowcastfoundation.finetune import stream
+
+    saved = run / f"n{n}" / "finetuned-ckpt"
+    loaded = series_bias.load_adapter(_base(device, "tiny"), saved)
+    got = forecasts(loaded, run, device)
+    model = stream.adapter.lora_model(_base(device, "tiny"), bias=True)
+    optimiser = stream.make_optimiser(model, 1e-5, 1e-3)
+    state = stream.load_state(run / "state", model, optimiser)
+    want = forecasts(model, run, device)
+    start = forecasts(_base(device, "tiny"), run, device)
+    found = moved(saved)
+    gap, change = apart(want, got), apart(start, got)
+    return {
+        **found,
+        "ok": found["ok"] and gap < CLOSE and change > gap,
+        "state_step": None if state is None else state.get("step"),
+        "checkpoint_from_state": gap,
+        "checkpoint_from_base_model": change,
+    }
+
+
+def resumed(run: Path, first: int, second: int) -> dict[str, Any]:
+    """Check a resumed run went on from its state to checkpoint `second`."""
+    log = (run / "run.log").read_text()
+    at = re.search(r"resumed at step (\d+)", log)
+    settings = [
+        json.loads((run / f"n{n}" / "settings.json").read_text())
+        for n in (first, second)
+    ]
+    steps = [s["steps"] for s in settings]
+    before, after = (
+        biases(run / f"n{n}" / "finetuned-ckpt") for n in (first, second)
+    )
+    found = moved(run / f"n{second}" / "finetuned-ckpt")
+    change = {k: float((after[k] - before[k]).abs().max()) for k in before}
+    went_on = at is not None and int(at[1]) == steps[0] < steps[1]
+    return {
+        **found,
+        "ok": found["ok"] and went_on and all(change.values()),
+        "resumed_at": int(at[1]) if at else None,
+        "steps": steps,
+        "largest_change": change,
+    }
+
+
+def adapter_forecasts(run: Path, path: Path, device: str) -> dict[str, Any]:
+    """Compare a saved adapter's forecasts with the group mask built whole.
+
+    The reference adds each layer's saved bias to one mask of every head,
+    in place of `group_attention`'s own.
+    """
+    import torch
+
+    from nowcastfoundation import group_attention, series_bias
+    from nowcastfoundation.backends import chronos3
+
+    def whole(
+        group: Any,
+        attention_mask: Any,
+        dtype: Any,
+        pairs: Any = None,
+        bias: Any = None,
+    ) -> Any:
+        observed = (attention_mask != 0).T[:, None, None, :]
+        value = torch.zeros((), dtype=dtype, device=attention_mask.device)
+        for i, pair in enumerate((pairs or {}).values()):
+            value = value + bias[i].to(dtype) * pair.to(dtype)
+        keep = observed & group[None, None]
+        return torch.where(keep, value, torch.finfo(dtype).min).contiguous()
+
+    size = str(chronos3.adapter_settings(path).get("size", chronos3.SIZE))
+    model = series_bias.load_adapter(_base(device, size), path)
+    got = forecasts(model, run, device)
+    ours = group_attention.group_mask
+    group_attention.group_mask = whole
+    try:
+        want = forecasts(model, run, device)
+    finally:
+        group_attention.group_mask = ours
+    shape = series_bias.adapter_shape(path)
+    same = all(torch.equal(a, b) for a, b in zip(got, want, strict=True))
+    return {
+        "ok": same and shape is not None and len(shape) == 1,
+        "size": size,
+        "shape": shape,
+        "same_forecasts": same,
+        "blocks": len(got),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run one check and record it."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--device", default="cuda")
+    parser.add_argument(
+        "check", choices=["speed", "reload", "resumed", "adapter"]
+    )
+    parser.add_argument("run")
+    parser.add_argument("rest", nargs="*")
+    args = parser.parse_args(argv)
+    run = args.out / args.run
+    try:
+        if args.check == "speed":
+            got = speed(run)
+        elif args.check == "reload":
+            got = reload(run, int(args.rest[0]), args.device)
+        elif args.check == "resumed":
+            got = resumed(run, *(int(n) for n in args.rest))
+        else:
+            got = adapter_forecasts(run, Path(args.rest[0]), args.device)
+    except Exception as error:  # each check's failure is its result
+        got = {"ok": False, "error": repr(error)}
+    line = json.dumps({"check": args.check, "run": args.run, **got})
+    with (args.out / "results.jsonl").open("a") as f:
+        f.write(line + "\n")
+    print(line)
+    return 0 if got["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

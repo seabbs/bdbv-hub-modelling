@@ -15,7 +15,12 @@ HIER = ("CD", "R2", "R1", "R2-P01", "R1-P03", "A1", "P05", "P05-A1")
 """Places of a training block over several levels (the trainer's names)."""
 
 
-def tiny_model(seed: int = 0, aggregation: bool = False, d_kv: int = 8):
+def tiny_model(
+    seed: int = 0,
+    aggregation: bool = False,
+    d_kv: int = 8,
+    num_layers: int = 2,
+):
     """A small, randomly initialised Chronos-3 with no dropout.
 
     Its series phase and length-scale gains are set off their zero and one
@@ -29,7 +34,7 @@ def tiny_model(seed: int = 0, aggregation: bool = False, d_kv: int = 8):
         d_model=32,
         d_kv=d_kv,
         d_ff=64,
-        num_layers=2,
+        num_layers=num_layers,
         num_heads=4,
         dropout_rate=0.0,
         use_aggregation_head=aggregation,

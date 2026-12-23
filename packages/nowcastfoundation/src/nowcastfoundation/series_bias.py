@@ -10,19 +10,19 @@ then each place's lags in turn (`block_rows`).
 The biases nudge the group attention between kinds of row pair
 (`pair_masks`): `delays`, two rows of one place (its count row and its
 lag rows, either way round); `up`, a child's row reading its parent's;
-and `down`, the other way. Each is one learned value per layer, shared
-by the heads, starting at zero and added to the group mask, so a model
+and `down`, the other way. Each is one learned value per layer and
+attention head, starting at zero and added to the group mask, so a model
 with them starts exactly as upstream's. Every other pair of a block
 gets nothing added. They train beside the LoRA adapter as one of PEFT's
 `modules_to_save`, so they are saved in, and loaded from, the adapter's
-files. A model without them holds an empty bias, which carries only the
-rows.
+files, whose tensors' shape gives their layout (`check_shape`). A model
+without them holds an empty bias, which carries only the rows.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
@@ -38,15 +38,18 @@ __all__ = [
     "STATE",
     "adapter_has_bias",
     "adapter_pairs",
+    "adapter_shape",
     "assigned",
     "attach",
     "attach_for",
     "batch_rows",
     "block_rows",
+    "check_shape",
     "chosen",
     "has_bias",
     "load_adapter",
     "model_pairs",
+    "model_shape",
     "pair_masks",
     "pairs_in",
     "parents_of",
@@ -193,22 +196,46 @@ def pair_masks(
     return {k: masks[k]() for k in pairs}
 
 
-def _bias_module(n_layers: int, pairs: Sequence[str]) -> Any:
+def check_shape(shape: Sequence[int], layers: int, heads: int) -> None:
+    """Refuse a bias shape that is no layout of a model's.
+
+    `[layers, heads]` is a value per layer and head; `[layers]` one per
+    layer, read by every head, as some saved adapters hold. The number
+    of dimensions tells them apart, whatever the model's layers and
+    heads.
+
+    Raises
+    ------
+    ValueError
+        If `shape` is neither.
+    """
+    if tuple(shape) not in {(layers, heads), (layers,)}:
+        raise ValueError(
+            f"a series bias of shape {tuple(shape)} fits no layout of a "
+            f"model with {layers} layers of {heads} heads"
+        )
+
+
+def _bias_module(pairs: Sequence[str], shape: tuple[int, ...]) -> Any:
     import torch
     from torch import nn
 
     class SeriesBias(nn.Module):
-        """Per layer, the bias of each kind of pair, fp32."""
+        """Each kind of pair's bias, fp32, in one layout (`check_shape`)."""
 
         def __init__(self) -> None:
             super().__init__()
             self.pairs = tuple(pairs)
+            self.shape = shape
             for name in self.pairs:
-                zero = torch.zeros(n_layers, dtype=torch.float32)
+                zero = torch.zeros(shape, dtype=torch.float32)
                 setattr(self, name, nn.Parameter(zero))
 
         def forward(self, layer: int) -> Any:
-            """Return layer `layer`'s bias of each pair, `[pairs]`."""
+            """Return each pair's bias in layer `layer`.
+
+            `[pairs, heads]`, or `[pairs]` for one value for every head.
+            """
             return torch.stack([getattr(self, n)[layer] for n in self.pairs])
 
     return SeriesBias()
@@ -237,25 +264,33 @@ def needs_rows(model: Any) -> bool:
     return has_bias(model) or place_scale.installed(model)
 
 
-def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
+def attach(
+    model: Any,
+    pairs: Sequence[str] = PAIRS,
+    shape: Sequence[int] | None = None,
+) -> None:
     """Add a zero bias of each of `pairs` to a model.
 
-    One value per layer for each of `pairs`, in fp32 whatever the model's
-    dtype, in place of an empty bias, and the group attention
-    (`group_attention.install`) if it has none.
+    One value per layer and attention head for each of `pairs`, in
+    fp32 whatever the model's dtype, in place of an empty bias, and the
+    group attention (`group_attention.install`) if it has none. `shape`
+    is a saved adapter's (`attach_for`).
 
     Raises
     ------
     ValueError
-        If the model has a bias with pairs already, or a pair is not one
-        of `PAIRS`.
+        If the model has a bias with pairs already, a pair is not one of
+        `PAIRS`, or `shape` is no layout of the model's (`check_shape`).
     """
     from nowcastfoundation import group_attention
 
     if model_pairs(model):
         raise ValueError("the model already has the series bias")
     pairs = chosen(pairs) if pairs else ()
-    module = _bias_module(model.config.num_layers, pairs)
+    layers, heads = model.config.num_layers, model.config.num_heads
+    shape = (layers, heads) if shape is None else tuple(shape)
+    check_shape(shape, layers, heads)
+    module = _bias_module(pairs, shape)
     weight = next(model.input_patch_embedding.parameters())
     setattr(model, BIAS_MODULE, module.to(weight.device))
     if not hasattr(model, STATE):
@@ -339,14 +374,40 @@ def pairs_in(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(p for p in PAIRS if p in found)
 
 
+def adapter_shape(adapter: Path | str) -> tuple[int, ...] | None:
+    """Return the shape of an adapter's bias tensors, None without any.
+
+    Raises
+    ------
+    ValueError
+        If its kinds of pair differ in shape.
+    """
+    from safetensors import safe_open
+
+    if not adapter_has_bias(adapter):
+        return None
+    path = Path(adapter) / "adapter_model.safetensors"
+    with safe_open(str(path), framework="pt") as f:
+        shapes = {
+            tuple(f.get_slice(k).get_shape())
+            # safe_open is not a mapping.
+            for k in f.keys()  # noqa: SIM118
+            if f".{BIAS_MODULE}." in f".{k}"
+        }
+    if len(shapes) > 1:
+        raise ValueError(f"{adapter}: series biases of shapes {sorted(shapes)}")
+    return shapes.pop() if shapes else None
+
+
 def attach_for(model: Any, adapter: Path | str) -> bool:
     """Attach the bias an adapter holds, with its pairs; return whether.
 
-    So PEFT then loads the adapter's trained values (`load_adapter`).
+    In the shape the adapter holds it (`adapter_shape`), so PEFT then
+    loads its trained values (`load_adapter`).
     """
     if not adapter_has_bias(adapter):
         return False
-    attach(model, adapter_pairs(adapter))
+    attach(model, adapter_pairs(adapter), adapter_shape(adapter))
     return True
 
 
@@ -355,6 +416,13 @@ def model_pairs(model: Any) -> tuple[str, ...]:
     base = _base(model)
     module = None if base is None else getattr(base, BIAS_MODULE, None)
     return module.pairs if module is not None else ()
+
+
+def model_shape(model: Any) -> tuple[int, ...] | None:
+    """Return the shape of a model's series bias, None without pairs."""
+    base = _base(model)
+    module = None if base is None else getattr(base, BIAS_MODULE, None)
+    return module.shape if module is not None and module.pairs else None
 
 
 def load_adapter(model: Any, adapter: Path | str) -> Any:
@@ -379,12 +447,21 @@ def load_adapter(model: Any, adapter: Path | str) -> Any:
             str(adapter),
             torch_device=str(next(model.parameters()).device),
         )
-    _check_loaded(peft_model, adapter)
+    _check_loaded(peft_model, adapter, _saved_weights(adapter))
     return peft_model.merge_and_unload()
 
 
-def _check_loaded(peft_model: Any, adapter: Path | str) -> None:
-    """Raise unless every weight in an adapter's file reached the model.
+def _saved_weights(adapter: Path | str) -> dict[str, Any]:
+    from safetensors.torch import load_file
+
+    path = Path(adapter) / "adapter_model.safetensors"
+    return dict(load_file(str(path)))
+
+
+def _check_loaded(
+    peft_model: Any, adapter: Path | str, weights: Mapping[str, Any]
+) -> None:
+    """Raise unless every one of an adapter's `weights` reached the model.
 
     PEFT drops a file entry the model has no parameter for without a
     word, as it would the bias for a model built without it.
@@ -392,10 +469,9 @@ def _check_loaded(peft_model: Any, adapter: Path | str) -> None:
     Raises
     ------
     ValueError
-        If an adapter weight is not in the model or differs from the file.
+        If an adapter weight is not in the model or differs from its own.
     """
     import torch
-    from safetensors.torch import load_file
 
     def plain(name: str) -> str:
         name = name.replace(".modules_to_save.default", "")
@@ -408,9 +484,7 @@ def _check_loaded(peft_model: Any, adapter: Path | str) -> None:
             *peft_model.named_buffers(),
         ]
     }
-    for key, value in load_file(
-        str(Path(adapter) / "adapter_model.safetensors")
-    ).items():
+    for key, value in weights.items():
         have = loaded.get(key)
         if have is None:
             raise ValueError(f"{adapter}: adapter weight {key} has no place")

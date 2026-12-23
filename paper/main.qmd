@@ -225,7 +225,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Two series of one place, its count series and its lagged series either way round, take one bias (delays).
     A child's series reading its parent's take another (up), such as a health zone reading its province, and a parent's series reading its child's a third (down).
     Every other pair in the block takes zero.
-  - There is one value of each bias per layer, shared by the attention heads.
+  - There is one value of each bias per layer and attention head.
   - The biases start at zero, so the model starts as Chronos-3 groups the block, and train with the LoRA adapters (Fine-tuning).
   - They shift attention between series and never block it.
   - This builds on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022].
@@ -318,7 +318,7 @@ A 7-day total is its days in the context plus the aggregation head's forecast of
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lagged series.
 Every series of the block reads every other.
 Beside the grid, each place's rows are in the delays colour.
-Two series of one place read each other with a learned bias (delays), a child's series read its parent's with another (up), and a parent's series read its children's with a third (down), one of each per layer.
+Two series of one place read each other with a learned bias (delays), a child's series read its parent's with another (up), and a parent's series read its children's with a third (down), one of each per layer and attention head.
 Other pairs take zero, and only series of different blocks are blocked.
 (D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the delays, up and down biases (C) are trained.
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the time and group attention of all 24 layers and in the output layer.

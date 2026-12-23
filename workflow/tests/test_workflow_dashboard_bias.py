@@ -8,15 +8,15 @@ from flowlib.dashboard import bias, logs, runs, training
 
 
 def _safetensors(path, tensors):
-    """Write 2-D float32 tensors as a safetensors file (standard library)."""
+    """Write float32 tensors, 1-D or 2-D, as a safetensors file."""
     header, data = {}, b""
     for name, rows in tensors.items():
-        raw = struct.pack(
-            f"<{sum(len(r) for r in rows)}f", *[x for r in rows for x in r]
-        )
+        flat = not isinstance(rows[0], list)
+        values = rows if flat else [x for r in rows for x in r]
+        raw = struct.pack(f"<{len(values)}f", *values)
         header[name] = {
             "dtype": "F32",
-            "shape": [len(rows), len(rows[0])],
+            "shape": [len(rows)] if flat else [len(rows), len(rows[0])],
             "data_offsets": [len(data), len(data) + len(raw)],
         }
         data += raw
