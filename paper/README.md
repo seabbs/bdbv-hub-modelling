@@ -70,7 +70,7 @@ The long table every study writes is in [`schema.md`](schema.md).
 - `development`: the development synthetic seeds, the German first half and every Ebola round.
   It never reads the held-out data.
 - `paper`: the held-out synthetic seeds, both German halves, split at `heldout.germany_from`, and every Ebola round.
-- Both split the Ebola rounds at `ebola.prospective_from`, the fine-tuned model's first hub submission, into retrospective and prospective rounds.
+- Both split the Ebola rounds at `ebola.prospective_from`, the synthetic reporting model's first hub submission, into retrospective and prospective rounds.
 - A development run's Ebola pairing sensitivity and couplings use the retrospective rounds only.
   A paper run's use every round.
 - The renewal variants are scored as each round issued them, in a paper run only.
@@ -87,7 +87,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 
 - BDBV (Ebola) data up to now are used in development: the workflow's BDBV check scores each released fine-tuned checkpoint on the BDBV releases (`ft_check_released`), and the real-data run trains on them (`realdata_blocks_bdbv`).
   We did not tune the training grid, recipe or settings on BDBV scores.
-  No Ebola round is held out: the prospective rounds, from the fine-tuned model's first hub submission (`ebola.prospective_from`), are real-time submissions, not blind.
+  No Ebola round is held out: the prospective rounds, from the synthetic reporting model's first hub submission (`ebola.prospective_from`), are real-time submissions, not blind.
   We knew the structure of the data and its challenges (weekly releases, reporting delays, downward revisions, sparse zones) from submitting other models to the hub, and this informed the simulation design.
 - The held-out synthetic seeds and the first held-out German date are the `heldout` block of the config.
   A development run gets neither ([`paperpipe/config.py`](paperpipe/config.py)).

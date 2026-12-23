@@ -1,6 +1,6 @@
 # How it is used in the workflow
 
-It is the real-data benchmark for the baselines and the fine-tuned model.
+It is the real-data benchmark for the baselines and the synthetic reporting model.
 The `nowcastgermany` command fetches the hub's data (`fetch`), runs the benchmark (`backtest`) and reads the hub teams' forecasts (`teams`).
 
 In the [workflow](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md), `germany_triangle` fetches the triangle.

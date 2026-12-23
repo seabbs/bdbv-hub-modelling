@@ -63,6 +63,7 @@ A nowcast estimates how many cases those weeks will finally hold.
 ### Models
 
 - **Fine-tuned foundation model.** We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+  Our plots and tables call it Synthetic reporting.
 - **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
 - **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
 
@@ -70,7 +71,7 @@ A nowcast estimates how many cases those weeks will finally hold.
 
 - The baseline nowcast with its random walk.
 - The first renewal model that passes our checks, trying the main model first.
-- The fine-tuned model, once it is switched on for submission.
+- The synthetic reporting model, once it is switched on for submission.
 
 We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
 We do not recommend using them.
@@ -81,7 +82,7 @@ For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakS
 
 We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
 Every model is scored against the two random walk baselines and compared with the other hub teams.
-The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
+The baselines and the synthetic reporting model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
 See the [backtest](backtest.md), [comparison with hub forecasts](comparison.md) and [German benchmark](germany.md) pages.
 
 ## Data credit

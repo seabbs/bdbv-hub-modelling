@@ -7,16 +7,16 @@ This page is for readers who want to know how the foundation models turn the hub
 `foundation` is Chronos-3 fine-tuned on simulated outbreaks ([Fine-tuning](#fine-tuning)), reading the data as a reporting triangle.
 The data and notation are on the [Data methods page](data.md#target-and-notation).
 
-| Model | Weights | Layout |
-|---|---|---|
-| `foundation` | fine-tuned on simulations | reporting triangle |
-| `foundation_zeroshot` | pretrained | reporting triangle |
-| `foundation_complete` | fine-tuned on simulations | complete |
-| `foundation_zeroshot_complete` | pretrained | complete |
-| `foundation_baselinenowcast` | fine-tuned on simulations | baselinenowcast |
-| `foundation_zeroshot_baselinenowcast` | pretrained | baselinenowcast |
-| `foundation_real` | fine-tuned on real data alone | reporting triangle |
-| `foundation_finetuned_real` | fine-tuned on simulations, then real data | reporting triangle |
+| Model | Name in plots and tables | Weights | Layout |
+|---|---|---|---|
+| `foundation` | Synthetic reporting (reporting triangle) | fine-tuned on simulations | reporting triangle |
+| `foundation_zeroshot` | Zero-shot (reporting triangle) | pretrained | reporting triangle |
+| `foundation_complete` | not shown | fine-tuned on simulations | complete |
+| `foundation_zeroshot_complete` | Zero-shot (complete data) | pretrained | complete |
+| `foundation_baselinenowcast` | Synthetic reporting (baselinenowcast) | fine-tuned on simulations | baselinenowcast |
+| `foundation_zeroshot_baselinenowcast` | Zero-shot (baselinenowcast) | pretrained | baselinenowcast |
+| `foundation_real` | Real data (reporting triangle) | fine-tuned on real data alone | reporting triangle |
+| `foundation_finetuned_real` | Synthetic reporting, then real data (reporting triangle) | fine-tuned on simulations, then real data | reporting triangle |
 
 - None is fitted to these data. Chronos-3 forecasts in context.
 - They run Chronos-3 `base` (`amazon/chronos-3-base`) unless `CHRONOS_SIZE` names another size (`tiny`, `mini`, `small`, `base` or `large`). The Fit store's CI runs `tiny`.
