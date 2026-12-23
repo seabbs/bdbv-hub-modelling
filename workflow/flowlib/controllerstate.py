@@ -121,7 +121,7 @@ def read(root: str, jobs: str) -> dict[str, Any]:
 
     def in_this_checkout(process: str) -> bool:
         try:
-            return os.readlink(f"/proc/{process}/cwd") == os.getcwd()
+            return Path(f"/proc/{process}/cwd").readlink() == Path.cwd()
         except OSError:
             return True
 
