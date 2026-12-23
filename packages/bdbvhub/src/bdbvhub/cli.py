@@ -705,7 +705,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="score: one model folder's tables for the page, in a file "
         "(bdbvhub.reporting.ftcheck_scores); unit: the dashboard's Ebola "
         "development unit of the model folders (bdbvhub.devunit); skill: "
-        "their pairwise relative skill with the checkpoints' (--label NAME=FOLDER) as a CSV.",
+        "their pairwise relative skill with the checkpoints' "
+        "(--label NAME=FOLDER) as a CSV.",
     )
     ftc.add_argument("--data", default=data_dir)
     ftc.add_argument("--model", help="forecast: the registered model.")

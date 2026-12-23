@@ -325,6 +325,19 @@ def test_each_check_model_is_scored_once_for_every_page(tmp_path):
     assert "localrule ft_check_scores" not in out.stdout
 
 
+def test_the_check_s_scoring_code_keys_its_scores_and_no_forecast():
+    import sys
+
+    sys.path.insert(0, str(ROOT / "workflow"))
+    from flowlib import scoring
+
+    page = "packages/bdbvhub/src/bdbvhub/reporting/ftcheck_"
+    assert not [f for f in scoring.ft_check_code() if f.startswith(page)]
+    scored = scoring._code([scoring.FT_CHECK_SCORE_ENTRY], ())
+    assert f"{page}scores.py" in scored
+    assert "packages/nowcasteval/src/nowcasteval/nowcast.py" in scored
+
+
 def test_ft_check_forecasts_are_keyed_by_their_code(tmp_path):
     # A forecast folder made by older code is never reused:
     # every model's folder, the fine-tuned one too, carries the code key.
