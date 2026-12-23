@@ -82,6 +82,9 @@ DEMO: Final = "https://huggingface.co/spaces/seabbs/chronos-3-nowcast"
 VIDEO: Final = f"{DEMO}/resolve/main/media/nowcast-demo.mp4"
 """The demo's video, kept in the Space's own repository."""
 
+PAGE: Final = "https://samabbott.co.uk/bdbv-hub-modelling/demo/"
+"""The site's page with the video."""
+
 PROBLEM: Final = (
     "The most recent counts in an outbreak are almost always too low, "
     "because reports take time to arrive.",
@@ -199,9 +202,9 @@ def citation_bibtex(path: Path | str) -> str:
 def demo_links() -> list[str]:
     """Return the cards' link to the demo and its video, played in the page."""
     return [
-        f"[Try the demo]({DEMO}).",
-        "In the video, it compares a fine-tuned model with Chronos-3 before "
-        "fine-tuning.",
+        f"[Try the demo]({DEMO}) or [watch the video]({PAGE}), which compares "
+        "a fine-tuned model with Chronos-3 given complete data only and with "
+        "reporting delays.",
         "",
         '<video controls width="100%">',
         f'  <source src="{VIDEO}" type="video/mp4">',

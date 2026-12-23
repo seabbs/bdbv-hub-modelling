@@ -329,7 +329,7 @@ Steps marked **upload** change what the public sees, so each needs a maintainer'
 5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`, and set the scores in the table below the loop in the repository's README from the page's opening dates. The video is not committed.
 6. Run `task demo:space MEDIA=<the recording's folder>` to write the Space's files.
 7. **Upload** them to a private Space first and run each example there, with several visitors at once, as no test here uses a real ZeroGPU card.
-8. **Upload** them with `task demo:space-upload UPLOAD=true`.
+8. **Upload** them with `task demo:space-upload UPLOAD=true`. The site copies the video at its next build, within six hours, or at once with `gh workflow run pages.yml --ref main`.
 9. **Upload** the cards with `task workflow:release-hf RUN=<run> CARD_ONLY=1` for each size, and `task workflow:release-hf-data CARD_ONLY=1`.
 
 A release that changes the adapter's layout, such as one attention bias per layer and head, also needs package code at `COMMIT` that reads it.

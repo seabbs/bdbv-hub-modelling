@@ -25,15 +25,9 @@ def site(tmp_path, monkeypatch):
         demo_video.on_pre_build(config=None)
         added = {}
         monkeypatch.setattr(
-            demo_video.File,
-            "generated",
-            lambda _, uri, abs_src_path: SimpleNamespace(
-                src_uri=uri, path=abs_src_path
-            ),
+            demo_video, "_file", lambda _, uri, path: {uri: path}
         )
-        files = SimpleNamespace(
-            append=lambda f: added.update({f.src_uri: f.path})
-        )
+        files = SimpleNamespace(append=added.update)
         demo_video.on_files(files, config=None)
 
         def player(url):
@@ -87,7 +81,7 @@ def test_the_published_address_is_played_when_the_file_cannot_be_had(
     site, capsys
 ):
     def get(url):
-        raise OSError("no route")
+        raise OSError(f"no route to {url}")
 
     added, player = site(get)
     assert not added

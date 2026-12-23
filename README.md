@@ -23,10 +23,10 @@ On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU l
 From a clone, `task demo` does the same.
 The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
 
-[![Animation of the demo on a simulated outbreak. Recent counts look low because reports arrive late. From 7 June 2026, Chronos-3 forecasts far too high when given only the complete counts, and less so when given the reporting triangle. The fine-tuned tiny model is closest to the final counts, though a random walk nowcast still scores better on the nowcast.](assets/demo/nowcast-demo-loop.gif)](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4)
+[![Animation of the demo on a simulated outbreak. Recent counts look low because reports arrive late. From 7 June 2026, Chronos-3 given complete data only forecasts far too high, and with reporting delays too high. The fine-tuned tiny model is closest to the final counts.](assets/demo/nowcast-demo-loop.gif)](https://samabbott.co.uk/bdbv-hub-modelling/demo/)
 
 The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
-It links to the [full video](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4).
+Watch the [full video](https://samabbott.co.uk/bdbv-hub-modelling/demo/) or [try the demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 
 ## Quick links
 
