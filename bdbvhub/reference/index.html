@@ -4828,21 +4828,7 @@ bdbvhub &lt;command&gt; --help
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/cli.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2488</span>
-<span class="normal">2489</span>
-<span class="normal">2490</span>
-<span class="normal">2491</span>
-<span class="normal">2492</span>
-<span class="normal">2493</span>
-<span class="normal">2494</span>
-<span class="normal">2495</span>
-<span class="normal">2496</span>
-<span class="normal">2497</span>
-<span class="normal">2498</span>
-<span class="normal">2499</span>
-<span class="normal">2500</span>
-<span class="normal">2501</span>
-<span class="normal">2502</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2502</span>
 <span class="normal">2503</span>
 <span class="normal">2504</span>
 <span class="normal">2505</span>
@@ -4993,7 +4979,21 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">2650</span>
 <span class="normal">2651</span>
 <span class="normal">2652</span>
-<span class="normal">2653</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">2653</span>
+<span class="normal">2654</span>
+<span class="normal">2655</span>
+<span class="normal">2656</span>
+<span class="normal">2657</span>
+<span class="normal">2658</span>
+<span class="normal">2659</span>
+<span class="normal">2660</span>
+<span class="normal">2661</span>
+<span class="normal">2662</span>
+<span class="normal">2663</span>
+<span class="normal">2664</span>
+<span class="normal">2665</span>
+<span class="normal">2666</span>
+<span class="normal">2667</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Run the command line interface.</span>
 
 <span class="sd">    Parameters</span>
@@ -5827,7 +5827,12 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">782</span>
 <span class="normal">783</span>
 <span class="normal">784</span>
-<span class="normal">785</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
+<span class="normal">785</span>
+<span class="normal">786</span>
+<span class="normal">787</span>
+<span class="normal">788</span>
+<span class="normal">789</span>
+<span class="normal">790</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build the argument parser.</span>
 
 <span class="sd">    Returns</span>
@@ -6367,10 +6372,12 @@ bdbvhub &lt;command&gt; --help
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"action"</span><span class="p">,</span>
-        <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"forecast"</span><span class="p">,</span> <span class="s2">"report"</span><span class="p">,</span> <span class="s2">"unit"</span><span class="p">,</span> <span class="s2">"skill"</span><span class="p">],</span>
-        <span class="n">help</span><span class="o">=</span><span class="s2">"unit: the dashboard's Ebola development unit of the model "</span>
-        <span class="s2">"folders (bdbvhub.devunit); skill: their pairwise relative "</span>
-        <span class="s2">"skill with the checkpoints' (--label NAME=FOLDER) as a CSV."</span><span class="p">,</span>
+        <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"forecast"</span><span class="p">,</span> <span class="s2">"score"</span><span class="p">,</span> <span class="s2">"report"</span><span class="p">,</span> <span class="s2">"unit"</span><span class="p">,</span> <span class="s2">"skill"</span><span class="p">],</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"score: one model folder's tables for the page, in a file "</span>
+        <span class="s2">"(bdbvhub.reporting.ftcheck_scores); unit: the dashboard's Ebola "</span>
+        <span class="s2">"development unit of the model folders (bdbvhub.devunit); skill: "</span>
+        <span class="s2">"their pairwise relative skill with the checkpoints' "</span>
+        <span class="s2">"(--label NAME=FOLDER) as a CSV."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--data"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">data_dir</span><span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--model"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: the registered model."</span><span class="p">)</span>
@@ -6381,13 +6388,15 @@ bdbvhub &lt;command&gt; --help
         <span class="s2">"loads; packages/nowcastfoundation/config/finetune.toml's if empty."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-        <span class="s2">"--out"</span><span class="p">,</span> <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: the folder; report: the page."</span>
+        <span class="s2">"--out"</span><span class="p">,</span>
+        <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: the folder; score: the file; report: the page."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--reference"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"randomwalknowcast"</span><span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--config"</span><span class="p">,</span>
         <span class="n">default</span><span class="o">=</span><span class="s2">"packages/nowcastbdbv/config/backtest.toml"</span><span class="p">,</span>
-        <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: the backtest config."</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"forecast, score, report: the backtest config."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--root"</span><span class="p">,</span>
@@ -6435,7 +6444,8 @@ bdbvhub &lt;command&gt; --help
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"parts"</span><span class="p">,</span>
         <span class="n">nargs</span><span class="o">=</span><span class="s2">"*"</span><span class="p">,</span>
-        <span class="n">help</span><span class="o">=</span><span class="s2">"report, unit, skill: the models' forecast folders."</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"score, report, unit, skill: the models' forecast folders; "</span>
+        <span class="s2">"report also takes the files score wrote."</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">rep</span> <span class="o">=</span> <span class="n">sub</span><span class="o">.</span><span class="n">add_parser</span><span class="p">(</span><span class="s2">"report"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Make the docs figures and tables."</span><span class="p">)</span>
