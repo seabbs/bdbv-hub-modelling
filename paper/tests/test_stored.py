@@ -433,6 +433,25 @@ def test_the_stored_german_forecasts_stand_in_on_pages(tmp_path: Path) -> None:
     )
 
 
+def test_the_ebola_set_is_the_paper_s_release_backtest(tmp_path: Path) -> None:
+    assert "ebola" in stored.SETS
+    gates = dict.fromkeys(("synthetic", "simulations", "germany"))
+    found = stored.staged_sets(CONFIG, "paper/results", **gates, ebola=True)
+    assert found["ebola"] == {
+        "ebola-forecasts.csv.gz": "paper/results/ebola-backtest/"
+        "forecasts.csv.gz"
+    }
+    assert "ebola" not in stored.staged_sets(
+        CONFIG, "paper/results", **gates, ebola=False
+    )
+    folder = tmp_path / "ebola"
+    folder.mkdir()
+    (folder / "ebola-forecasts.csv.gz").write_text("")
+    assert stored.overlay({"ebola": folder})["stored"] == {
+        "ebola_forecasts": str(folder / "ebola-forecasts.csv.gz")
+    }
+
+
 def test_the_finetune_set_carries_the_checkpoint_the_ft_models_loaded(
     tmp_path: Path,
 ) -> None:
@@ -490,7 +509,7 @@ def test_a_pinned_checkpoint_stages_the_finetune_set(tmp_path: Path) -> None:
     config = copy.deepcopy(CONFIG)
     config["final_run"] = None
     config["finetuned_record"] = str(seg / "settings.json")
-    gates = {"synthetic": None, "simulations": None, "germany": False}
+    gates = dict.fromkeys(("synthetic", "simulations", "germany", "ebola"))
     found = stored.staged_sets(config, "paper/results", **gates)
     assert list(found) == ["finetune"]
     assert "checkpoint/n4800/settings.json" in found["finetune"]
