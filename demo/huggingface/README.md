@@ -40,14 +40,28 @@ It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simu
 
 ## Run it locally
 
-From a clone of the repository, with [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev/):
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which also gets Python if you need it.
+You do not need a GPU.
+Without cloning anything:
 
 ```sh
-task -d demo/huggingface setup
-task -d demo/huggingface run
+uvx --torch-backend cpu --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
 ```
 
-Then open the address it prints.
+From a clone of the repository, with [Task](https://taskfile.dev/):
+
+```sh
+task demo
+```
+
+From a clone with uv alone:
+
+```sh
+uvx --torch-backend cpu --from ./demo/huggingface nowcast-demo
+```
+
+Each opens the page in your browser, and prints its address.
+Press Ctrl+C to stop it.
 Each model downloads when first used, about 140 MB for both.
 
 ## Checks shown

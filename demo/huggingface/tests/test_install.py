@@ -18,9 +18,20 @@ def test_every_module_of_the_page_is_installed():
 
 
 def test_the_command_serves_the_page():
-    name, where = PROJECT["project"]["scripts"]["nowcast-demo"].split(":")
-    assert name == "app"
-    assert callable(getattr(app, where))
+    command = PROJECT["project"]["scripts"]["nowcast-demo"]
+    assert command == "app:local"
+
+
+def test_only_the_command_opens_a_browser(monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        app.gr.Blocks, "launch", lambda _, **kw: opened.append(kw)
+    )
+    monkeypatch.setattr(app, "warm", lambda: None)
+    monkeypatch.setattr(app, "sweep", lambda _: None)
+    app.main()
+    app.local()
+    assert [kw["inbrowser"] for kw in opened] == [False, True]
 
 
 def test_it_installs_what_the_space_installs():

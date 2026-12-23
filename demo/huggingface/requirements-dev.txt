@@ -1,6 +1,6 @@
 # For working on the demo: the Space installs requirements.txt and Gradio.
 -r requirements.txt
-gradio==6.34.0
+-r requirements-gradio.txt
 pytest>=8
 # Drives the page in the slow tests, with `playwright install chromium
 # webkit`.
