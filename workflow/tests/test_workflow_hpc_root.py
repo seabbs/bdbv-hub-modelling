@@ -172,6 +172,41 @@ def test_two_roots_snapshots_are_copied_apart(monkeypatch):
     assert hpc.snapshot_copy() != old
 
 
+@pytest.mark.parametrize("given", [["--root", "new"], []])
+def test_the_dashboard_waits_for_a_root_given(
+    host, tmp_path, monkeypatch, given
+):
+    class StoppedError(Exception):
+        pass
+
+    def stop(_):
+        raise StoppedError
+
+    def run(command, **kwargs):
+        if command[0] == "rsync":
+            return subprocess.CompletedProcess(command, 23)
+        return real(command, **kwargs)
+
+    def popen(command, *args, **kwargs):
+        if hpc.site.__file__ not in command:
+            return start(command, *args, **kwargs)
+        served.append(command)
+        return type("Server", (), {"terminate": lambda _: None})()
+
+    served, real, start = [], subprocess.run, subprocess.Popen
+    monkeypatch.setattr(hpc, "snapshot_copy", lambda: tmp_path / "copy")
+    monkeypatch.setattr(hpc.subprocess, "run", run)
+    monkeypatch.setattr(hpc.subprocess, "Popen", popen)
+    monkeypatch.setattr(hpc.time, "sleep", stop)
+    with pytest.raises(StoppedError):
+        hpc.main(["dashboard", *given])
+    (command,) = served
+    assert ("--waiting" in command) == bool(given)
+    if given:
+        root = command[command.index("--waiting") + 1]
+        assert root == f"hpc:{host}/new"
+
+
 def test_a_submit_carries_the_root_and_the_ref(host, monkeypatch):
     sent = []
     monkeypatch.setattr(hpc, "pushed_commit", lambda _r: ("a" * 40, "url"))

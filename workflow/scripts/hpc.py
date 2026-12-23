@@ -877,7 +877,8 @@ def recorded(target: str) -> int:
     `flowlib.controllerstate` reads the record. A controller that is
     killed leaves it `running`, which says it stopped once it is gone.
     `target` may name several, each run to its end before the next
-    (`run_stages`); the record has the one it is at and those done.
+    (`run_stages`); the record has the one it is at and those done. The
+    paper stage alone keeps what the record says trained.
     """
     cfg = localconfig.read()
     commit = os.environ.get("BDBV_CODE_COMMIT", "")
@@ -891,6 +892,13 @@ def recorded(target: str) -> int:
         "commit": commit,
         "checkout": str(CHECKOUT),
     }
+    if target == paperstage.PAPER:
+        path = Path(cfg["ROOT"]).expanduser() / controllerstate.RECORD
+        before = _read_json(path)
+        if isinstance(before, dict) and controllerstate.trained(before):
+            about["done"] = ["finetune"]
+            about["runs"] = before.get("runs") or []
+            about["variant"] = before.get("variant") or ""
     # On Slurm a stop cancels the job, and the file is a coordinator's.
     stop = None if slurm(cfg) else CHECKOUT / STOP_FILE
     if stop is not None:
@@ -917,7 +925,7 @@ def run_stages(
     `done`. The paper stage (`flowlib.paperstage`) runs only where its
     plan trains and scores nothing.
     """
-    about["done"] = []
+    about.setdefault("done", [])
     for one in target.split():
         about["stage"] = one
         controllerstate.write(cfg["ROOT"], "running", **about)
@@ -1693,14 +1701,18 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     (`serve.writing`). With `run`, that run's own snapshot is written
     here; a copy from another host shows every run. This machine's hub
     reports are served at `/hub/` (`flowlib.dashboard.site`), with or
-    without a run.
+    without a run. A ROOT given (`HOST_ROOT`) that has no snapshot yet
+    is served as a page saying so, until its run writes one.
     """
     cfg = localconfig.read()
     there = where(cfg)
+    waiting: list[str] = []
     if there:
         host, path = there
         root = remote_value(host, path, "DASHBOARD_ROOT")
         folder = snapshot_copy()
+        if os.environ.get(HOST_ROOT):
+            waiting = ["--waiting", f"{host}:{root}"]
         if run:
             print(f"The copy from {host} shows every run; {run} has a tab.")
 
@@ -1722,7 +1734,7 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     port = cfg.get("DASHBOARD_PORT") or "8765"
     server = subprocess.Popen(
         [sys.executable, site.__file__, "-b", address, "-d", str(folder),
-         "--hub", str(hub), port]
+         "--hub", str(hub), *waiting, port]
     )  # fmt: skip
     print(
         f"http://{address}:{port}/ and /sims/, {source} every "

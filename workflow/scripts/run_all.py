@@ -12,7 +12,9 @@ and does what is left:
 - finished: brings the results home (`hpc.py results`) and builds the
   development paper (`task workflow:paper`);
 - failed or stopped: says so, and where to look. `--restart` starts it
-  again.
+  again;
+- trained, but its paper stage (`flowlib.paperstage`) did not finish:
+  says so, and how to run that stage alone.
 
 Interrupted, it leaves a run on a cluster going, and the next call picks
 up from there. With CLUSTER empty the run trains here, in this process.
@@ -39,7 +41,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 
 import hpc
-from flowlib import controllerstate, localconfig
+from flowlib import controllerstate, localconfig, paperstage
 
 EVERY = 300
 """Seconds between looks at a live run."""
@@ -67,7 +69,8 @@ DROPPED = 255
 """ssh's exit code where the connection failed."""
 
 TARGET = "finetune"
-"""What it trains: `train`'s own default, which plans nothing held out."""
+"""What trains the runs, and all that runs where they train here. On a
+host it is `train`'s own default, with the paper stage."""
 
 
 class UnseenError(RuntimeError):
@@ -179,10 +182,53 @@ def explain(stage: str, found: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def unpapered(
+    o: argparse.Namespace, cfg: Mapping[str, str], found: Mapping[str, Any]
+) -> str:
+    """Return why a trained run's paper is not built here, or nothing.
+
+    Its paper stage did not finish on the host, so building it here would
+    make all of that stage's results on this machine. Some runs, a
+    variant's and a run here have no such stage (`hpc.train`).
+    """
+    record = found.get("record") or {}
+    if hpc.where(cfg) is None or o.runs or o.variant:
+        return ""
+    if paperstage.PAPER in (record.get("done") or ()):
+        return ""
+    state = record.get("state")
+    if not state or record.get("stage") != paperstage.PAPER:
+        how = "has not run"
+    else:
+        how = "failed" if state == "failed" else "stopped"
+    # A checkout of a REF is named by its commit. Another commit's would
+    # not have the files the stage has made.
+    commit = str(record.get("commit") or "")
+    at_ref = commit and str(record.get("checkout") or "").endswith(
+        f"-{commit[:12]}"
+    )
+    ref = commit if at_ref else o.ref
+    given = os.environ.get(hpc.HOST_ROOT, "")
+    root = f" ROOT={given}" if given else ""
+    again = (f" REF={ref}" if ref else "") + root
+    lines = [
+        f"Training finished, but the paper stage {how}. Nothing is copied "
+        "or built here.",
+        f"Look with: task workflow:logs{root}, task workflow:status{root}",
+    ]
+    if found.get("log"):
+        lines.append(f"Its controller's log: {found['log']}")
+    lines.append(
+        "Run that stage alone with: task workflow:train "
+        f"TARGET={paperstage.PAPER}{again}\nThen call this again."
+    )
+    return "\n".join(lines)
+
+
 def start(o: argparse.Namespace, cfg: Mapping[str, str]) -> int:
     """Start the run where it lives; here, run it to its end."""
     if hpc.where(cfg) is not None:
-        o.once, o.target = True, TARGET
+        o.once, o.target = True, ""  # `train` picks its default.
         return int(hpc.train(o))
     for key, value in (
         ("RUNS", o.runs),
@@ -209,6 +255,7 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
     started = False
     said = ""
     again = 0  # The second looks left before a run that has gone is over.
+    old = None  # The record before a restart, until the run is seen.
     try:
         while True:
             try:
@@ -233,11 +280,14 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
                         "there when called again.",
                         flush=True,
                     )
-                said, again = stage, 1
+                said, again, old = stage, 1, None
                 dashboard.keep()
                 time.sleep(EVERY)
                 continue
-            if stage == "finished":
+            asked = o.restart and stage != "coordinator" and not started
+            unmade = stage == "finished" and unpapered(o, cfg, found)
+            unseen = old is not None and found.get("record") == old
+            if stage == "finished" and not (unmade or asked or unseen):
                 return found
             if again:
                 again -= 1
@@ -246,14 +296,13 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
             # Here, a run ends with its terminal, so calling again is
             # how it is carried on.
             resumes = here and stage in ("stopped", "unrecorded")
-            asked = o.restart and stage != "coordinator"
-            if started and stage in ("new", "other"):
+            if started and (unseen or stage in ("new", "other")):
                 raise SystemExit(
                     "The run did not start. Look with: "
                     "task workflow:status, then call this again."
                 )
             if started or not (stage in ("new", "other") or resumes or asked):
-                raise SystemExit(explain(stage, found))
+                raise SystemExit(unmade or explain(stage, found))
             if stage == "other":
                 print("The run that finished here had other options.")
             started = True
@@ -262,6 +311,7 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
             code = start(o, cfg)
             if here:
                 continue  # Its record says how it ended.
+            old = found.get("record") or None
             again = 2  # A controller outside Slurm takes a moment.
             if code == DROPPED:
                 print("The connection dropped as it was submitted; looking.")

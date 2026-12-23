@@ -1,6 +1,6 @@
 """Serve the dashboard's snapshot, with the hub reports at `/hub/`.
 
-    site.py -b HOST -d SNAPSHOT --hub HUB PORT
+    site.py -b HOST -d SNAPSHOT --hub HUB [--waiting ROOT] PORT
 
 `task workflow:dashboard` runs it. `/` is the snapshot folder's files:
 the fine-tuning page and the simulations at `/sims/`. `/hub/` lists the
@@ -8,7 +8,8 @@ two hub reports (`REPORTS`) the workflow builds in `<ROOT>/hub/` and
 serves each with its data folder. Nothing else in that folder is served,
 as it also holds other teams' files. Files are read on each request and
 browsers check for a newer one, so a refresh shows the newest build.
-Without a snapshot, `/` goes to `/hub/`.
+Without a snapshot, `/` goes to `/hub/`, or with `--waiting` says that
+this ROOT has none yet.
 
 Links between the pages are added as they are sent, as the pages are also
 read as files and published, where the others are not beside them.
@@ -105,11 +106,30 @@ def index_page(hub: Path) -> str:
     )
 
 
+def waiting_page(root: str, links: dict[str, str]) -> str:
+    """Return the page shown until `root` has a snapshot; it reloads."""
+    return linked(
+        "<!doctype html><html lang=en><meta charset=utf-8>"
+        "<meta http-equiv=refresh content=60>"
+        f"<title>No dashboard yet</title>{STYLE}<body>"
+        "<h1>No dashboard yet</h1>"
+        f"<p><code>{html.escape(root)}</code> has no dashboard yet. "
+        "Its run writes one every few minutes once it has started, and "
+        "this page then shows it.</p>"
+        "<p><code>task workflow:status ROOT=...</code> says whether the "
+        "run is queued.</p></body></html>",
+        links,
+    )
+
+
 class Handler(SimpleHTTPRequestHandler):
     """The snapshot's files, and the hub reports under `/hub/`."""
 
-    def __init__(self, *args: Any, hub: Path, **kwargs: Any) -> None:
+    def __init__(
+        self, *args: Any, hub: Path, waiting: str = "", **kwargs: Any
+    ) -> None:
         self.hub = hub
+        self.waiting = waiting
         super().__init__(*args, **kwargs)
 
     def end_headers(self) -> None:
@@ -152,6 +172,10 @@ class Handler(SimpleHTTPRequestHandler):
             file = file if file.suffix else file / "index.html"
             if file.is_file():
                 self._send(linked(file.read_text(), LINKS[path]).encode(), page)
+            elif self.waiting:
+                self._send(
+                    waiting_page(self.waiting, LINKS[path]).encode(), page
+                )
             elif path == "/":
                 self._go("hub/")
             else:
@@ -164,12 +188,17 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def server(
-    host: str, port: int, snapshot: Path, hub: Path
+    host: str, port: int, snapshot: Path, hub: Path, waiting: str = ""
 ) -> ThreadingHTTPServer:
-    """Return the server of a snapshot folder and a hub folder."""
+    """Return the server of a snapshot folder and a hub folder.
+
+    `waiting` names the ROOT whose first snapshot is awaited.
+    """
     return ThreadingHTTPServer(
         (host, port),
-        functools.partial(Handler, directory=str(snapshot), hub=hub),
+        functools.partial(
+            Handler, directory=str(snapshot), hub=hub, waiting=waiting
+        ),
     )
 
 
@@ -179,9 +208,10 @@ def main() -> None:
     p.add_argument("-b", "--bind", default="127.0.0.1")
     p.add_argument("-d", "--directory", type=Path, required=True)
     p.add_argument("--hub", type=Path, required=True)
+    p.add_argument("--waiting", default="")
     p.add_argument("port", type=int)
     a = p.parse_args()
-    server(a.bind, a.port, a.directory, a.hub).serve_forever()
+    server(a.bind, a.port, a.directory, a.hub, a.waiting).serve_forever()
 
 
 if __name__ == "__main__":

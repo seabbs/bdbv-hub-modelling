@@ -142,3 +142,29 @@ def test_the_monitor_passes_the_hub_reports_on(folders):
         up.shutdown()
         up.server_close()
     assert 'href="/hub/"' in monitor_server.LINK
+
+
+def test_a_root_with_no_snapshot_yet_says_so(folders):
+    snapshot, hub = folders
+    server = site.server("127.0.0.1", 0, snapshot, hub, "h:/r/<new>")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def body(path):
+        to = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        to.request("GET", path)
+        got = to.getresponse()
+        assert got.status == 200
+        return got.read().decode()
+
+    try:
+        assert "fine-tuning" in body("/")
+        (snapshot / "index.html").unlink()
+        (snapshot / "sims" / "index.html").unlink()
+        for path, to in (("/", "hub/"), ("/sims/", "../hub/")):
+            page = body(path)
+            assert "h:/r/&lt;new&gt;" in page
+            assert "http-equiv=refresh" in page
+            assert f'href="{to}"' in page
+    finally:
+        server.shutdown()
+        server.server_close()

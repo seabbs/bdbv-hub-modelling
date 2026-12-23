@@ -291,3 +291,43 @@ def test_on_a_host_without_slurm_the_controller_starts_not_the_coordinator(
     assert hpc.main(["login-submit", "finetune"]) == 0
     ((_, *rest),) = started
     assert rest == ["workflow/scripts/hpc.py", "controller", "finetune"]
+
+
+@pytest.fixture
+def alone(host, monkeypatch):
+    """Run the paper stage alone after a run with `record`."""
+    monkeypatch.setattr(hpc, "CHECKOUT", host.checkout)
+    monkeypatch.setenv("BDBV_CODE_COMMIT", "new")
+
+    def run(code, **record):
+        if record:
+            controllerstate.write(host.root, **record)
+        monkeypatch.setattr(hpc, "controller", lambda *_, **__: code)
+        plan = subprocess.CompletedProcess([], 0, "", "")
+        with monkeypatch.context() as m:
+            m.setattr(hpc.subprocess, "run", lambda *_, **__: plan)
+            assert hpc.main(["controller", "paper-development"]) == code
+        return json.loads((host.root / controllerstate.RECORD).read_text())
+
+    return run
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_the_paper_stage_alone_keeps_what_trained(host, alone, code):
+    got = alone(code, state="failed", done=["finetune"], runs=["tiny"])
+    assert got["done"][0] == "finetune"
+    assert ("paper-development" in got["done"]) == (code == 0)
+    assert host.stage(["tiny"]) == "finished"
+    assert host.stage() == "other"
+
+
+def test_the_paper_stage_after_a_record_with_no_stages(host, alone):
+    alone(1, state="finished", target="finetune", runs=[])
+    assert host.stage() == "finished"
+
+
+def test_the_paper_stage_alone_is_no_finished_training(host, alone):
+    alone(0)
+    assert host.stage() != "finished"
+    alone(0, state="failed", target="finetune", done=[])
+    assert host.stage() != "finished"

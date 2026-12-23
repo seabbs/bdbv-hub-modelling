@@ -187,6 +187,19 @@ def covers(
     return set(runs or every) <= (trained or set(every))
 
 
+def trained(record: Mapping[str, Any]) -> bool:
+    """Return whether the recorded run trained to its end.
+
+    It stays so whatever became of the paper stage. A record that names no
+    stages `done` says so by its target and state.
+    """
+    done = record.get("done")
+    if done is not None:
+        return "finetune" in done
+    target = str(record.get("target") or "finetune").split()
+    return record.get("state") == "finished" and "finetune" in target
+
+
 def stage(
     found: Mapping[str, Any],
     runs: Sequence[str] = (),
@@ -198,7 +211,7 @@ def stage(
     `queued` or `running`; `coordinator`, a coordinator runs there, which
     has no end; `finished`; `other`, a run of other options finished
     (`covers`); `failed`; `stopped`, it ended with no end recorded;
-    `unrecorded`, an earlier run with no record; or `new`.
+    `unrecorded`, an earlier run with no record of its training; or `new`.
     """
     record = found.get("record") or {}
     if live := found.get("jobs"):
@@ -209,10 +222,10 @@ def stage(
     if found.get("coordinator"):
         return "coordinator"
     state = record.get("state")
-    # Training that ended stays finished, whatever became of the paper stage.
-    trained = "finetune" in (record.get("done") or ())
-    if state == "finished" or trained:
+    if trained(record):
         return "finished" if covers(record, runs, variant, every) else "other"
+    if state == "finished":
+        return "unrecorded"  # Another target ended, such as the paper alone.
     if state == "failed":
         return "failed"
     if state:
