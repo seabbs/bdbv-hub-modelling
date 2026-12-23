@@ -1,5 +1,6 @@
 """Chronos-2 and Mantis 2 on Chronos-3's blocks (`backends.chronos2`)."""
 
+import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
@@ -98,6 +99,28 @@ def test_mantis_reads_asinh_counts_and_the_time_of_year():
     np.testing.assert_allclose(ahead[8:10], season[:, 10:])
     np.testing.assert_allclose(
         got[1, 0], np.sinh(np.arcsinh(19) + np.array([-1, 0, 1])), rtol=1e-5
+    )
+
+
+def test_mantis_reads_the_time_of_year_from_the_start_week():
+    # As the authors' R package counts from `start_iso_week`.
+    later = chronos2.calendar_rows(0, 10, start_week=40)
+    np.testing.assert_array_equal(later, chronos2.calendar_rows(39, 10))
+    # The history's first week keeps its week when the history is cut.
+    np.testing.assert_array_equal(
+        chronos2.calendar_rows(5, 5, start_week=40), later[:, 5:]
+    )
+    with pytest.raises(ValueError, match="not an ISO week"):
+        chronos2.Chronos2Weights("mantis2", "main", start_week=0)
+
+
+def test_the_start_week_reaches_mantis():
+    pytest.importorskip("torch")
+    weights = dataclasses.replace(chronos2.MANTIS2, start_week=40)
+    _, network = _predict(weights, _block())
+    np.testing.assert_allclose(
+        network.calls[0]["context"].numpy()[8:10],
+        chronos2.calendar_rows(39, 10),
     )
 
 

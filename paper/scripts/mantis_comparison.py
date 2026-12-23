@@ -138,6 +138,25 @@ def build(name: str, finetuned: dict[str, str]) -> ForecastModel:
     return dataclasses.replace(model, source="weekly", coupling=False)
 
 
+def dated(model: ForecastModel, task: ForecastTask) -> ForecastModel:
+    """Return Mantis 2 told the ISO week a task's history starts in.
+
+    It reads the time of year from that week. Any other model is as given.
+    """
+    from nowcastfoundation.backends.chronos2 import Chronos2Weights
+
+    weights = getattr(model, "checkpoint", None)
+    if not isinstance(weights, Chronos2Weights) or weights.name != "mantis2":
+        return model
+    run = model.for_task(task)
+    rows, places, weeks = run._rows(task)
+    first = run._triangle(rows, places, weeks[-1]).times[0]
+    week = pd.Timestamp(first).isocalendar().week
+    return dataclasses.replace(
+        model, checkpoint=dataclasses.replace(weights, start_week=int(week))
+    )
+
+
 def _ebola(
     args: argparse.Namespace,
 ) -> Iterator[tuple[str, list[ForecastTask], pd.DataFrame, Any]]:
@@ -289,6 +308,9 @@ def forecast(args: argparse.Namespace) -> None:
     for group, tasks, truth, fit in study(args):
         for task in tasks:
             mine, own = (model, task) if fit is None else fit(model, task)
+            if args.study != "synthetic":
+                # A simulated outbreak has no season.
+                mine = dated(mine, own)
             got = forecast_quantiles(mine, own, LEVELS)
             if got.empty:
                 continue

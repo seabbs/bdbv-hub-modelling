@@ -8,7 +8,9 @@ their weights and in how each one's inputs are prepared:
 
 - `mantis2` follows Mantis 2's own inference code (`mantis.v2.inference`,
   v2.0.1): counts go in as $\operatorname{asinh}(y)$, with two rows for the
-  time of year at its fixed starting phase, and its quantiles come back
+  time of year from the history's first week (`start_week`, as the
+  authors' R package takes it; week 1 by default, as their Python code
+  fixes it), and its quantiles come back
   through $\sinh$. It takes 8 to 512 weeks of history and forecasts up to
   16. Its weights are read from the authors' release, not copied here.
 - `chronos2` is the pretrained model it started from, on the counts.
@@ -32,6 +34,7 @@ import tempfile
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any, Final
 
@@ -91,13 +94,19 @@ class Chronos2Weights:
         `chronos2` or `mantis2`, which sets how the inputs are prepared.
     revision : str
         The Hugging Face commit, or the SHA-256 of the released weights.
+    start_week : int
+        The ISO week of the first week of history, which Mantis 2 reads
+        the time of year from.
     """
 
     name: str
     revision: str
+    start_week: int = 1
 
     def __post_init__(self) -> None:
-        """Check the name."""
+        """Check the name and the week."""
+        if not 1 <= self.start_week <= 53:
+            raise ValueError(f"{self.start_week} is not an ISO week")
         if self.name not in ("chronos2", "mantis2"):
             raise ValueError(f"{self.name!r} is not chronos2 or mantis2")
 
@@ -163,7 +172,7 @@ def fetch() -> dict[str, str]:
     return {w.name: w.revision for w in (MANTIS2, CHRONOS2)}
 
 
-def calendar_rows(first: int, steps: int) -> np.ndarray:
+def calendar_rows(first: int, steps: int, start_week: int = 1) -> np.ndarray:
     """Return Mantis 2's two rows for the time of year, `[2, steps]`.
 
     The sine and cosine of the ISO week, counted from a first week of
@@ -176,8 +185,12 @@ def calendar_rows(first: int, steps: int) -> np.ndarray:
         Weeks from the start of the history to the first step.
     steps : int
         Steps.
+    start_week : int
+        The ISO week the history starts in.
     """
-    start = dt.date(2000, 1, 3)
+    # 2000-01-03 starts ISO week 1 of a year of 52 weeks, as in their code,
+    # so the weeks after a week 53 are one ahead.
+    start = dt.date(2000, 1, 3) + dt.timedelta(weeks=start_week - 1)
     weeks = np.array(
         [
             (start + dt.timedelta(weeks=first + i)).isocalendar()[1]
@@ -261,7 +274,9 @@ class PlacePipeline:
                 f"Mantis 2 forecasts at most {PATCH} weeks."
             )
         start = max(0, weeks - MANTIS_CONTEXT)
-        season = calendar_rows(start, weeks - start + ahead.shape[1])
+        season = calendar_rows(
+            start, weeks - start + ahead.shape[1], self.weights.start_week
+        )
         split = weeks - start
         return (
             np.concatenate([np.arcsinh(context[:, start:]), season[:, :split]]),
@@ -351,19 +366,26 @@ class PlacePipeline:
         return list(out)
 
 
-def load(weights: Chronos2Weights, device: str | None = None) -> PlacePipeline:
-    """Return the pipeline of Chronos-2 or Mantis 2 on the torch device."""
+@cache
+def _network(name: str, revision: str, device: str | None) -> Any:
+    """Return a model on the torch device, loaded once a process."""
     from chronos.chronos2 import Chronos2Model
 
     from nowcastfoundation.backends.runtime import apply_threads, torch_device
 
     apply_threads()
-    if weights.name == "mantis2":
+    if name == "mantis2":
         network = Chronos2Model.from_pretrained(
             str(_mantis_folder()), local_files_only=True
         )
     else:
         network = Chronos2Model.from_pretrained(
-            "amazon/chronos-2", revision=weights.revision
+            "amazon/chronos-2", revision=revision
         )
-    return PlacePipeline(network.to(torch_device(device)).eval(), weights)
+    return network.to(torch_device(device)).eval()
+
+
+def load(weights: Chronos2Weights, device: str | None = None) -> PlacePipeline:
+    """Return the pipeline of Chronos-2 or Mantis 2 on the torch device."""
+    network = _network(weights.name, weights.revision, device)
+    return PlacePipeline(network, weights)

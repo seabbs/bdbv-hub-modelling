@@ -1583,6 +1583,7 @@ We gave Mantis 2 and the zero-shot models two inputs:
 
 We gave the fine-tuned models the triangle only, as they were trained on.
 We ran Mantis 2 from its authors' released weights (version 2.0.0) with the input preparation of their code, and our forecasts matched those of their code to a relative difference below $10^{-6}$ on five test series.
+For Germany and the Ebola hub we gave it the week of the year its history starts in, as its authors' R package allows, and for the simulated outbreaks, which have no season, the fixed week their Python code uses.
 Its paper describes latent feedback steps, which we did not find in the released model or code, so the scores are of the model as released.
 Its paper lists the 2018 to 2020 Ebola outbreak in the Democratic Republic of the Congo both among its data sources and as an evaluation dataset, so it may have seen data on Ebola; the current outbreak is not listed.
 Mantis 2 and Chronos-2 forecast each place on its own, as Mantis 2 takes at most six series, while Chronos-3 sees a block of places together.
@@ -1602,11 +1603,8 @@ In places with almost no cases, or whose cases restart after falling to zero, Ma
 **Results.**
 @tbl-mantis2 gives the scores.
 On development data, further training did not consistently improve or degrade Chronos-2 for this task.
-On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub, for Germany as a whole and for the nested strata of the simulated outbreaks, similarly for the German age groups and the simulated outbreaks' national series, and better for the German states and the simulated outbreaks' first level of strata.
+On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub and for the nested strata of the simulated outbreaks, similarly for Germany as a whole and the simulated outbreaks' national series, and better for the German states and age groups and the simulated outbreaks' first level of strata.
 Given the delays, it scored better than Chronos-2 on the log scale in every study and at every level.
-As its authors' Python code does, we started Mantis 2's time of year at a fixed week rather than the true one, which their R package can take.
-In a sensitivity analysis on development data, giving it the true week improved its scores on complete data for Germany, where it then scored similarly to Chronos-2 for the country and better for the states and age groups, and made them worse on the Ebola hub.
-With the delays, it still scored better than Chronos-2 in both studies.
 The delays did not consistently improve Mantis 2 over complete data, which we expected, as it was not trained on them.
 Our fine-tuned Chronos-3 base scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level.
 It scored better than the random walk nowcast on the Ebola hub and the nested strata of the simulated outbreaks, and similarly or worse elsewhere.
