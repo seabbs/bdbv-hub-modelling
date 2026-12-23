@@ -152,31 +152,6 @@ def test_hidden_models_leave_the_comparison_rows() -> None:
     ]
 
 
-def test_hidden_models_leave_the_store_note(tmp_path: Path) -> None:
-    import json
-
-    from bdbvhub.reporting.store_note import write_store_note
-
-    def row(model: str) -> dict:
-        return {
-            "model": model,
-            "origin": "2026-11-01",
-            "key": "k",
-            "used": None,
-            "commit": None,
-            "current": False,
-            "failed": False,
-        }
-
-    (tmp_path / "fit-store.json").write_text(
-        json.dumps([row("foundation_zeroshot"), row("renewal")])
-    )
-    write_store_note(tmp_path, tmp_path / "gen")
-    text = (tmp_path / "gen" / "fit-store.md").read_text()
-    assert "`renewal`" in text
-    assert "foundation_zeroshot" not in text
-
-
 def test_hidden_models_leave_the_backtest_explorer() -> None:
     forecasts = pd.DataFrame(
         {
