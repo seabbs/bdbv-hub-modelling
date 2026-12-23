@@ -1,0 +1,73 @@
+---
+title: Nowcast a Reporting Triangle
+colorFrom: blue
+colorTo: yellow
+sdk: gradio
+sdk_version: 6.34.0
+python_version: "3.12.12"
+app_file: app.py
+license: mit
+short_description: Nowcasts from reporting triangles with Chronos-3
+models:
+  - seabbs/chronos-3-tiny-nowcast
+  - seabbs/chronos-3-mini-nowcast
+  - amazon/chronos-3-tiny
+  - amazon/chronos-3-mini
+preload_from_hub:
+  - amazon/chronos-3-tiny config.json,model.safetensors 2e83f1493447bff4ff28c9e810298afca3d52273
+  - amazon/chronos-3-mini config.json,model.safetensors 5cb6b99d5bc3d8c2817dd54045e683835aba4746
+  - seabbs/chronos-3-tiny-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt 99245f72b2b815aef16c2ebcd01323e6e0655065
+  - seabbs/chronos-3-mini-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt 96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc
+tags:
+  - nowcasting
+  - forecasting
+  - epidemiology
+  - time-series
+---
+
+# Nowcast a reporting triangle
+
+Recent counts of cases look low because reports are still coming in.
+This Space estimates what they will be once the reports are in (a nowcast) and goes on past the last report (a forecast).
+It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simulated outbreaks in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
+
+## Limits
+
+- This is a research demo.
+- It forecasts up to 4 weeks past the nowcast date.
+- It runs at most 6 nowcast dates at once, each from only what had been reported by that date.
+- It reads at most 20 locations at once, 365 days or weeks up to the nowcast date and 60,000 rows.
+
+## Run it locally
+
+From a clone of the repository, with [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev/):
+
+```sh
+task -d demo/huggingface setup
+task -d demo/huggingface run
+```
+
+Then open the address it prints.
+Each model downloads when first used, about 140 MB for both.
+
+## Checks shown
+
+Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.
+It also gives the weighted interval score on the log scale, as a ratio to that of a random walk nowcast (`randomwalknowcast` in the repository) for the same counts.
+Under Options the same can be asked for Chronos-3 before fine-tuning.
+A few dates from one outbreak are a small check, not an overall measure of the model.
+
+## Your data
+
+The browser reads your file and sends its text to the Space with each change.
+The Space uses it in memory and keeps the results in memory until you close the page or for an hour after your last change.
+Nothing is saved or logged.
+Do not give data that could identify anyone.
+
+## Examples and licences
+
+The files `examples/simulated-*.csv` are simulated outbreaks that were not used in training.
+`examples/german-hospitalisations.csv` and `examples/german-states.csv` hold German COVID-19 hospitalisations by age group and by state as reported by 9 February 2022, from the Robert Koch Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub).
+The rows were cut to those dates and put in the demo's columns.
+The colours are the Blue_Pitta palette of the R package [birdcolors](https://cran.r-project.org/package=birdcolors) by Ben Tonelli and Casey Youngflesh, under the MIT licence.
+The code is under the MIT licence, and the models are under Apache-2.0.
