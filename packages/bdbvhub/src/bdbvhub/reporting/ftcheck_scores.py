@@ -15,12 +15,14 @@ Kept apart from `bdbvhub.ftcheck`, so the check's code key
 - `score_folder`: a folder's tables.
 - `store`, `load`: the same, written to and read from a file.
 - `final_quantiles`: the quantiles the explorer shows.
+- `draw_digests`: what tells two models' draws apart.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import gzip
+import hashlib
 import pickle
 from collections.abc import Iterator
 from pathlib import Path
@@ -37,12 +39,20 @@ from nowcasteval.nowcast import (
     score_releases,
 )
 
-__all__ = ["TABLES", "final_quantiles", "load", "score_folder", "store"]
+__all__ = [
+    "TABLES",
+    "draw_digests",
+    "final_quantiles",
+    "load",
+    "score_folder",
+    "store",
+]
 
-TABLES: Final = ("scores", "quantiles", "forecasts", "blocks")
+TABLES: Final = ("scores", "quantiles", "forecasts", "blocks", "draws")
 """A folder's tables: its complete weeks' scores, those weeks' quantiles
-with their truth, every forecast's quantiles (`final_quantiles`) and a
-Chronos-3 model's block sizes by release."""
+with their truth, every forecast's quantiles (`final_quantiles`), a
+Chronos-3 model's block sizes by release and its draws' digests
+(`draw_digests`)."""
 
 
 def final_quantiles(samples: pd.DataFrame) -> pd.DataFrame:
@@ -71,6 +81,40 @@ def final_quantiles(samples: pd.DataFrame) -> pd.DataFrame:
             target_end_date=samples["target_end_date"].astype(str),
         )
     )
+
+
+def draw_digests(samples: pd.DataFrame) -> pd.DataFrame:
+    """Return a digest of each model's draws at each origin.
+
+    Of the values in the order they were written, as
+    `nowcasteval.nowcast.score_releases` compares models scored together,
+    so two models have one digest where they gave the same draws.
+    Chronos-3's draws are seeded from its model's name, so two models with
+    the same weights still have their own.
+
+    Parameters
+    ----------
+    samples : pandas.DataFrame
+        `ReleaseForecasts.samples`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns `model`, `origin` and `draws`.
+    """
+    rows = [
+        {
+            "model": model,
+            "origin": str(origin),
+            "draws": hashlib.sha256(
+                values.to_numpy(dtype=float).tobytes()
+            ).hexdigest(),
+        }
+        for (model, origin), values in samples.groupby(["model", "origin"])[
+            "value"
+        ]
+    ]
+    return pd.DataFrame(rows, columns=["model", "origin", "draws"])
 
 
 def _by_release(folder: Path) -> Iterator[ReleaseForecasts]:
@@ -122,6 +166,7 @@ def score_folder(
     for run in _by_release(folder):
         if not len(run.samples):
             continue
+        found["draws"].append(draw_digests(run.samples))
         found["forecasts"].append(final_quantiles(run.samples))
         # A release whose weeks have no truth yet has nothing to score.
         weeks = run.samples[week].drop_duplicates()

@@ -241,20 +241,21 @@ def test_the_paper_s_outputs_come_home_but_nothing_held_out(tmp_path):
     assert got == set(kept)
 
 
-def test_results_reads_the_checkout_the_paper_was_made_in(monkeypatch):
+def test_results_bring_the_paper_from_the_run_s_checkout(monkeypatch, tmp_path):
     sent = []
-    record = {"stage": "paper-development", "checkout": "/c/ref"}
+    record = {"stage": "paper-development"}
 
     def run(argv, **_kw):
         sent.append(argv)
-        return _done(argv, out="hello\n" + json.dumps(record))
+        return _done(argv, out=json.dumps(record, indent=1))
 
     monkeypatch.setattr(hpc.subprocess, "run", run)
-    assert hpc.paper_results("h", "p", "/r").returncode == 0
-    assert "h:/c/ref/" in sent[-1]
+    base = tmp_path / "own"
+    assert hpc.paper_results("h", "/r", "/c/ref", base).returncode == 0
+    assert sent[-1][-2:] == ["h:/c/ref/", f"{base}/"]
     sent.clear()
     record["stage"] = "finetune"
-    assert hpc.paper_results("h", "p", "/r").returncode == 0
+    assert hpc.paper_results("h", "/r", "/c/ref", base).returncode == 0
     assert [a[0] for a in sent] == ["ssh"]
 
 

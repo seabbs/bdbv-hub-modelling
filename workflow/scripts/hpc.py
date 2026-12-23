@@ -10,13 +10,15 @@ the controller job and its jobs, elsewhere the coordinator
 (workflow/scripts/coordinate.py).
 
 From any machine (`task workflow:<command>`; the task's LOCAL=1 empties
-CLUSTER, for the run on this machine):
+CLUSTER, for the run on this machine). `--root DIR` (the tasks' ROOT=) acts
+on the run under DIR where the run lives, in place of the ROOT its
+config/local.env names; a name or `~` is under the home folder there:
 
     hpc.py setup     ready the run's checkout: on a host, clone or update
                      it to this commit first; uv sync, fetch the data and
                      Chronos-3, run the doctor
     hpc.py train [--run R | --runs "A B"] [--target T] [--ref R]
-                     [--variant V] [--share S] [--parallel-runs N]
+                     [--root DIR] [--variant V] [--share S] [--parallel-runs N]
                      [--fresh "A,B"]
                      on a host, update its checkout (REF: a worktree of
                      its own), then submit there (below); here, submit on
@@ -200,12 +202,56 @@ def cluster(cfg: Mapping[str, str]) -> tuple[str, str]:
     return host, path
 
 
+HOST_ROOT = "HOST_ROOT"
+"""The environment variable holding the ROOT a command was given for the
+run's host (`--root`), which its own config/local.env need not name."""
+
+
+def _under_home(root: str) -> str | None:
+    """Return a ROOT's path under the home folder, or None outside it.
+
+    A `ROOT=~/x` this machine's shell has filled in counts, so it means
+    the same folder on a host whose home is elsewhere.
+    """
+    root = root.rstrip("/")
+    if not re.fullmatch(r"(~|\$HOME)?[A-Za-z0-9_./-]+", root):
+        raise SystemExit(f"ROOT={root!r} is not a plain folder name or path")
+    for home in ("~/", "$HOME/", f"{Path.home()}/"):
+        if root.startswith(home):
+            return root[len(home) :]
+    return None if root.startswith("/") else root
+
+
+def host_root() -> str:
+    """Return the shell's word for the ROOT given for the host, or ""."""
+    given = os.environ.get(HOST_ROOT, "")
+    if not given:
+        return ""
+    under = _under_home(given)
+    if under is None:
+        return shlex.quote(given.rstrip("/"))
+    return f'"$HOME"/{shlex.quote(under)}'
+
+
+def use_root(given: str) -> None:
+    """Act on the ROOT `given`, here or on the host the run lives on."""
+    under = _under_home(given)
+    if where(localconfig.read()) is not None:
+        os.environ[HOST_ROOT] = given
+    else:
+        here = given.rstrip("/") if under is None else Path.home() / under
+        os.environ["ROOT"] = str(here)
+
+
 def on_cluster(host: str, path: str, command: str) -> list[str]:
     """Return ssh running `command` in the cluster's checkout.
 
-    In a login shell, so `task` and `uv` are on its PATH.
+    In a login shell, so `task` and `uv` are on its PATH, and on the ROOT
+    `HOST_ROOT` names, if one is given, in place of its config's.
     """
-    inner = f"cd {shlex.quote(path)} && {command}"
+    root = host_root()
+    given = f"export ROOT={root} && " if root else ""
+    inner = f"cd {shlex.quote(path)} && {given}{command}"
     return ["ssh", host, f"bash -lc {shlex.quote(inner)}"]
 
 
@@ -228,8 +274,26 @@ def _git(*args: str) -> str:
     ).stdout.strip()
 
 
+def _behind(ref: str, theirs: str) -> bool:
+    """Return whether `theirs` holds all of `ref`, or `ref` is not here."""
+    known = ["git", "rev-parse", "-q", "--verify", f"{ref}^{{commit}}"]
+    if subprocess.run(known, cwd=CHECKOUT, capture_output=True).returncode:
+        return True
+    within = ["git", "merge-base", "--is-ancestor", ref, theirs]
+    return subprocess.run(within, cwd=CHECKOUT).returncode == 0
+
+
 def pushed_commit(ref: str = "HEAD") -> tuple[str, str]:
-    """Return `ref`'s commit and the https remote, once pushed."""
+    """Return `ref`'s commit and the https remote, once pushed.
+
+    A branch behind origin's of its name is origin's, so `main` is what
+    has been merged, however old this checkout's is.
+    """
+    if ref != "HEAD":
+        _git("fetch", "-q", "origin")
+        theirs = f"refs/remotes/origin/{ref}"
+        if _git("for-each-ref", theirs) and _behind(ref, theirs):
+            ref = theirs
     head = _git("rev-parse", f"{ref}^{{commit}}")
     if not _git("branch", "-r", "--contains", head):
         raise SystemExit(f"push {head[:12]} first: the cluster fetches it")
@@ -332,7 +396,8 @@ def submit(
     cluster (`HPC_SHARE`), `parallel_runs` the most runs that train at
     once (`PARALLEL_RUNS`), and `variant` and `runs` are the local tasks'
     VARIANT and RUNS (flowlib.variants); empty: the cluster's settings.
-    `fresh` names the runs whose training starts afresh, once, at the
+    A ROOT given (`host_root`) goes with them, to the controller and its
+    jobs. `fresh` names the runs whose training starts afresh, once, at the
     submit (`login_submit`). `once` submits only where no run is live
     (`submit_once`).
     """
@@ -352,6 +417,9 @@ def submit(
         (ONCE, "1" if once else ""),
     )
     env = "".join(f"{k}={shlex.quote(v)} " for k, v in given if v)
+    if root := host_root():
+        env += f"ROOT={root} "
+    print(f"Submitting {target} at {commit[:12]} on {host}", flush=True)
     if paperstage.PAPER in target.split() and paperstage.send_rounds(
         CHECKOUT, host, path
     ):
@@ -450,11 +518,8 @@ SAY_UNKNOWN = (
 """The shell naming them, from `jobs_shell`'s `jobs`."""
 
 
-def _jobs(of: str) -> list[tuple[str, str, str]]:
-    """Return the id, name and comment of each job of `of` (`jobs_shell`).
-
-    Controllers are left out: these are the jobs a stopped run left.
-    """
+def _listed() -> list[tuple[str, str, str, str]]:
+    """Return whose each workflow job is, its id, name and comment."""
     root = shlex.quote(str(Path(localconfig.read()["ROOT"]).expanduser()))
     listing = subprocess.run(
         [
@@ -467,9 +532,63 @@ def _jobs(of: str) -> list[tuple[str, str, str]]:
     out = []
     for line in listing.splitlines():
         whose, job, name, comment = ([*line.split(maxsplit=3), *[""] * 4])[:4]
-        if whose == of and not name.startswith(f"{JOB_PREFIX}-controller"):
-            out.append((job, name, comment))
+        if job:
+            out.append((whose, job, name, comment))
     return out
+
+
+def _jobs(of: str) -> list[tuple[str, str, str]]:
+    """Return the id, name and comment of each job of `of` (`jobs_shell`).
+
+    Controllers are left out: these are the jobs a stopped run left.
+    """
+    return [
+        (job, name, comment)
+        for whose, job, name, comment in _listed()
+        if whose == of and not name.startswith(f"{JOB_PREFIX}-controller")
+    ]
+
+
+def other_runs() -> list[tuple[str, str]]:
+    """Return the id and name of each job of another ROOT's run.
+
+    Its controller's too, and the jobs of no known ROOT. Each controller
+    counts its own GPUs (MAX_GPUS), so a launch queues behind them all.
+    """
+    return [(job, name) for whose, job, name, _ in _listed() if whose != "ours"]
+
+
+def wait_for_others(
+    me: str, every: float = 300, sleep: Any = time.sleep
+) -> None:
+    """Wait until no other run works (the controller job `me`, at its start).
+
+    For the jobs an ended run left, which this one's submit could not
+    name, and for the controllers submitted before `me`: a later one waits
+    for this one. A queue that does not answer is asked again.
+    """
+    said = None
+    while True:
+        try:
+            found = other_runs()
+        except subprocess.CalledProcessError:
+            print("squeue did not answer; asking again", flush=True)
+            sleep(every)
+            continue
+        left = [
+            job
+            for job, name in found
+            if not name.startswith(f"{JOB_PREFIX}-controller")
+            or int(re.split(r"\D", job)[0]) < int(me)
+        ]
+        if not left:
+            return
+        if left != said:
+            names = dict(found)
+            text = ", ".join(f"{job} ({names[job]})" for job in left)
+            print(f"Waiting for another run's jobs to end: {text}", flush=True)
+            said = left
+        sleep(every)
 
 
 def _workflow_jobs() -> list[tuple[str, str]]:
@@ -939,6 +1058,64 @@ def start_coordinator(
     return 0
 
 
+def config_root() -> str:
+    """Return the config's own ROOT where another is given, else ""."""
+    if "ROOT" not in os.environ:
+        return ""
+    plain = {k: v for k, v in os.environ.items() if k != "ROOT"}
+    old = localconfig.read(environ=plain)["ROOT"].rstrip("/")
+    return "" if localconfig.read()["ROOT"].rstrip("/") == old else old
+
+
+def bring_rounds() -> int:
+    """Bring the config's ROOT's finished rounds to the ROOT given.
+
+    So a run in a new folder simulates none of them again (`copy_sims`).
+    A round the folder holds whole is left, one not finished is left to
+    the run to simulate, and the test round is never copied. Returns
+    `copy_sims.copy`'s code, or 0 with nothing to bring.
+    """
+    if not (given := config_root()):
+        return 0
+    import copy_sims
+
+    old = Path(given).expanduser()
+    new = Path(localconfig.read()["ROOT"]).expanduser()
+    test = copy_sims.setting("grid_rounds", "test_round")
+    bring = []
+    for sims in old.glob("rounds/r*/sims"):
+        name = sims.parent.name
+        if not re.fullmatch(r"r\d+", name) or (r := int(name[1:])) == test:
+            continue
+        seeds = copy_sims.round_seeds(r)
+        if copy_sims.problem(new / "rounds" / name / "sims", seeds) is None:
+            continue
+        if why := copy_sims.problem(sims, seeds):
+            print(f"{name} of {old} is not finished, left to this run: {why}")
+            continue
+        bring.append(r)
+    if not bring:
+        print(f"No simulation rounds to bring from {old}")
+        return 0
+    print(f"Bringing the simulations of {len(bring)} rounds from {old}")
+    return copy_sims.copy(old, new, bring)
+
+
+def fixed_paths() -> list[str]:
+    """Return the settings still under the config's ROOT, not the one given.
+
+    A ROOT in the environment moves every setting written with `$ROOT`,
+    and none written out in full.
+    """
+    if not (old := config_root()):
+        return []
+    return sorted(
+        k
+        for k, v in localconfig.read().items()
+        if k != "ROOT" and f"{v}/".startswith(f"{old}/")
+    )
+
+
 def login_submit(target: str) -> int:
     """Check, fetch and submit the controller (login node).
 
@@ -946,11 +1123,19 @@ def login_submit(target: str) -> int:
     submit (`start_afresh`), unless a trainer of theirs is queued or
     running; the controller is not passed `FRESH`, so its passes and
     retries resume. On a host without Slurm the run's coordinator
-    starts instead (`start_coordinator`).
+    starts instead (`start_coordinator`). A ROOT given in place of the
+    config's first gets the config's finished rounds (`bring_rounds`).
     """
     if not slurm(localconfig.read()):
         # A coordinator has no end for the paper stage to follow.
         return start_coordinator(localconfig.read(), target.split()[0])
+    if fixed := fixed_paths():
+        print(
+            f"not submitted: {', '.join(fixed)} in config/local.env would "
+            "stay under its own ROOT; write each with $ROOT",
+            file=sys.stderr,
+        )
+        return 1
     os.environ.update(OFFLINE)
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
     cfg = localconfig.read()
@@ -974,6 +1159,13 @@ def login_submit(target: str) -> int:
     if why:
         print(f"not submitted: {why}", file=sys.stderr)
         return 1
+    if bring_rounds():
+        print(
+            "not submitted: the simulations were not all copied; the same "
+            "command carries on from there",
+            file=sys.stderr,
+        )
+        return 1
     subprocess.run(["task", "workflow:fetch"], cwd=CHECKOUT, check=True)
     if paperstage.PAPER in target.split():
         paperstage.fetch(CHECKOUT, machine.hf_home(cfg))
@@ -982,7 +1174,8 @@ def login_submit(target: str) -> int:
         raise SystemExit("git must run here, where the run is submitted")
     logs = Path(cfg["ROOT"]).expanduser() / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, **state.env()}
+    # The ROOT it is submitted for, whatever the config says later.
+    env = {**os.environ, "ROOT": cfg["ROOT"], **state.env()}
     if jobs_can_submit(cfg):
         stale = stale_jobs()
         if stale:
@@ -994,6 +1187,13 @@ def login_submit(target: str) -> int:
         after = old_jobs()
         if note := left_alone():
             print(note)
+        if others := other_runs():
+            print(
+                "Another run is live: this one queues behind it, as each "
+                "counts its own GPUs: "
+                + ", ".join(f"{job} ({name})" for job, name in others)
+            )
+            after = [*after, *(job for job, _ in others)]
         if after:
             print(
                 "The controller starts once these workflow jobs end: "
@@ -1200,8 +1400,64 @@ def rsync_stamps(host: str, root: str, local: Path, run: str = "") -> list[str]:
     ]
 
 
+def run_checkout(host: str, path: str, root: str) -> str:
+    """Return the checkout the host's run under `root` ran in, or `path`.
+
+    From its record (`flowlib.controllerstate`): a run of REF is in a
+    worktree of its own.
+    """
+    record = shlex.quote(f"{root}/{controllerstate.RECORD}")
+    got = subprocess.run(
+        on_cluster(host, path, f"cat {record} 2>/dev/null || true"),
+        capture_output=True,
+        text=True,
+    )
+    try:
+        found = json.loads(got.stdout or "")
+    except ValueError:
+        return path
+    return str(found.get("checkout") or path)
+
+
+def home_of(cfg: Mapping[str, str]) -> tuple[Path, Path]:
+    """Return where a run on a host comes home to: its ROOT and base here.
+
+    This machine's ROOT and checkout. A ROOT given for the host
+    (`HOST_ROOT`) has a folder of its own beside this machine's ROOT, for
+    both, so its runs never meet those of the same names kept here. The
+    base holds what a checkout does: the staged copies (`ENDPOINTS`) and
+    the paper's results.
+    """
+    here = Path(cfg["ROOT"]).expanduser()
+    given = os.environ.get(HOST_ROOT, "")
+    if not given:
+        return here, CHECKOUT
+    there = _under_home(given) or given.rstrip("/")
+    name = f"{here.name}-{Path(there).name}-{compute.root_key(there)}"
+    own = (CHECKOUT / here).with_name(name)
+    return own, own
+
+
+def home_env(cfg: Mapping[str, str]) -> dict[str, str]:
+    """Return the settings that read a run in a folder of its own here.
+
+    Empty without a ROOT given (`home_of`).
+    """
+    here, base = home_of(cfg)
+    if not os.environ.get(HOST_ROOT, ""):
+        return {}
+    return {
+        "ROOT": str(here),
+        "SCORE_CACHE": str(here / "scores"),
+        "DASHBOARD_ROOT": str(here),
+        "BDBV_LOCAL_ROOT": str(base / ENDPOINTS),
+    }
+
+
 def results(run: str = "", checkout: str = "") -> int:
     """Copy what the run on its host keeps into this machine's ROOT.
+
+    Into a folder of its own where a ROOT was given (`home_of`).
 
     Run `run`'s alone if given, then the code keys and the runs' links
     with the host's times (`rsync_stamps`), then its checkpoints' staged
@@ -1213,7 +1469,7 @@ def results(run: str = "", checkout: str = "") -> int:
     cfg = localconfig.read()
     host, path = cluster(cfg)
     root = remote_value(host, path, "ROOT")
-    here = Path(cfg["ROOT"]).expanduser()
+    here, base = home_of(cfg)
     got = subprocess.run(
         on_cluster(host, path, hashes_command(root, run)),
         capture_output=True,
@@ -1231,41 +1487,42 @@ def results(run: str = "", checkout: str = "") -> int:
         )
         return 1
     here.mkdir(parents=True, exist_ok=True)
+    print(f"The results come home to {here}")
     done = subprocess.run(rsync_results(host, root, here, run))
     if not done.returncode:
         done = subprocess.run(rsync_stamps(host, root, here, run))
-    if not done.returncode and not run:
-        done = paper_results(host, path, root)
-    if done.returncode or not (tags := staged_tags(here, run)):
+    if done.returncode:
         return done.returncode
-    staged = CHECKOUT / ENDPOINTS
+    ran = checkout or run_checkout(host, path, root)
+    # The paper stage reads and makes all the runs.
+    if not run:
+        done = paper_results(host, root, ran, base)
+    if not (tags := staged_tags(here, run)):
+        return done.returncode
+    staged = base / ENDPOINTS
     staged.mkdir(parents=True, exist_ok=True)
-    return subprocess.run(
-        rsync_staged(host, checkout or path, tags, staged)
-    ).returncode
+    staging = subprocess.run(rsync_staged(host, ran, tags, staged))
+    return staging.returncode or done.returncode
 
 
-def paper_results(host: str, path: str, root: str) -> Any:
-    """Bring home what the paper stage of the run under `root` made.
+def paper_results(host: str, root: str, ran: str, base: Path) -> Any:
+    """Bring what the paper stage of the run under `root` made to `base`.
 
-    From the checkout its controller recorded, where it reached that
-    stage (`paperstage.rsync_outputs`).
+    From `ran`, its checkout on the host, where its record says it
+    reached that stage (`paperstage.rsync_outputs`).
     """
-    record = f"{root}/{controllerstate.RECORD}"
+    record = shlex.quote(f"{root}/{controllerstate.RECORD}")
+    stage = f'"stage": "{paperstage.PAPER}"'
     got = subprocess.run(
-        on_cluster(host, path, f"cat {shlex.quote(record)} 2>/dev/null || :"),
-        capture_output=True, text=True, check=True,
+        on_cluster(
+            host, ran, f"grep -F {shlex.quote(stage)} {record} 2>/dev/null || :"
+        ),
+        capture_output=True, text=True,
     )  # fmt: skip
-    text = got.stdout or ""
-    try:
-        found = json.loads(text[text.index("{") :])
-    except ValueError:
+    if got.returncode or stage not in (got.stdout or ""):
         return got
-    if found.get("stage") != paperstage.PAPER or not found.get("checkout"):
-        return got
-    return subprocess.run(
-        paperstage.rsync_outputs(host, found["checkout"], CHECKOUT)
-    )
+    base.mkdir(parents=True, exist_ok=True)
+    return subprocess.run(paperstage.rsync_outputs(host, ran, base))
 
 
 def release_command(run: str, ck: str = "", **flags: bool) -> list[str]:
@@ -1300,12 +1557,14 @@ def release(o: argparse.Namespace) -> int:
         host, path = cluster(cfg)
         root = remote_value(host, path, "ROOT").rstrip("/")
         if ck.startswith(f"{root}/"):
-            local = Path(cfg["ROOT"]).expanduser() / ck[len(root) + 1 :]
+            local = home_of(cfg)[0] / ck[len(root) + 1 :]
             local.mkdir(parents=True, exist_ok=True)
             copy = subprocess.run(rsync_folder(host, ck.rstrip("/"), local))
             if copy.returncode:
                 return copy.returncode
             ck = str(local)
+        # The release reads the run where it came home to.
+        os.environ.update(home_env(cfg))
     command = release_command(o.run, ck, force=o.force, dry_run=o.dry_run)
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
@@ -1332,6 +1591,16 @@ def snapshot_note(local: Path) -> str | None:
 SNAPSHOT_COPY = "output/dashboard-snapshot"
 """Where `dashboard` copies the snapshot to, in this checkout, when the
 run lives on another host."""
+
+
+def snapshot_copy() -> Path:
+    """Return the folder of the copy, one of its own for a ROOT given."""
+    given = os.environ.get(HOST_ROOT, "")
+    folder = CHECKOUT / SNAPSHOT_COPY
+    if not given:
+        return folder
+    key = compute.root_key(_under_home(given) or given.rstrip("/"))
+    return folder.with_name(f"{folder.name}-{key}")
 
 
 def where(cfg: Mapping[str, str]) -> tuple[str, str] | None:
@@ -1384,7 +1653,7 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     if there:
         host, path = there
         root = remote_value(host, path, "DASHBOARD_ROOT")
-        folder = CHECKOUT / SNAPSHOT_COPY
+        folder = snapshot_copy()
         if run:
             print(f"The copy from {host} shows every run; {run} has a tab.")
 
@@ -1735,6 +2004,7 @@ def _options(rest: list[str]) -> argparse.Namespace:
     for name in (
         "target",
         "ref",
+        "root",
         "variant",
         "run",
         "runs",
@@ -1896,6 +2166,8 @@ def main(argv: list[str] | None = None) -> int:
             return submit_once(target)
         return login_submit(target)
     if what == "controller":
+        if me := os.environ.get("SLURM_JOB_ID", ""):
+            wait_for_others(me)
         return recorded(target)
     if what == "runs":
         print(runs_summary(localconfig.read()["ROOT"]))
@@ -1917,6 +2189,8 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     o = _options(rest)
+    if o.root:
+        use_root(o.root)
     if what == "train" and (bad := unknown_runs(o.runs or o.run or "")):
         print(
             f"No run {', '.join(bad)} in workflow/config.yaml; its runs: "

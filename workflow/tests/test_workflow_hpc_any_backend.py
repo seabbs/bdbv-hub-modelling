@@ -109,6 +109,8 @@ def test_logs_read_the_run_s_root_wherever_it_lives(monkeypatch, tmp_path):
 
 
 def test_train_on_a_slurm_login_node_submits_there(monkeypatch, tmp_path):
+    # Set first, so what `train` sets is undone after the test.
+    monkeypatch.setenv("RUNS", "")
     _machine(monkeypatch, tmp_path, compute="slurm")
     seen = []
 

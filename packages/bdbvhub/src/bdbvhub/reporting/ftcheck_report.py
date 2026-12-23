@@ -66,6 +66,18 @@ ORDER: Final = {
 """The order of each table's rows, whichever models are joined."""
 
 
+def _check_distinct(draws: pd.DataFrame) -> None:
+    """Stop if two models gave the same draws at a release, naming both."""
+    if draws.empty:
+        return
+    for (origin, _), same in draws.groupby(["origin", "draws"]):
+        names = list(dict.fromkeys(same["model"]))
+        if len(names) > 1:
+            raise ValueError(
+                f"{' and '.join(names)} gave identical samples from {origin}."
+            )
+
+
 def skill_tables(
     parts: Sequence[Path | str],
     data: Path | str,
@@ -92,7 +104,14 @@ def skill_tables(
         `scores` (complete weeks), `overall` and `by_weeks_back` (pairwise
         skill), `quantiles` (scored), `forecasts` (every forecast's
         final-count quantiles) and `blocks` (each Chronos-3 model's block
-        sizes by release), and the `target` table.
+        sizes by release), `draws` (each model's draws' digests), and the
+        `target` table.
+
+    Raises
+    ------
+    ValueError
+        If two models gave the same draws at a release, as where one's
+        forecasts stand in another's folder.
     """
     models = [
         score_folder(p, data, config) if Path(p).is_dir() else load(p)
@@ -108,6 +127,7 @@ def skill_tables(
             tables[name] = tables[name].sort_values(
                 ORDER[name], ignore_index=True
             )
+    _check_distinct(tables["draws"])
     skill = functools.partial(
         pairwise_skill,
         tables["scores"],

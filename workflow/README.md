@@ -909,7 +909,7 @@ A run can also change what the fine-tune trains, with these `finetune` settings:
 
 `VARIANT=update-size` compares them on Chronos-3 tiny.
 
-On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
+On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref and `ROOT=<folder there>` to run in another folder ([a run in a new folder](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/#a-run-in-a-new-folder)):
 
 ```sh
 task workflow:finetuned REF=my-branch VARIANT=half-lr
@@ -990,11 +990,15 @@ It looks at how the run stands where it lives, and does what is left.
   Interrupt it, close the laptop or lose the connection, and the run on the host goes on.
   Call it again to pick up from there.
 - It never submits beside a live run of the same `ROOT`, even when two calls are made at once.
-- `RUNS`, `REF`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
+- `RUNS`, `REF`, `ROOT`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
   A finished run of other `RUNS` or another `VARIANT` counts as not started.
   A finished run at another commit counts as finished: it names the commit, and `RESTART=1` trains what the new code asks for.
-- `ROOT=` names another folder for a run on this machine.
-  With `CLUSTER` set it is refused: that host's `config/local.env` sets its `ROOT`.
+- `ROOT=<folder>` is the run's folder where it lives.
+  From a host its results come home to a folder of their own, beside this machine's `ROOT` (`<ROOT>-<folder's name>-<key>`), and the paper is built from it.
+  So a run never meets one of the same name kept here, and what the paper made from that one stays too.
+  Only the rendered paper is shared: `paper/build/`, `paper/main.*`, `paper/si.*` and `docs/paper/` hold the last paper built.
+  `task paper` then builds this machine's own again.
+  Give it again on each call: without it the command looks at the `ROOT` that host's `config/local.env` sets.
 - `FRESH` moves training aside, so give it to `task workflow:train` first.
 - It reads no held-out data and uploads nothing.
   `AUTO_RELEASE` is off for the runs it starts, whatever the host's `config/local.env` says.
@@ -1036,6 +1040,7 @@ Rendering stays on the laptop (`task workflow:render`).
   A failed fetch warns, and only the paper stage waits for it.
 - It writes in the run's checkout: `paper/results/`, `paper/build/`, `results/germany/` and `output/endpoints/paper-*/`.
   `task workflow:results` copies them to the same places on the laptop, never over a newer file.
+  With `ROOT=` they go into that ROOT's own folder.
 
 ## Run on a Slurm cluster
 
@@ -1058,6 +1063,7 @@ There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a
 Until the reference unit is made, the German study runs on dummy data, as its randomwalknowcast is the German baseline.
 A run on one machine holds its jobs to the machine's memory budget when the command line gives none (`flowlib.machine.pool_mem_mb`), so German scoring shards that each want most of it run one at a time.
 It never overwrites a newer file here but a key's or a link, deletes nothing, and it stops, naming the run, where a run here has checkpoints of other settings than the host's.
+With `ROOT=<folder>` it goes into a folder of that ROOT's own instead (see [From training to the paper](#from-training-to-the-paper)), and nothing kept here is touched.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
