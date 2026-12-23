@@ -693,8 +693,35 @@ def test_a_development_run_has_no_ebola_analyses_without_the_hub_s_data() -> (
     assert _flow(ebola__hub=None).ebola_evidence("development") == {}
 
 
+def test_ebola_is_pending_on_pages_until_its_backtest_is_stored() -> None:
+    # Pages never runs the backtest, so the study is on dummy data.
+    flow = _flow(host_outputs=False)
+    assert flow.source_files(_w("development", "ebola")) == []
+    assert flow.sources(_w("development", "ebola")) == ""
+    assert flow.ebola_evidence("development") == {}
+
+
+def test_the_stored_ebola_backtest_stands_in_on_pages() -> None:
+    flow = _flow(
+        host_outputs=False, stored={"ebola_forecasts": "s/ebola.csv.gz"}
+    )
+    files = flow.source_files(_w("development", "ebola"))
+    assert "s/ebola.csv.gz" in files
+    # Neither backtest rule's output is asked for.
+    assert flow.ebola_draws not in files
+    assert flow.ebola["backtest"] not in files
+    args = flow.sources(_w("development", "ebola"))
+    assert "--ebola-backtest s/ebola.csv.gz" in args
+    assert "--ebola-draws" not in args
+    # A workflow host makes its own.
+    host = _flow(stored={"ebola_forecasts": "s/ebola.csv.gz"})
+    assert host.ebola_draws in host.source_files(_w("development", "ebola"))
+
+
 def test_the_pages_render_leaves_the_pairing_sensitivity_to_the_hosts() -> None:
-    files = _flow(host_outputs=False).ebola_evidence("development")
+    files = _flow(
+        host_outputs=False, stored={"ebola_forecasts": "s/ebola.csv.gz"}
+    ).ebola_evidence("development")
     assert "si_copula" not in files
     assert "copula_rho" not in files
     assert "coupling" in files

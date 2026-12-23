@@ -8,7 +8,7 @@ In this project the CI workflows call its `bdbvhub` command:
 | CI workflow | Command | Does |
 |---|---|---|
 | Fit store | `bdbvhub fit-store` | fits and stores every fitted model |
-| Site | `bdbvhub backtest`, `bdbvhub report` | runs the backtests and builds the docs pages |
+| Site | `bdbvhub backtest`, `bdbvhub report` | builds the docs pages |
 | Fit candidates | `bdbvhub nowcast` | writes the week's hub file for Submit to the BDBV hub |
 
 It sits at the top of the package stack and imports every other `nowcast*` package.

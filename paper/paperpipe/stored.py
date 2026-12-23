@@ -2,12 +2,14 @@
 
 The workflow's hosts make what the Site build cannot: the synthetic
 study's forecasts, the fine-tuning runs' progress tables and checkpoint
-scores, and the simulation summaries. Each set of them is staged under
+scores, the simulation summaries, the German development forecasts and
+the Ebola release backtest. Each set of them is staged under
 the local root (`nowcastutils.endpoints`) as
 `<root>/paper-<set>/paper-inputs.tar.gz` (`stage`, rules
 `stage_paper_<set>`, target `paper_inputs`); nothing is uploaded. Only
 development outputs are staged: `stage` refuses a held-out synthetic
-seed, a held-out German date or an Ebola row. `release` uploads a staged
+seed, a held-out German date or an Ebola row outside the Ebola set.
+`release` uploads a staged
 set to its one release, `paper-<set>`, and replaces it only when forced
 (`task workflow:release-paper-inputs`).
 
@@ -51,7 +53,7 @@ from paperpipe.config import seed_of
 PREFIX = "paper-"
 """Every set's release is `paper-<set>`."""
 
-SETS = ("synthetic", "finetune", "simulations", "germany")
+SETS = ("synthetic", "finetune", "simulations", "germany", "ebola")
 """Every set, in the order `fetch` reads them."""
 
 ASSET = "paper-inputs.tar.gz"
@@ -66,6 +68,7 @@ STORED = {
     "sim-summaries.csv": ("stored", "sim_summaries"),
     "sim-realism.csv": ("stored", "sim_realism"),
     "germany-forecasts.csv.gz": ("stored", "germany_forecasts"),
+    "ebola-forecasts.csv.gz": ("stored", "ebola_forecasts"),
     "comparison.csv": ("evidence", "checkpoint_scores"),
     "compare-daily.csv": ("evidence", "compare_daily"),
     "block-combinations.csv": ("evidence", "block_combinations"),
@@ -177,6 +180,12 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
                 f"{config['germany']['results']}/units.json"
             ),
         },
+        "ebola": {
+            # The paper's own release backtest (rule ebola_backtest_draws).
+            "ebola-forecasts.csv.gz": (
+                f"{results}/ebola-backtest/forecasts.csv.gz"
+            ),
+        },
         "simulations": {
             "sim-diseases.csv": f"{rounds}/report/sim-diseases.csv"
             if rounds
@@ -199,11 +208,13 @@ def staged_sets(
     synthetic: Any,
     simulations: Any,
     germany: Any,
+    ebola: Any,
 ) -> dict[str, dict[str, str]]:
     """Return the sets a run stages (`sets`), each where it has inputs.
 
-    `synthetic`, `simulations` and `germany` gate their sets, as the
-    workflow's development simulations, rounds folder and German results.
+    `synthetic`, `simulations`, `germany` and `ebola` gate their sets, as
+    the workflow's development simulations, rounds folder, German results
+    and Ebola release backtest.
     The finetune set is staged with a final run, or with a checkpoint the
     `_ft` models load without one (a pin), so Pages keeps their rows.
     """
@@ -212,6 +223,7 @@ def staged_sets(
         "finetune": config.get("final_run") or config.get("finetuned_record"),
         "simulations": simulations,
         "germany": germany,
+        "ebola": ebola,
     }
     return {
         name: files

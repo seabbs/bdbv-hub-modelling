@@ -174,99 +174,12 @@ def test_baselines_can_be_restricted(sh) -> None:
     assert set(out["baseline"]) == {"randomwalk"}
 
 
-def _two_deploys(sh):
-    later = _summary()
-    later["origins"] = ["2026-10-31", "2026-11-07"]
-    return sh.history(
-        [
-            ("a" * 40, "2026-11-04T10:00:00+00:00", "p1", "latest", _summary()),
-            ("b" * 40, "2026-11-05T10:00:00+00:00", "p2", "latest", later),
-        ]
-    )
-
-
-def test_by_model_view_marks_breaks_and_names_commits(sh) -> None:
-    charts = sh.chart_data(
-        _two_deploys(sh),
-        {"good": ("#111", "#222", "")},
-        {"b" * 40: "round-2026-11-07"},
-    )
-    assert set(charts) == {"model", "week"}
-    d = charts["model"]["latest"]
-    assert d["kind"] == "line"
-    assert [m["name"] for m in d["models"]] == ["randomwalk", "good"]
-    assert d["models"][1]["light"] == "#111"
-    assert d["scales"] == ["national", "provinces"]
-    assert d["baselines"] == ["randomwalk", "good"]
-    assert d["common"] is True
-    assert d["splits"] == ["week 2026-10-24"]
-    assert "all" not in {k.split("|")[2] for k in d["sets"]}
-    nat = d["sets"]["randomwalk|national|week 2026-10-24"]
-    assert nat["x"] == [
-        "aaaaaaa 11-04 *",
-        "bbbbbbb 11-05 * round-2026-11-07",
-    ]
-    assert nat["marks"] == [0, 1]
-    good = [r for r in nat["rows"] if r[0] == 1]
-    assert good[0][:3] == [1, 0, 2]
-    keys = [m["key"] for m in d["metrics"]]
-    assert good[0][3 + keys.index("rel_crps")] == pytest.approx(35 / 40)
-    rw = d["sets"]["good|national|week 2026-10-24"]["rows"][0]
-    assert rw[0] == 0
-    assert rw[3 + keys.index("rel_crps")] == pytest.approx(40 / 35, rel=1e-3)
-
-
-def test_by_week_view_draws_a_line_per_week_for_one_model(
-    sh, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The fixture's baseline is randomwalk.
-    monkeypatch.setattr(sh, "DEFAULT_BASELINE", "randomwalk")
-    hist = sh.history(
-        [
-            ("a" * 40, "2026-11-04T10:00", "p1", "latest", _summary()),
-            ("b" * 40, "2026-11-05T10:00", "p2", "latest", _new_week()),
-        ]
-    )
-    d = sh.chart_data(hist, {})["week"]["latest"]
-    assert [m["name"] for m in d["models"]] == ["2026-10-31", "2026-10-24"]
-    assert d["splits"] == ["randomwalk", "good"]
-    assert d["split"] == "good"
-    assert d["baselines"] == ["randomwalk", "good"]
-    assert d["common"] is True
-    rows = d["sets"]["randomwalk|national|good|common"]["rows"]
-    keys = [m["key"] for m in d["metrics"]]
-    # Week 2026-10-24 (legend 1) at both deploys, 2026-10-31 at the last.
-    assert sorted((r[0], r[1]) for r in rows) == [(0, 1), (1, 0), (1, 1)]
-    new = next(r for r in rows if r[0] == 0)
-    assert new[3 + keys.index("rel_crps")] == pytest.approx(0.5)
-
-
 def test_repeated_deploys_of_a_commit_keep_the_latest(sh) -> None:
     first = ("a" * 40, "t1", "p1", "latest", _summary())
     again = ("a" * 40, "t2", "p2", "latest", _summary())
     other = ("b" * 40, "t3", "p3", "latest", _summary())
     kept = sh.latest_per_commit([first, again, other])
     assert [d[2] for d in kept] == ["p2", "p3"]
-
-
-def test_round_keeps_four_significant_figures(sh) -> None:
-    assert sh._round(12345.678) == 12350.0
-    assert sh._round(0.123456) == 0.1235
-    assert sh._round(float("nan")) is None
-
-
-def test_page_has_a_chart_per_view(sh) -> None:
-    page = sh.page_markdown(_two_deploys(sh))
-    assert page.count('class="checkschart"') == 2
-    assert "../../figures/scorehistory-week-latest.json" in page
-    assert "../../figures/scorehistory-model-latest.json" in page
-    assert "tablefilter" not in page
-
-
-def test_page_says_when_history_is_unavailable(sh) -> None:
-    page = sh.page_markdown(None)
-    assert "unavailable" in page
-    assert "checkschart" not in page
 
 
 def test_current_build_is_read_from_its_figures(sh, tmp_path: Path) -> None:
@@ -345,18 +258,6 @@ def test_each_target_week_has_its_own_common_window(sh) -> None:
     assert list(new["rel_crps"]) == pytest.approx([0.5])
 
 
-def test_chart_opens_on_the_newest_week_scored_at_most_deploys(sh) -> None:
-    hist = sh.history(
-        [
-            ("a" * 40, "t1", "p1", "latest", _summary()),
-            ("b" * 40, "t2", "p2", "latest", _new_week()),
-        ]
-    )
-    d = sh.chart_data(hist, {})["model"]["latest"]
-    assert d["splits"] == ["week 2026-10-31", "week 2026-10-24"]
-    assert d["split"] == "week 2026-10-24"
-
-
 def test_common_sets_are_found_per_target(sh) -> None:
     out = sh.history(
         [
@@ -368,33 +269,30 @@ def test_common_sets_are_found_per_target(sh) -> None:
     assert set(common["target"]) == {"latest", "complete"}
 
 
-def test_chart_shows_crps_and_old_wis_deploys_as_missing(sh) -> None:
+def test_deploys_scored_by_wis_have_no_crps(sh) -> None:
     # Deploys before the switch to CRPS carry WIS only, which is not
-    # relabelled: their CRPS points are missing.
-    keys = [c for c, *_ in sh.CHART_METRICS]
-    assert keys[:2] == ["rel_crps", "crps"]
-    assert not any("wis" in k for k in keys)
+    # relabelled: their CRPS is missing.
     new = _summary()
     old = json.loads(json.dumps(new).replace('"crps"', '"wis"'))
-    deploys = [
-        ("a" * 40, "2026-11-04T10:00:00+00:00", "p1", "latest", old),
-        ("b" * 40, "2026-11-05T10:00:00+00:00", "p2", "latest", new),
-    ]
-    charts = sh.chart_data(sh.history(deploys), {"good": ("#111", "#222", "")})
-    nat = charts["model"]["latest"]["sets"][
-        "randomwalk|national|week 2026-10-24"
-    ]
-    good = [r for r in nat["rows"] if r[0] == 1]
-    at = 3 + keys.index("rel_crps")
-    assert good[0][at] is None
-    assert good[1][at] == pytest.approx(35 / 40)
-
-
-def test_page_names_the_configured_draws(sh) -> None:
-    root = Path(__file__).resolve().parents[3]
-    n = sh.backtest_samples(
-        root / "packages" / "nowcastbdbv" / "config" / "backtest.toml"
+    hist = sh.history(
+        [
+            ("a" * 40, "2026-11-04T10:00:00+00:00", "p1", "latest", old),
+            ("b" * 40, "2026-11-05T10:00:00+00:00", "p2", "latest", new),
+        ]
     )
-    assert n == 1000
-    page = sh.page_markdown(_two_deploys(sh), samples=n)
-    assert "1,000 draws" in page
+    good = hist.loc[(hist["model"] == "good") & (hist["pool"] == "national")]
+    crps = good.groupby("source_sha")["rel_crps"]
+    assert crps.count()["a" * 40] == 0
+    assert crps.count()["b" * 40] > 0
+
+
+def test_the_command_writes_this_build_s_scores(
+    sh, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sh, "walk", lambda _ref: [])
+    (tmp_path / "scoresummary-backtest-latest.json").write_text(
+        json.dumps(_summary())
+    )
+    out = tmp_path / "history.csv"
+    sh.main(["--current", str(tmp_path), "--out", str(out)])
+    assert out.read_text().startswith("deploy_time")

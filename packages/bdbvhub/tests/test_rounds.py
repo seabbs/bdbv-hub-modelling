@@ -89,8 +89,8 @@ def _state(url: str) -> str:
 
 
 def test_round_page_has_a_tab_per_model_id(tmp_path: Path) -> None:
-    docs, gen = tmp_path / "docs", tmp_path / "gen"
-    done = make_round_pages(_ledger(tmp_path), docs, gen, _state)
+    docs = tmp_path / "docs"
+    done = make_round_pages(_ledger(tmp_path), docs, _state)
     assert done == [REF, "2026-10-24"]
     rounds = docs / "submission" / "rounds"
     page = (rounds / f"{REF}.md").read_text()
@@ -109,14 +109,11 @@ def test_round_page_has_a_tab_per_model_id(tmp_path: Path) -> None:
     assert "[`abcdef1`](https://github.com/o/r/commit/abcdef1234)" in page
     # A round with no model submitted still gets a page, without a plot.
     assert "![" not in (rounds / "2026-10-24.md").read_text()
-    snippet = (gen / "latest-submission.md").read_text()
-    assert f"(submission/rounds/{REF}.md)" in snippet
-    assert all(m in snippet for m in IDS)
 
 
 def test_log_has_a_table_per_model_id(tmp_path: Path) -> None:
-    docs, gen = tmp_path / "docs", tmp_path / "gen"
-    make_round_pages(_ledger(tmp_path), docs, gen, _state)
+    docs = tmp_path / "docs"
+    make_round_pages(_ledger(tmp_path), docs, _state)
     log = (docs / "submission" / "rounds" / "index.md").read_text()
     assert log.startswith("# Submission log")
     for i, model_id in enumerate(IDS):
@@ -129,12 +126,11 @@ def test_log_has_a_table_per_model_id(tmp_path: Path) -> None:
 
 
 def test_no_ledger_yet(tmp_path: Path) -> None:
-    docs, gen = tmp_path / "docs", tmp_path / "gen"
-    assert make_round_pages(None, docs, gen) == []
-    assert (gen / "latest-submission.md").read_text() == ""
+    docs = tmp_path / "docs"
+    assert make_round_pages(None, docs) == []
     index = (docs / "submission/rounds/index.md").read_text()
     assert "yet" not in index
-    assert make_round_pages(tmp_path / "missing", docs, gen) == []
+    assert make_round_pages(tmp_path / "missing", docs) == []
 
 
 def test_freeze_round_writes_the_page_once(tmp_path: Path) -> None:
@@ -163,8 +159,8 @@ def test_frozen_pages_are_copied_not_rebuilt(tmp_path: Path) -> None:
     pages.mkdir()
     (pages / f"{REF}.md").write_text("# Round frozen\n")
     (pages / f"{REF}-seabbs-renewal.png").write_bytes(b"frozen png")
-    docs, gen = tmp_path / "docs", tmp_path / "gen"
-    assert make_round_pages(ledger, docs, gen, _state) == [
+    docs = tmp_path / "docs"
+    assert make_round_pages(ledger, docs, _state) == [
         REF,
         "2026-10-24",
     ]
@@ -176,8 +172,8 @@ def test_frozen_pages_are_copied_not_rebuilt(tmp_path: Path) -> None:
 
 
 def test_rounds_index_lists_rounds_by_date(tmp_path: Path) -> None:
-    docs, gen = tmp_path / "docs", tmp_path / "gen"
-    make_round_pages(_ledger(tmp_path), docs, gen, _state)
+    docs = tmp_path / "docs"
+    make_round_pages(_ledger(tmp_path), docs, _state)
     index = (docs / "submission" / "rounds" / "index.md").read_text()
     renewal = index.split("## seabbs-renewal")[1].split("##")[0]
     assert renewal.index(REF) < renewal.index("2026-10-24")

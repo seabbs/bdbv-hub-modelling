@@ -134,7 +134,8 @@ For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakS
 We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
 Every model is scored against the two random walk baselines and compared with the other hub teams.
 The baselines and the synthetic reporting model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
-See the [backtest](https://samabbott.co.uk/bdbv-hub-modelling/backtest/), [comparison with hub forecasts](https://samabbott.co.uk/bdbv-hub-modelling/comparison/) and [German benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) pages.
+See the [German benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) page.
+The scores on the hub's data are in each round's [release](https://github.com/seabbs/bdbv-hub-modelling/releases).
 The paper describes the fine-tuning work.
 
 ## Data

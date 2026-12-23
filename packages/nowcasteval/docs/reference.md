@@ -16,17 +16,11 @@ The nowcasteval API.
 
 ::: nowcasteval.ppc
 
-::: nowcasteval.checks
-
 ::: nowcasteval.pairing
 
 ::: nowcasteval.labels
 
 ::: nowcasteval.plots
-
-::: nowcasteval.nowcast_plots
-
-::: nowcasteval.pairing_plots
 
 ::: nowcasteval.tables
 

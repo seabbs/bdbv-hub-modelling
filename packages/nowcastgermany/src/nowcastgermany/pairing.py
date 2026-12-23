@@ -1,7 +1,7 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """How much pairing the walk models' draws matters on the German benchmark.
 
-The German study of the sensitivity page: `nowcastbaselines.pairing`
+The German sensitivity study: `nowcastbaselines.pairing`
 gives the variants and `nowcasteval.pairing` their scores, and this
 forecasts the German development half with them (`germany_sensitivity`).
 """

@@ -467,7 +467,6 @@ def test_browser_summary_puts_a_model_lacking_cells_apart(
 
 
 def test_bdbv_summaries_and_labels_say_crps() -> None:
-    from nowcasteval.checks import _METRICS
     from nowcasteval.plots import _METRIC_LABELS
     from nowcasteval.scorechart import OVERALL_METRICS
     from nowcasteval.scoresummary import SUMMARY_METRICS
@@ -484,8 +483,6 @@ def test_bdbv_summaries_and_labels_say_crps() -> None:
     assert not any("wis" in k for k in OVERALL_METRICS)
     assert _METRIC_LABELS["crps"] == "Mean CRPS"
     assert _METRIC_LABELS["log_crps"] == "Mean CRPS, log scale"
-    assert set(_METRICS) == {"crps", "log_crps", "coverage_90"}
-    assert not any("WIS" in v for v in _METRICS.values())
 
 
 def _by_weeks(scores: pd.DataFrame, **more: object) -> dict[str, object]:

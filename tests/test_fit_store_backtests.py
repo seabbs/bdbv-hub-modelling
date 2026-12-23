@@ -21,7 +21,6 @@ def test_the_walk_backtests_run_under_the_store_s_write_guard() -> None:
     cells = [c["cell"] for c in job["strategy"]["matrix"]["include"]]
     assert sorted(cells) == sorted(
         [
-            "pairing-bdbv",
             "releases-randomwalk",
             "releases-randomwalknowcast",
         ]

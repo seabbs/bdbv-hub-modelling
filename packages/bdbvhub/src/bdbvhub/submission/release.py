@@ -40,9 +40,9 @@ NOTES = """
 
 Every model's results at this round's hub release, {origin}, built from commit {sha}.
 
-- `hub.zip`: each model's forecast in the hub's format, samples and quantiles for the country, provinces and health zones (`hub/{origin}/<model>-samples.csv.gz`, `hub/{origin}/<model>-quantiles.csv.gz`), and the scored hub comparison (`hub-comparison/`).
+- `hub.zip`: each model's forecast in the hub's format, samples and quantiles for the country, provinces and health zones (`hub/{origin}/<model>-samples.csv.gz`, `hub/{origin}/<model>-quantiles.csv.gz`), and the scored hub comparison (`hub-comparison/`, with each team's name and licence in `teams.csv`).
 - `forecasts.csv.gz`: every model's forecasts at each real origin.
-- `*-scores.csv`, `*-energy.csv`, `nowcast-*.csv`, `zone-*.csv`: the scores behind the Backtest, Nowcast and Comparison pages.
+- `*-scores.csv`, `*-energy.csv`, `nowcast-*.csv`, `zone-*.csv`: the backtest scores.
 - `backtest-fits.csv`, `delay-summary.csv`, `fit-store.json`: the stored fits' diagnostics and learnt delays, and the fit behind each model and origin.
 - `data.zip`: the tidy hub data the build used.
 - `site.zip`: the rendered site; see `README.txt` inside to view it offline.
