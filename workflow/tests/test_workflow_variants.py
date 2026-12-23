@@ -166,12 +166,9 @@ def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
         assert isinstance(run.ft["block_limit"], int)
         changed = {k for k in run.ft if run.ft[k] != first.get(k)}
         assert changed <= differ
-    assert [r.ft.get("lora_feed_forward", False) for r in trained] == [
-        False,
-        False,
-        True,
-        False,
-    ]
+    # The repository's runs adapt the feed-forward layers; here one does.
+    wide = [r.name for r in trained if r.ft.get("lora_feed_forward")]
+    assert wide == ["update-size-lora-r8-ff"]
     for run in trained:
         # What the trainer refuses (`adapter.Update.of`).
         if run.ft.get("train_all"):
