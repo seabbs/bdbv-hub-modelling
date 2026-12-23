@@ -95,3 +95,15 @@ def test_a_lora_run_whose_layers_are_hidden_is_one_muted_line():
     assert mini[0]["muted"]
     assert mini[0]["layer"] is None
     assert mini[0]["pts"][1] == [200, 2.0]
+
+
+def test_a_run_without_feed_forward_lora_has_no_line_there():
+    runs = [_lora_run("old", 4), _lora_run("new", 4)]
+    kind = "feed-forward"
+    runs[1]["size"][kind] = runs[1]["size"]["time attention"]
+    got = _call("lora.js", "loraLines", runs, kind, {})
+    assert {g["run"] for g in got} == {"new"}
+    # A run keeps its line style in every panel.
+    time = _call("lora.js", "loraLines", runs, "time attention", {})
+    assert got[0]["dash"] == time[-1]["dash"]
+    assert _call("lora.js", "loraLines", runs, kind, {"old": 1}) == got
