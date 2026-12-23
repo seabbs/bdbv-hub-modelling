@@ -151,12 +151,14 @@ class Dashboard:
 def explain(stage: str, found: Mapping[str, Any]) -> str:
     """Return why a run at `stage` is not carried on, and where to look."""
     record = found.get("record") or {}
+    given = os.environ.get(hpc.HOST_ROOT, "")
+    root = f" ROOT={given}" if given else ""
     if stage == "coordinator":
         return (
             "A coordinator (task workflow:run) runs where the run lives. It "
             "goes on until it is stopped, so its end cannot be waited for. "
-            "Once task workflow:status shows the runs done, end it with "
-            "task workflow:stop and call this again."
+            f"Once task workflow:status{root} shows the runs done, end it "
+            f"with task workflow:stop{root} and call this again."
         )
     what = {
         "failed": "The run failed",
@@ -168,11 +170,11 @@ def explain(stage: str, found: Mapping[str, Any]) -> str:
         + (f" ({record['at']})" if record.get("at") else "")
         + (f"; Slurm says {found['slurm']}" if found.get("slurm") else "")
         + ". It is not started again.",
-        "Look with: task workflow:logs, task workflow:status",
+        f"Look with: task workflow:logs{root}, task workflow:status{root}",
     ]
     if found.get("log"):
         lines.append(f"Its controller's log: {found['log']}")
-    lines.append("Start it again with: task workflow:all RESTART=1")
+    lines.append(f"Start it again with: task workflow:all{root} RESTART=1")
     return "\n".join(lines)
 
 
@@ -303,13 +305,12 @@ def paper(o: argparse.Namespace, cfg: Mapping[str, str]) -> int:
 
 
 def options(argv: Sequence[str]) -> argparse.Namespace:
-    """Return the options: `hpc.py train`'s, `--root` and `--restart`."""
+    """Return the options: `hpc.py train`'s, and `--restart`."""
     p = argparse.ArgumentParser(prog="run_all.py")
     p.add_argument("--restart", action="store_true")
-    p.add_argument("--root", default="")
     mine, rest = p.parse_known_args(argv)
     o = hpc._options(rest)
-    o.restart, o.root = mine.restart, mine.root
+    o.restart = mine.restart
     o.runs = o.runs or o.run
     return o
 
@@ -327,11 +328,6 @@ def refusal(o: argparse.Namespace, cfg: Mapping[str, str]) -> str:
             "workflow:train, then call this to wait for that run."
         )
     if hpc.where(cfg) is not None:
-        if o.root:
-            return (
-                "ROOT is not passed on to the host CLUSTER names: set it in "
-                "that checkout's config/local.env."
-            )
         return ""
     if hpc.slurm(cfg):
         return (
@@ -358,7 +354,8 @@ def main(argv: list[str] | None = None) -> int:
         print(why, file=sys.stderr)
         return 2
     if o.root:
-        os.environ["ROOT"] = o.root
+        # Each command after it, the dashboard's too, acts on that ROOT.
+        hpc.use_root(o.root)
         cfg = localconfig.read()
     # Nothing here uploads, whatever this machine opts in to.
     os.environ["AUTO_RELEASE"] = "off"

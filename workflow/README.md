@@ -987,11 +987,11 @@ It looks at how the run stands where it lives, and does what is left.
   Interrupt it, close the laptop or lose the connection, and the run on the host goes on.
   Call it again to pick up from there.
 - It never submits beside a live run of the same `ROOT`, even when two calls are made at once.
-- `RUNS`, `REF`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
+- `RUNS`, `REF`, `ROOT`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
   A finished run of other `RUNS` or another `VARIANT` counts as not started.
   A finished run at another commit counts as finished: it names the commit, and `RESTART=1` trains what the new code asks for.
-- `ROOT=` names another folder for a run on this machine.
-  With `CLUSTER` set it is refused: that host's `config/local.env` sets its `ROOT`.
+- `ROOT=<folder>` is the run's folder where it lives.
+  Give it again on each call: without it the command looks at the `ROOT` that host's `config/local.env` sets.
 - `FRESH` moves training aside, so give it to `task workflow:train` first.
 - It reads no held-out data and uploads nothing.
   `AUTO_RELEASE` is off for the runs it starts, whatever the host's `config/local.env` says.
