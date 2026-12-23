@@ -114,7 +114,7 @@ List every GPU partition your account may use: the example's `neilGPU` is commen
 
 Rerun `task workflow:setup` from the laptop: the doctor should end with `Ready to start.`
 
-To start under a new `ROOT` without simulating again, run `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` after that setup and before the run: it brings the finished rounds over, never the held-out one.
+A [run in a new folder](#a-run-in-a-new-folder) brings the finished simulations with it.
 
 ## 3. Each run
 
@@ -170,6 +170,8 @@ task workflow:results ROOT=bdbv-rounds-new
 - A branch behind GitHub's is GitHub's, so `REF=main` is what has been merged. The submit prints the commit.
 - The controller and all its jobs use the `ROOT` given, and `config/local.env` on the cluster stays as it is. Do not change its `ROOT` while a run started without `ROOT=` is live, as that run still reads it.
 - A setting in `config/local.env` with the old folder written out in full would not follow, so the submit refuses it. Write it with `$ROOT`.
+- The submit first brings the finished simulation rounds of the `ROOT` in `config/local.env`, never the held-out one, so they are not simulated again. Nothing is submitted if a copy fails, and the same command carries on from there. For another folder's rounds, run `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` first.
+- Rounds are brought whatever code made them. After a change to the simulator, name the new folder as `ROOT` in `config/local.env` instead, and none are brought.
 - If another folder's run is live, the new controller waits for its controller and jobs to end, however they end, then starts by itself. The submit lists them.
 - Without `ROOT=`, each command acts on the folder in the cluster's `config/local.env`.
 - `results` copies into the laptop's own `ROOT`, and stops if a run of the same name there has other settings. Move that run aside first.
