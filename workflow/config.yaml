@@ -613,9 +613,10 @@ huggingface:
   # packages/nowcastfoundation/config/finetune.toml). `dataset` is the Hub
   # dataset of the simulations (`task workflow:release-hf-data`), which the
   # model cards link. `dry_run` has `publish_hf` (rules/publish.smk) write
-  # the repository folder without uploading. `scores` is a CSV of the checkpoint's scores
-  # relative to reference models for the model card
-  # (nowcastfoundation.modelcard.SCORE_COLUMNS); empty leaves them out.
+  # the repository folder without uploading. `scores` is a CSV of the published checkpoints'
+  # scores relative to other models (workflow/scripts/card_scores.py,
+  # nowcastfoundation.modelcard.SCORE_COLUMNS). A model card shows the rows
+  # of its own checkpoint; empty leaves them out.
   dataset: seabbs/simulated-outbreak-reporting
   dry_run: true
-  scores: ""
+  scores: workflow/huggingface-scores.csv

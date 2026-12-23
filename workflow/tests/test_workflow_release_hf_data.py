@@ -353,6 +353,25 @@ def test_the_card_configures_the_viewer(built):
             assert f"`{column}`" in body
 
 
+def test_the_card_opens_with_what_the_simulations_are_for(built):
+    _, body = _card(built)
+    opening, _, rest = body.partition("\n## ")
+    title, heading, first = [x for x in opening.split("\n") if x][:3]
+    assert title == "# Simulated outbreak reporting"
+    assert heading == (
+        "**Surveillance expertise, built into simulated outbreaks**"
+    )
+    assert first.startswith("The most recent counts in an outbreak are")
+    # Three rounds of two batches of two outbreaks.
+    assert "We simulated 12 outbreaks" in opening
+    assert "No real case data are included." in opening
+    assert "https://huggingface.co/spaces/seabbs/chronos-3-nowcast" in opening
+    assert "<video controls" in opening
+    footer = rest.rpartition("\n---\n")[2].strip()
+    assert footer.startswith("**Support this project.**")
+    assert footer.endswith("[Get in touch](mailto:contact@samabbott.co.uk)")
+
+
 def test_the_sums_cover_every_file_but_the_card(built):
     lines = (built / "sha256sums.txt").read_text().splitlines()
     sums = {name: sha for sha, name in (x.split("  ") for x in lines)}

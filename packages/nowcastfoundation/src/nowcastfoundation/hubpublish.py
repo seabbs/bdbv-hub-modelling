@@ -158,8 +158,9 @@ def build_folder(
     out : pathlib.Path or str
         The folder to write; replaced if it exists.
     scores : pandas.DataFrame, optional
-        Scores relative to reference models for the card
-        (`modelcard.SCORE_COLUMNS`).
+        Checkpoints' scores relative to other models
+        (`modelcard.SCORE_COLUMNS`). The card shows this checkpoint's, by
+        its settings hash, and never another's.
     citation : str
         BibTeX for the card (`modelcard.citation_bibtex`).
     checkpoints_doi : str
@@ -197,6 +198,8 @@ def build_folder(
     # The workflow writes the check under `seven_day`, beside the device
     # and the time it took (workflow/scripts/evaluate_offloaded.py).
     seven_day = _json(checkpoint / SEVEN_DAY_FILE).get("seven_day") or {}
+    if scores is not None:
+        scores = scores[scores["hash"] == settings["hash"]]
     evaluation = CardEvaluation(_json(checkpoint / SIDECAR), seven_day, scores)
     card = model_card(
         settings,
@@ -352,7 +355,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--scores",
         type=Path,
         default=None,
-        help="CSV of scores relative to reference models for the card.",
+        help="CSV of checkpoints' scores relative to other models; the "
+        "card shows this checkpoint's.",
     )
     parser.add_argument(
         "--checkpoints-doi",

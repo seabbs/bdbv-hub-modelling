@@ -68,26 +68,44 @@ def test_the_folder_reads_back_as_the_checkpoint(
     assert fc.finetuned_adapter(got) == folder
 
 
-def test_the_card_reports_what_the_checkpoint_has(
-    checkpoint: Path, tmp_path: Path
-) -> None:
-    scores = pd.DataFrame(
+def _scores(settings_hash: str) -> pd.DataFrame:
+    return pd.DataFrame(
         {
+            "hash": [settings_hash],
             "study": ["BDBV"],
-            "target": ["weekly"],
-            "model": ["fine-tuned"],
+            "description": ["Weekly cases."],
+            "level": ["National"],
+            "origins": [6],
+            "part": ["nowcast"],
             "reference": ["randomwalknowcast"],
-            "metric": ["CRPS"],
+            "scale": ["count"],
             "relative": [0.9],
         }
     )
+
+
+def test_the_card_reports_what_the_checkpoint_has(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    scores = _scores(SETTINGS["hash"])
     card = (
         hp.build_folder(checkpoint, tmp_path / "hf", scores) / CARD_FILE
     ).read_text()
     assert "0.30" in card
-    assert "| BDBV | weekly | fine-tuned |" in card
+    assert "| BDBV | National | 6 | 0.90 |" in card
     # No 7-day check was run for this checkpoint.
     assert card.count(NOT_EVALUATED) == 1
+
+
+def test_the_card_never_shows_another_checkpoint_s_scores(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    scores = _scores("another")
+    card = (
+        hp.build_folder(checkpoint, tmp_path / "hf", scores) / CARD_FILE
+    ).read_text()
+    assert "BDBV |" not in card
+    assert "This checkpoint has no scores on real data." in card
 
 
 def test_a_dry_run_writes_the_folder_only(
