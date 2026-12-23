@@ -47,7 +47,7 @@ task -d demo/huggingface run
 ```
 
 Then open <http://127.0.0.1:7860>.
-The first run downloads the models, about 140 MB.
+Each model downloads when first used, about 140 MB for both.
 
 ## Your data
 
