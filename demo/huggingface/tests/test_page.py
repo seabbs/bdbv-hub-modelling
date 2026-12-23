@@ -528,7 +528,7 @@ def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
     for name in app.MODELS[:2]:
         page.page.get_by_label(name, exact=True).check()
     page.settle()
-    assert page.page.locator("#plot").bounding_box()["height"] >= 250
+    assert page.page.locator("#plot").bounding_box()["height"] >= 225
     for part in ("#key", "#results"):
         box = page.page.locator(part).bounding_box()
         assert box["y"] + box["height"] <= LAPTOP[1]

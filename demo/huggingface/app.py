@@ -402,7 +402,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   vertical-align: bottom; line-height: 1.25; }
 #results td { font-weight: 600; }
 #results p { margin: 0; font-size: 13px; color: var(--muted); }
-#screen > #plot { flex: 1 1 0; min-height: 250px; padding: 0;
+#screen > #plot { flex: 1 1 0; min-height: 225px; padding: 0;
   height: auto !important; }
 #plot > div:last-child, #plot .js-plotly-plot, #plot .plot-container {
   height: 100% !important; }
