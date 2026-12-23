@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_workflow_copy_sims import _files, _round
 
 ROOT = Path(__file__).parents[2]
 sys.path[:0] = [str(ROOT / "workflow" / "scripts"), str(ROOT / "workflow")]
@@ -315,3 +316,71 @@ def test_every_task_of_a_run_takes_root():
         ]
         assert lines, what
         assert all('--root "{{.ROOT}}"' in line for line in lines), what
+
+
+@pytest.fixture
+def submitted(host, monkeypatch):
+    """Submit under the ROOT `new`; return its code and what was sent."""
+    monkeypatch.setenv("LOCAL_CONFIG", str(host / "repo/config/local.env"))
+    monkeypatch.setenv("HOME", str(host))
+    monkeypatch.setenv("ROOT", str(host / "new"))
+    monkeypatch.setattr(hpc.doctor, "checks", list)
+    monkeypatch.setattr(hpc.doctor, "report", lambda _c: ("", 0))
+    monkeypatch.setattr(hpc, "clean_markers", lambda _cfg: None)
+    monkeypatch.setattr(hpc, "jobs_can_submit", lambda _cfg: True)
+    monkeypatch.setattr(hpc, "_listed", list)
+    sent = []
+
+    def run(command, **_k):
+        sent.append(command[0])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    state = type("S", (), {"commit": "abc", "env": lambda _s: {}})()
+    monkeypatch.setattr(hpc.codestate, "of", lambda *_: state)
+
+    def submit():
+        sent.clear()
+        with monkeypatch.context() as m:
+            m.setattr(hpc.subprocess, "run", run)
+            return hpc.login_submit("finetune"), list(sent)
+
+    return submit
+
+
+def test_a_new_root_gets_the_finished_rounds_before_its_controller(
+    host, submitted
+):
+    test = hpc.config_test_round()
+    _round(host / "old", 70)
+    _round(host / "old", 71, batches=39)
+    _round(host / "old", test)
+    before = _files(host / "old")
+    assert submitted() == (0, ["task", "sbatch"])
+    assert [p.name for p in (host / "new/rounds").iterdir()] == ["r70"]
+    assert _files(host / "old") == before
+    # Again, with its rounds in, it copies nothing.
+    held = _files(host / "new")
+    assert submitted()[0] == 0
+    assert _files(host / "new") == held
+
+
+def test_no_controller_is_submitted_after_a_failed_copy(
+    host, submitted, monkeypatch, capsys
+):
+    import copy_sims
+
+    _round(host / "old", 70)
+    monkeypatch.setattr(copy_sims, "copy", lambda *_: 1)
+    assert submitted() == (1, [])
+    assert "not submitted" in capsys.readouterr().err
+
+
+def test_nothing_is_brought_without_rounds_or_to_the_config_s_own_root(
+    host, submitted, monkeypatch
+):
+    assert submitted()[0] == 0
+    _round(host / "old", 70)
+    monkeypatch.setenv("ROOT", str(host / "old"))
+    before = _files(host / "old")
+    assert submitted()[0] == 0
+    assert _files(host / "old") == before
