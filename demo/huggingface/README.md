@@ -38,7 +38,10 @@ This page runs the tiny and mini sizes, as LoRA adapters fine-tuned in [seabbs/b
   <source src="https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4" type="video/mp4">
 </video>
 
-The video shows the tiny model beside Chronos-3 before fine-tuning.
+The video shows the tiny size of three models in turn, then together.
+The first is Chronos-3 without fine-tuning, given only the complete counts.
+The second is the same model given the reporting triangle.
+The third is our fine-tuned model, given the reporting triangle.
 
 ## Limits
 
@@ -84,8 +87,18 @@ The steps to move the demo to a new model are in the [workflow's README](https:/
 
 Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.
 It also gives the weighted interval score on the log scale, as a ratio to that of a random walk nowcast (`randomwalknowcast` in the repository) for the same counts.
-Under Options, Chronos-3 before fine-tuning can be shown alone or beside our model.
+Under Options, each of three models can be shown alone or beside the others:
+
+| Model | Given | In the repository |
+|---|---|---|
+| Not fine-tuned, complete counts | the counts up to the last date judged 95% reported in every location | `foundation_zeroshot_complete` |
+| Not fine-tuned, reporting triangle | the counts so far, by reporting delay | `foundation_zeroshot` |
+| Fine-tuned, reporting triangle | the counts so far, by reporting delay | `foundation` |
+
+The first is not given the later counts or any delays, and forecasts every date after its last complete one.
+It is scored only on the dates it forecasts, which can be fewer than the other models'.
 On the examples here our forecasts score better than the random walk nowcast in most cases, and our nowcasts mostly score worse.
+Without fine-tuning, giving the tiny model the reporting triangle improves its scores for the same dates on the simulated examples and makes them worse on the German ones.
 A few dates from one outbreak are a small check, not an overall measure of the model.
 
 ## Your data

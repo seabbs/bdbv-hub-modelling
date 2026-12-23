@@ -94,7 +94,10 @@ class Relative:
 
 def results(pairs: Pairs) -> dict[str, Result]:
     """Return coverage and error over every date and place, by kind."""
-    both = pd.concat([p for p in pairs if p is not None])
+    made = [p for p in pairs if p is not None]
+    if not made:
+        return {kind: Result(0, 0, 0, np.nan, np.nan) for kind in KINDS}
+    both = pd.concat(made)
     out = {}
     for kind in KINDS:
         part = both[both["type"] == kind]
@@ -151,14 +154,28 @@ def share(held: int, n: int) -> str:
 
 
 SIMPLE = "a random walk nowcast"
-BASE = "Chronos-3 before fine-tuning"
+NAMES = {
+    "complete": "Not fine-tuned, complete counts",
+    "base": "Not fine-tuned, reporting triangle",
+    "ours": "Fine-tuned, reporting triangle",
+}
+"""Each model's name by its input, in the order they are shown."""
+
 BETTER = " (below 1 is better)"
+
+
+def _untuned(model: str) -> str:
+    """Return the name of Chronos-3 as published, within a sentence."""
+    name = NAMES[model]
+    return f"Chronos-3 {name[0].lower()}{name[1:]}"
 
 
 def scored(tris: Sequence[Triangle], tables: Pairs) -> int:
     """Return how many forecasts have a final count to check against."""
     return sum(
-        len(pair(tri, table)) for tri, table in zip(tris, tables, strict=True)
+        len(pair(tri, table))
+        for tri, table in zip(tris, tables, strict=True)
+        if table is not None
     )
 
 
@@ -166,23 +183,25 @@ def strip(
     ours: Pairs,
     simple: Pairs | None = None,
     base: Pairs | None = None,
+    complete: Pairs | None = None,
     waiting: bool = False,
     main: str = "ours",
 ) -> str:
     """Return the small table of results by the plot, as HTML.
 
-    Chronos-3 before fine-tuning has rows of its own, below ours. `waiting`
+    Each model has rows of its own, in the order of `NAMES`. `waiting`
     leaves room for the simple model's score, still running, and `main` says
-    whose results `ours` is, `ours` or `base`.
+    whose results `ours` is, a key of `NAMES`.
     """
     head = ["", "In 90% interval", "In 50% interval"]
     if simple is not None or waiting:
         head.append(f"Score relative to {SIMPLE}{BETTER}")
-    shown = [("" if main == "ours" else "Before fine-tuning, ", ours)]
-    if base is not None:
-        shown = [("Fine-tuned, ", ours), ("Before fine-tuning, ", base)]
+    given = {"complete": complete, "base": base, main: ours}
+    shown = {k: given[k] for k in NAMES if given.get(k) is not None}
     rows = []
-    for name, pairs in shown:
+    for model, pairs in shown.items():
+        # Our model needs no name when it is alone.
+        name = "" if list(shown) == ["ours"] else f"{NAMES[model]}, "
         got = results(pairs)
         against = None if simple is None else relative(pairs, simple)
         for kind in KINDS:
@@ -190,6 +209,10 @@ def strip(
             cells = [f"{name}{kind}".capitalize()]
             if r.n:
                 cells += [share(r.in90, r.n), share(r.in50, r.n)]
+            elif all(p is None for p in pairs):
+                cells += ["could not run", ""]
+            elif kind == "nowcast" and got["forecast"].n:
+                cells += ["no nowcast", ""]
             else:
                 cells += ["not in the data", ""]
             if against is not None:
@@ -225,7 +248,10 @@ def unknown(tris: Sequence[Triangle]) -> str:
 
 
 def table(
-    ours: Pairs, simple: Pairs | None = None, base: Pairs | None = None
+    ours: Pairs,
+    simple: Pairs | None = None,
+    base: Pairs | None = None,
+    complete: Pairs | None = None,
 ) -> pd.DataFrame:
     """Return the scores overall, by nowcast date and by location too."""
 
@@ -255,7 +281,11 @@ def table(
         got = results(mine)
         against = {
             name: relative(mine, part(other, date, place))
-            for name, other in ((SIMPLE, simple), (BASE, base))
+            for name, other in (
+                (SIMPLE, simple),
+                (_untuned("complete"), complete),
+                (_untuned("base"), base),
+            )
             if other is not None
         }
         for kind in KINDS:
@@ -282,11 +312,26 @@ def table(
     return pd.DataFrame(rows)
 
 
+UNTUNED = {
+    "complete": (
+        "given only the counts up to the last date judged 95% reported in "
+        "every location. It is not given the later counts or any delays, and "
+        "it forecasts every date after that one, so its nowcast is a "
+        "forecast too. It is scored only on the dates it forecasts, which "
+        "can be fewer than the other models'."
+    ),
+    "base": "given the same counts so far.",
+}
+"""What Chronos-3 as published is given."""
+
+
 def details(
     tris: Sequence[Triangle],
     ours: Pairs,
     simple: Pairs | None = None,
     base: Pairs | None = None,
+    complete: Pairs | None = None,
+    main: str = "ours",
 ) -> str:
     """Explain the strip, and give the errors behind it."""
     got = results(ours)
@@ -316,11 +361,14 @@ def details(
             "reporting delays so far, then carries them on with growing "
             "uncertainty."
         )
-    if base is not None:
-        found = results([b for b in base if b is not None])
+    given = {"complete": complete, "base": base, main: ours}
+    for model, told in UNTUNED.items():
+        if given.get(model) is None:
+            continue
+        found = results(given[model])
         names.append(
-            "Chronos-3 before fine-tuning is Amazon's own model of the same "
-            "size, at its own settings, given the same counts so far. "
+            f"{NAMES[model]}, is Amazon's own Chronos-3 of the same size, at "
+            f"its own settings, {told} "
             + " ".join(
                 f"Its 90% interval held {share(found[k].in90, found[k].n)} "
                 f"of the {k}'s final counts, and its 50% "
@@ -337,7 +385,7 @@ def details(
         )
     left = [
         relative(ours, o)["nowcast"].left_out
-        for o in (simple, base)
+        for o in (simple, base, complete)
         if o is not None
     ]
     if any(left):

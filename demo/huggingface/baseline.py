@@ -64,6 +64,36 @@ def _releases(tri: Triangle, codes: np.ndarray, dates: pd.DatetimeIndex):
     return pd.concat(parts, ignore_index=True)
 
 
+def task(tri: Triangle, ahead: int) -> tuple[ForecastTask, pd.Timedelta]:
+    """Return a triangle as the repository's task, to forecast every date.
+
+    Its weeks end on a Saturday, so weekly dates are moved to one, by the
+    time also returned.
+    """
+    weekly = tri.step == "week"
+    freq = pd.Timedelta(days=7 if weekly else 1)
+    shift = (5 - tri.dates[-1].day_of_week) % 7 if weekly else 0
+    moved = pd.Timedelta(days=shift)
+    dates = tri.dates + moved
+    whole = pd.date_range(dates[0], periods=len(dates) + ahead, freq=freq)
+    codes = np.array([f"{ROOT}-{i + 1:02d}" for i in range(len(tri.places))])
+    history = _releases(tri, codes, dates)
+    cut = str(dates[-1].date())
+    made = ForecastTask(
+        vintage=cut,
+        reference_date=dates[-1].date(),
+        kind="real",
+        cutoff=cut,
+        target=history.iloc[:0],
+        delays=None,
+        locations=tuple(codes),
+        target_end_dates=tuple(str(d.date()) for d in whole),
+        n_samples=DRAWS,
+        daily_history=history,
+    )
+    return made, moved
+
+
 def forecast(tri: Triangle, ahead: int) -> pd.DataFrame | None:
     """Nowcast and forecast every date of a triangle, None if it cannot.
 
@@ -81,28 +111,10 @@ def forecast(tri: Triangle, ahead: int) -> pd.DataFrame | None:
     """
     weekly = tri.step == "week"
     freq = pd.Timedelta(days=7 if weekly else 1)
-    # Its weeks end on a Saturday.
-    shift = (5 - tri.dates[-1].day_of_week) % 7 if weekly else 0
-    moved = pd.Timedelta(days=shift)
-    dates = tri.dates + moved
-    whole = pd.date_range(dates[0], periods=len(dates) + ahead, freq=freq)
-    codes = np.array([f"{ROOT}-{i + 1:02d}" for i in range(len(tri.places))])
-    history = _releases(tri, codes, dates)
-    cut = str(dates[-1].date())
-    task = ForecastTask(
-        vintage=cut,
-        reference_date=dates[-1].date(),
-        kind="real",
-        cutoff=cut,
-        target=history.iloc[:0],
-        delays=None,
-        locations=tuple(codes),
-        target_end_dates=tuple(str(d.date()) for d in whole),
-        n_samples=DRAWS,
-        daily_history=history,
-    )
+    given, moved = task(tri, ahead)
+    codes = given.locations
     try:
-        out = _quantiles(task, weekly)
+        out = _quantiles(given, weekly)
     except Exception as err:
         # Its text can hold the data.
         log.warning("the simple model could not run: %s", type(err).__name__)

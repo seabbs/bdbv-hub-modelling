@@ -15,11 +15,16 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import Locator, Page, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+
+from score import NAMES
 
 NAME = "nowcast-demo"
 PORT = "7893"
@@ -34,7 +39,11 @@ OPENING = (
     "with infectious disease surveillance biases?",
 )
 LOW = "Recent counts look low (diamonds) because reports arrive late"
-ASK = "What if we fine-tune it on simulated outbreaks?"
+COMPLETE, TRIANGLE, OURS = NAMES.values()
+FIRST = "1. Chronos-3 given only the complete counts, not fine-tuned (purple)"
+SECOND = "2. Give it the reporting triangle, still not fine-tuned (brown)"
+ASK = "3. What if we fine-tune it on simulated outbreaks?"
+THIRD = "Fine-tuned: blue is the nowcast, orange the forecast"
 BUSY = """() => document.querySelector("#results").innerText.includes("…")
   || !!document.querySelector(".busy, .stale, .said.bad")"""
 
@@ -191,7 +200,7 @@ class Film:
 
     def scores(self, seconds: float) -> None:
         """Point at the scores."""
-        row = self.page.locator("#results tbody tr").nth(1)
+        row = self.page.locator("#results tbody tr").last
         self.to(row, 0.93, 0.95)
         self.hold(seconds)
 
@@ -212,8 +221,19 @@ def card(film: Film, seconds: float) -> None:
         film.write(image)
 
 
+def swap(film: Film, on: Sequence[str], off: Sequence[str]) -> None:
+    """Tick and untick models under Options, and wait for the results."""
+    film.button("Options")
+    film.live(0.3)
+    for name in (*on, *off):
+        film.press(film.page.get_by_label(name, exact=True))
+    film.settle(0.6)
+    film.button("Options")
+    film.live(0.8)
+
+
 def story(film: Film) -> dict[str, Image.Image]:
-    """Record the story; return the page before and with our model."""
+    """Record the story; return the page with each model and with all."""
     page = film.page
     for date in ("12 Apr", "10 May"):
         token = page.locator("#dates .token", has_text=date)
@@ -223,32 +243,35 @@ def story(film: Film) -> dict[str, Image.Image]:
     film.settle()
     options = page.get_by_role("button", name="Options")
     options.click()
-    page.get_by_label("Chronos-3 before fine-tuning", exact=True).check()
+    page.get_by_label(COMPLETE, exact=True).check()
+    page.get_by_label(OURS, exact=True).uncheck()
     film.settle()
     options.click()
     time.sleep(1.2)
 
-    card(film, 3.8)
-    kept = {"before": film.shot()}
-    film.say(LOW, 4)
-    film.say(
-        "Brown is Chronos-3 before fine-tuning. Black is the final counts", 4.2
-    )
+    card(film, 3.4)
+    kept = {"complete": film.shot()}
+    film.say(LOW, 3.2)
+    film.say(FIRST, 3.8)
     film.say("Its scores against a random walk nowcast: below 1 is better")
     film.show()
-    film.scores(3.4)
-    film.say(ASK)
-    film.button("Options")
-    film.live(0.5)
-    film.press(page.get_by_label("Both", exact=True))
-    film.settle(1)
-    film.button("Options")
-    film.live(1.2)
-    kept["both"] = film.shot()
-    film.say("Our model: blue is the nowcast, orange the forecast", 4.2)
-    film.say("Same counts, same date, same scoring")
+    film.scores(2.4)
+    film.say(SECOND)
+    swap(film, [TRIANGLE], [COMPLETE])
+    kept["triangle"] = film.shot()
     film.show()
-    film.scores(4)
+    film.scores(2.4)
+    film.say(ASK)
+    swap(film, [OURS], [TRIANGLE])
+    kept["ours"] = film.shot()
+    film.say(THIRD, 3)
+    film.show()
+    film.scores(1.8)
+    film.say("All three: same outbreak, same date, same scoring")
+    swap(film, [COMPLETE, TRIANGLE], [])
+    kept["all"] = film.shot()
+    film.show()
+    film.scores(3.2)
     film.say("Add an earlier nowcast date")
     film.pick("#dates", "10 May", "10 May 2026")
     film.away()
@@ -262,21 +285,12 @@ def story(film: Film) -> dict[str, Image.Image]:
     film.settle(1)
     film.show()
     film.hold(3.4)
-    film.say("Add more locations")
-    for place in ("Berlin", "Hamburg"):
-        film.pick("#locations", place, place)
-        film.hold(0.3)
-    film.away()
-    film.settle(1)
-    film.show()
-    film.hold(1.8)
-    film.say("Coverage: how often the intervals held the final count")
-    film.to(page.locator("#results table"), 0.42)
-    film.hold(2.6)
+    film.say("Here the triangle helps Chronos-3 only once it is fine-tuned")
+    film.scores(3.4)
     film.say(
         "A random walk nowcast still beats our nowcasts here, not our forecasts"
     )
-    film.scores(4.4)
+    film.hold(3.6)
     film.say("Try it with your own data")
     film.button("Use your own data")
     film.live(1.8)
@@ -288,7 +302,7 @@ def story(film: Film) -> dict[str, Image.Image]:
 
 
 def stills(kept: dict[str, Image.Image], out: Path) -> None:
-    """Make the loop and the still from two views of the page."""
+    """Make the loop and the still from the views of the page."""
 
     def panel(name: str, text: str) -> Image.Image:
         view = kept[name].crop((0, 140, FRAME[0], kept[name].height))
@@ -298,23 +312,27 @@ def stills(kept: dict[str, Image.Image], out: Path) -> None:
         draw.text((960, 46), text, font=font(40), fill="white", anchor="mm")
         return made
 
-    brown = "Brown: Chronos-3 before fine-tuning. Black: the final counts"
-    ours = "Fine-tuned: blue is the nowcast, orange the forecast"
-    steps = [
-        (panel("before", LOW), 3500),
-        (panel("before", brown), 3500),
-        (panel("before", ASK), 1800),
-    ]
-    last = panel("both", ours)
-    steps += [(Image.blend(steps[2][0], last, a / 4), 80) for a in (1, 2, 3)]
-    steps.append((last, 5000))
+    steps = [(panel("complete", LOW), 3000)]
+    for name, text in (
+        ("complete", FIRST),
+        ("triangle", SECOND),
+        ("ours", "3. Fine-tuned on simulated outbreaks (blue and orange)"),
+        ("all", "All three. Black: the final counts"),
+    ):
+        view = panel(name, text)
+        if name != "complete":
+            before = steps[-1][0]
+            steps += [(Image.blend(before, view, a / 4), 80) for a in (1, 2, 3)]
+        steps.append((view, 3500))
+    last = steps[-1][0]
     size = (1280, round(1280 * last.height / last.width))
     small = [view.resize(size, Image.Resampling.LANCZOS) for view, _ in steps]
     # One palette for every frame, so colours do not shift between them.
-    both = Image.new("RGB", (size[0], 2 * size[1]))
-    both.paste(small[0], (0, 0))
-    both.paste(small[-1], (0, size[1]))
-    palette = both.quantize(192)
+    whole = [v for v, (_, ms) in zip(small, steps, strict=True) if ms > 80]
+    every = Image.new("RGB", (size[0], len(whole) * size[1]))
+    for k, view in enumerate(whole):
+        every.paste(view, (0, k * size[1]))
+    palette = every.quantize(192)
     flat = Image.Dither.NONE
     small = [v.quantize(palette=palette, dither=flat) for v in small]
     small[0].save(
@@ -325,10 +343,15 @@ def stills(kept: dict[str, Image.Image], out: Path) -> None:
         loop=0,
         optimize=False,
     )
-    still = Image.new("RGB", (last.width, 2 * last.height))
-    still.paste(panel("before", "Chronos-3 before fine-tuning"), (0, 0))
-    ours = "With our model, fine-tuned on simulated outbreaks"
-    still.paste(panel("both", ours), (0, last.height))
+    still = Image.new("RGB", (last.width, 3 * last.height))
+    for k, (name, text) in enumerate(
+        (
+            ("complete", "1. Chronos-3 given only the complete counts"),
+            ("triangle", "2. Chronos-3 given the reporting triangle"),
+            ("ours", "3. Fine-tuned on simulated outbreaks"),
+        )
+    ):
+        still.paste(panel(name, text), (0, k * last.height))
     still.quantize(256, dither=flat).save(
         out / f"{NAME}-still.png", optimize=True
     )

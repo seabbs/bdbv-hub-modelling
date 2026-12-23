@@ -56,7 +56,13 @@ def ran(monkeypatch):
         calls.append(("simple", [str(tri.cutoff.date())], tri.places))
         return fake(tri, ahead, 20.0)
 
+    def complete(tris, ahead, size):
+        dates = [str(t.cutoff.date()) for t in tris]
+        calls.append((f"complete {size}", dates, tris[0].places))
+        return [fake(t, ahead, 30.0) for t in tris]
+
     monkeypatch.setattr(model, "forecast", forecast)
+    monkeypatch.setattr(model, "complete", complete)
     monkeypatch.setattr(baseline, "forecast", simple)
     monkeypatch.setattr(app, "_SHARED", {})
     return calls
@@ -71,7 +77,7 @@ def steps(data=DAILY, dates=DATES, places=("All",), visit=None, **other):
         "weeks": 2,
         "size": "Tiny",
         "draw_simple": False,
-        "which": app.OURS,
+        "which": [app.OURS],
         "narrow": "",
         **other,
     }
@@ -145,7 +151,7 @@ def test_the_coverage_comes_before_the_simple_model_s_score():
 def test_a_run_stops_once_the_page_has_moved_on():
     visit = app.Visit()
     settings = [DAILY, app.NEW, DATES, ["All"], "", app._mark(DAILY)]
-    settings += [2, "Tiny", False, app.OURS, ""]
+    settings += [2, "Tiny", False, [app.OURS], ""]
     app.note(*settings, "5", visit)
     assert len(steps(visit=visit)) == 2
     app._SHARED.clear()
@@ -155,31 +161,88 @@ def test_a_run_stops_once_the_page_has_moved_on():
     assert len(steps(visit=visit)) == 1
 
 
-def test_the_model_before_fine_tuning_runs_only_when_asked(ran):
+def models_of(out):
+    return set(pd.read_csv(io.StringIO(out["quantiles"]))["model"])
+
+
+def test_the_other_models_run_only_when_asked(ran):
     out = run()
-    assert "base" not in {c[0] for c in ran}
-    assert "before fine-tuning" not in out["results"] + out["detail"]
-    with_it = run(which=app.BOTH)
-    assert "base" in {c[0] for c in ran}
-    assert "Before fine-tuning" in with_it["results"]
-    assert "Fine-tuned" in with_it["results"]
-    assert "given the same counts so far" in with_it["detail"]
-    assert "before fine-tuning" in with_it["key"]
-    # Ours are the same with and without it.
-    assert with_it["table"].equals(out["table"])
+    assert {c[0] for c in ran} == {"tiny", "simple"}
+    assert "fine-tuned" not in (out["results"] + out["detail"]).lower()
+    every = run(which=list(app.MODELS))
+    assert {c[0] for c in ran} == {"tiny", "simple", "base", "complete tiny"}
+    # In the order of the control, whatever the order they were ticked in.
+    for shown in (every["results"], every["key"]):
+        at = [shown.index(name) for name in app.MODELS]
+        assert at == sorted(at)
+    assert run(which=list(app.MODELS)[::-1])["results"] == every["results"]
+    assert "given the same counts so far" in every["detail"]
+    assert models_of(every) == {
+        "Chronos-3 Tiny, complete counts",
+        "Chronos-3 Tiny",
+        "Fine-tuned Tiny",
+        "Random walk nowcast",
+    }
+    for name in (app.COMPLETE, app.TRIANGLE):
+        column = f"Score relative to Chronos-3 {name[0].lower()}{name[1:]}"
+        assert column in every["scores_csv"].splitlines()[0].replace('"', "")
+    # Ours are the same with and without them.
+    assert every["table"].equals(out["table"])
 
 
-def test_the_model_before_fine_tuning_is_shown_alone(ran):
-    out = run(which=app.BEFORE)
-    assert {c[0] for c in ran} == {"base", "simple"}
-    assert "Before fine-tuning" in out["results"]
+@pytest.mark.parametrize(
+    ("which", "ran_as", "called", "tag"),
+    [
+        ("COMPLETE", "complete tiny", "Tiny, complete counts", "complete"),
+        ("TRIANGLE", "base", "Tiny", "before"),
+    ],
+)  # fmt: skip
+def test_each_other_model_is_shown_alone(ran, which, ran_as, called, tag):
+    name = getattr(app, which)
+    out = run(which=[name])
+    assert {c[0] for c in ran} == {ran_as, "simple"}
+    assert name in out["results"]
+    assert name in out["key"]
     assert "random walk" in out["results"]
-    assert "Fine-tuned" not in out["results"] + out["key"]
-    models = set(pd.read_csv(io.StringIO(out["quantiles"]))["model"])
-    assert models == {"Chronos-3 Tiny", "Random walk nowcast"}
+    assert app.OURS not in out["results"] + out["key"]
+    assert models_of(out) == {f"Chronos-3 {called}", "Random walk nowcast"}
     names = {t.name for t in out["plot"].data}
-    assert "before: nowcast median" in names
+    assert f"{tag}: nowcast median" in names
     assert "nowcast median" not in names
+
+
+def test_two_models_are_shown_side_by_side(ran):
+    out = run(which=[app.COMPLETE, app.TRIANGLE])
+    assert "tiny" not in {c[0] for c in ran}
+    names = {t.name for t in out["plot"].data}
+    assert {"complete: nowcast median", "before: nowcast median"} <= names
+    assert app.OURS not in out["results"]
+
+
+def test_no_model_ticked_says_to_choose_one(ran):
+    out = run(which=[])
+    assert "Choose at least one model" in out["status"]
+    assert not ran
+
+
+def test_the_complete_counts_model_can_have_no_result(ran, monkeypatch):
+    def some(tris, ahead, size):
+        del size
+        return [None, *(fake(t, ahead) for t in tris[1:])]
+
+    monkeypatch.setattr(model, "complete", some)
+    alone = run(which=[app.COMPLETE])
+    assert list(alone["table"]["Nowcast date"].unique()) == [
+        "10 May 2026",
+        "7 Jun 2026",
+    ]
+    monkeypatch.setattr(model, "complete", lambda tris, *_: [None] * len(tris))
+    app._SHARED.clear()
+    beside = run(which=[app.COMPLETE, app.OURS])
+    assert "could not run" in beside["results"]
+    alone = run(which=[app.COMPLETE])
+    assert "enough complete counts" in alone["status"]
+    assert ran
 
 
 def test_the_support_line_is_the_readme_s():

@@ -415,32 +415,42 @@ def test_each_option_updates_the_plot(page):
 def test_the_other_models_are_shown_only_when_ticked(page):
     assert "random walk" in page.text("#results")
     assert "Random walk" not in page.text("#key")
-    assert "fine-tuning" not in page.text("#results")
+    assert "fine-tuned" not in page.text("#results")
     ours = page.quantiles()
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
     page.settle()
     assert "Random walk nowcast" in page.text("#key")
-    page.page.get_by_label("Both", exact=True).check()
-    page.settle()
-    assert "Before fine-tuning" in page.text("#results")
-    assert "before fine-tuning" in page.text("#key")
+    for name in (app.COMPLETE, app.TRIANGLE):
+        page.page.get_by_label(name, exact=True).check()
+        page.settle()
+        assert name in page.text("#results")
+        assert name in page.text("#key")
     assert page.quantiles() == ours
-    page.page.get_by_label("Fine-tuned", exact=True).check()
+    for name in (app.COMPLETE, app.TRIANGLE):
+        page.page.get_by_label(name, exact=True).uncheck()
     page.settle()
-    assert "fine-tuning" not in page.text("#results") + page.text("#key")
+    assert "fine-tuned" not in page.text("#results") + page.text("#key")
 
 
-def test_the_model_before_fine_tuning_can_be_shown_alone(page):
+@pytest.mark.parametrize(
+    ("name", "called"),
+    [
+        (app.COMPLETE, "Chronos-3 Tiny, complete counts"),
+        (app.TRIANGLE, "Chronos-3 Tiny"),
+    ],
+)
+def test_each_other_model_can_be_shown_alone(page, name, called):
     page.press("Options")
-    page.page.get_by_label("Chronos-3 before fine-tuning").check()
+    page.page.get_by_label(name, exact=True).check()
+    page.page.get_by_label(app.OURS, exact=True).uncheck()
     page.settle()
     results = page.text("#results")
-    assert "Before fine-tuning" in results
-    assert "Fine-tuned" not in results
+    assert name in results
+    assert app.OURS not in results
     assert "random walk" in results
-    assert "before fine-tuning" in page.text("#key")
-    assert page.quantiles("Chronos-3 Tiny")
+    assert name in page.text("#key")
+    assert page.quantiles(called)
     assert not page.quantiles()
 
 
@@ -476,12 +486,14 @@ def test_the_location_box_never_cuts_a_line(browser, server, size):
 def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
-    page.page.get_by_label("Both", exact=True).check()
+    for name in app.MODELS[:2]:
+        page.page.get_by_label(name, exact=True).check()
     page.settle()
+    assert page.page.locator("#plot").bounding_box()["height"] >= 250
     for part in ("#key", "#results"):
         box = page.page.locator(part).bounding_box()
         assert box["y"] + box["height"] <= LAPTOP[1]
-        assert box["height"] < 130
+        assert box["height"] < 170
 
 
 def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):
