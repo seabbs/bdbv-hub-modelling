@@ -46,7 +46,8 @@ For example, `task workflow:score -- -n` is a dry run.
 
 | Task | What it does |
 |---|---|
-| `task workflow:all` | Simulate, fine-tune and score. Nothing leaves this machine. |
+| `task workflow:all` | Go from training to the development paper, wherever the run lives (see [From training to the paper](#from-training-to-the-paper)). |
+| `task workflow:this-machine` | Run this machine's own `TARGETS`, by default simulate, fine-tune and score. No paper. |
 | `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
 | `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. Without `ROUNDS`, its seeds of every round of the grid. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
@@ -127,7 +128,7 @@ With no file, everything runs on this machine with the defaults.
 |---|---|---|
 | `ROOT` | Rounds, and runs in `ROOT/runs/` | `$HOME/bdbv-rounds` |
 | `SCORE_CACHE` | Scoring cache | `$ROOT/scores` |
-| `TARGETS` | What `all` runs here, for example `simulate score` on a CPU machine | `simulate finetune score` |
+| `TARGETS` | What this machine does (`task workflow:this-machine`), for example `simulate score` on a CPU machine | `simulate finetune score` |
 | `SIMS_FROM` | Where batches come from: `local`, `remote` or `release` | `finetune.sims_from` |
 | `PUBLISH` | Any value stages each checkpoint as it is saved | empty |
 | `DEVICE` | Training device: `auto` (CUDA, then MPS, then CPU), `cuda`, `mps` or `cpu` | `auto` |
@@ -968,6 +969,48 @@ Each task reads that checkout's own `config/local.env`, so its `ROOT` and `COMPU
 
 `LOCAL=1` acts on this machine's run whatever `CLUSTER` says.
 
+## From training to the paper
+
+`task workflow:all` does every step from training to the development paper.
+It looks at how the run stands where it lives, and does what is left.
+
+| The run | What it does |
+|---|---|
+| not started | Starts it, as `task workflow:train` does. |
+| queued or running | Serves the dashboard and waits. It asks the host how the run stands every 5 minutes, over one ssh connection. |
+| finished | Brings the results home (`task workflow:results`) and builds the development paper (`task workflow:paper`). |
+| failed or stopped | Says so and where to look, and starts nothing. `RESTART=1` starts it again. |
+
+- One call goes through all of them.
+  Interrupt it, close the laptop or lose the connection, and the run on the host goes on.
+  Call it again to pick up from there.
+- It never submits beside a live run of the same `ROOT`, even when two calls are made at once.
+- `RUNS`, `REF`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
+  A finished run of other `RUNS` or another `VARIANT` counts as not started.
+  A finished run at another commit counts as finished: it names the commit, and `RESTART=1` trains what the new code asks for.
+- `FRESH` moves training aside, so give it to `task workflow:train` first.
+- It reads no held-out data and uploads nothing.
+  `AUTO_RELEASE` is off for the runs it starts, whatever the host's `config/local.env` says.
+- With `CLUSTER` empty the run trains here, in the terminal, and stops with it.
+  Calling it again resumes it.
+  It needs `finetune` in `TARGETS`, and does not run on a cluster's login node, where the paper is not built.
+- The paper built after a run on a host, or of some `RUNS` alone, trains nothing: `finetune` is left out of its `TARGETS`.
+
+<details><summary>How it knows a run finished</summary>
+
+- The controller records how it stands in `<ROOT>/logs/controller-state.json` (`flowlib.controllerstate`).
+  It is `finished` only when a pass succeeded and a dry run after it plans nothing.
+- A controller that is killed, cancelled or out of time records no end.
+  Its record says `running` with no such job or process, which is a stopped run.
+- A run whose controller left no record is judged by Slurm (`sacct`).
+  Where that says nothing, the command says an earlier run left no record, and starts nothing without `RESTART=1`.
+- When Slurm or the host does not answer, the state is not known.
+  The first look then ends the command, and later ones are tried again.
+- On a host without Slurm it starts the controller, which ends with the run.
+  A coordinator (`task workflow:run`) has no end, so it is never waited for: the command says to stop it once its runs are done.
+
+</details>
+
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
@@ -1107,6 +1150,7 @@ It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/s
 | `simulate`, `finetune` | never | heavy compute and a GPU |
 | `publish`, `land`, releases | never | writes outside the runner |
 
-`all` is the default target.
+`all` is Snakemake's default target, this machine's `TARGETS` (`task workflow:this-machine`).
+`task workflow:all` goes on to the paper.
 
 Back to the [repository README](../README.md).

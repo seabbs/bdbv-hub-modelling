@@ -93,7 +93,7 @@ task --list-all                                 # every task
 |---|---|
 | Run the tests and checks | `task test` and `task lint` |
 | Try the models | the [Getting started](https://samabbott.co.uk/bdbv-hub-modelling/getting-started/) page |
-| Simulate, fine-tune and score | `task workflow:all`, see the [workflow](workflow/README.md) |
+| Go from training to the paper | `task workflow:all`, see the [workflow](workflow/README.md#from-training-to-the-paper) |
 | Render the paper | `task paper`, see the [paper](paper/README.md) |
 | Start and watch a run on the HPC | `task workflow:<run>`, `task workflow:status`, `task workflow:dashboard` |
 
