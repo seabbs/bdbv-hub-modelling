@@ -11,14 +11,13 @@ place of its block read each other, and blocks packed into one pass or
 step never do.
 
 With the biases (`series_bias`), each kind of row pair gets a learned
-value per layer and head added to the mask: `delays`, two
+value per head added to the mask, the same in every layer: `delays`, two
 rows of one place; `up`, a child's row reading its parent's; `down`,
 the other way. The mask then has a slice per head, which a large block
 could not hold, so each layer attends a few heads at a time
 (`HeadMask`, `memory.heads_at_once`), building their slices just before
-and, in training, again in backward. The result is the full mask's. A
-checkpoint whose biases are shared by the heads keeps one slice for them
-all. The biases move attention and never block a pair. The places
+and, in training, again in backward. The result is the full mask's.
+The biases move attention and never block a pair. The places
 and parents come from the rows given by `series_bias.assigned`
 (`series_bias.block_rows`). With no biases the mask is upstream's,
 exactly.
@@ -341,10 +340,9 @@ def _encoder_forward(
         mask = shared
         if mask is None:
             assert module is not None
-            build = HeadMask if module.per_head else group_mask
-            mask = build(
-                group, attention_mask, mask_dtype, pairs, module(layer)
-            )
+            bias = module(layer)
+            build = HeadMask if bias.ndim == 2 else group_mask
+            mask = build(group, attention_mask, mask_dtype, pairs, bias)
         return block(
             hidden,
             position_ids=position_ids,

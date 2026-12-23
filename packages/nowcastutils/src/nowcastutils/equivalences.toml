@@ -549,25 +549,26 @@ parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["6ee385ec1f3
 test = "packages/nowcastfoundation/tests/test_checkpoint_sources.py::test_the_config_picks_the_source"
 parts = { "nowcastfoundation.forecaster:finetuned_checkpoint" = ["8091467102cf43ee", "990c0c43cfbf3e0e"] }
 
-# The group attention with a bias per head, and an adapter loaded with the
-# layout it holds: a model with biases shared by the heads, or none,
-# forecasts as it did. First for the stages that load an adapter through
-# `adapter_per_head` (evaluator, bdbv-check, validation).
+# The group attention with a bias per head, and an adapter loaded in the
+# shape it holds: a model with a bias per layer, or none, forecasts as it
+# did. First for the stages that read an adapter's shape (evaluator,
+# bdbv-check, validation).
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_series_bias_per_head.py::test_a_shared_or_absent_bias_forecasts_bit_for_bit"
 
 [equivalence.parts]
 "nowcastfoundation.group_attention:HeadMask" = ["", "ac6c0a316f480335"]
-"nowcastfoundation.group_attention:_encoder_forward" = ["a1b47c2977a9905e", "a00f4dde81e5217d"]
+"nowcastfoundation.group_attention:_encoder_forward" = ["a1b47c2977a9905e", "1b98bc299f4c2cab"]
 "nowcastfoundation.group_attention:group_mask" = ["fbc3ad654f876d20", "4241e48459836d12"]
 "nowcastfoundation.memory:HEAD_ELEMENTS" = ["", "9e8322c9d4e06d2e"]
 "nowcastfoundation.memory:heads_at_once" = ["", "051c901300e9a130"]
-"nowcastfoundation.series_bias:_bias_module" = ["d03e2e010751bdc8", "208dcea24c99c6cb"]
+"nowcastfoundation.series_bias:_bias_module" = ["d03e2e010751bdc8", "e213b6f1c8a1c4cb"]
 "nowcastfoundation.series_bias:_check_loaded" = ["93f2975010c48340", "d77e5b9586742693"]
 "nowcastfoundation.series_bias:_saved_weights" = ["", "a950450e8b8a0eca"]
-"nowcastfoundation.series_bias:adapter_per_head" = ["", "2b8ae40e8a8d695d"]
-"nowcastfoundation.series_bias:attach" = ["65343fc3f93bcdac", "82537b80f7dddf60"]
-"nowcastfoundation.series_bias:attach_for" = ["e98ea18557261010", "9eafa0ae54e15267"]
+"nowcastfoundation.series_bias:adapter_shape" = ["", "172943446192aed7"]
+"nowcastfoundation.series_bias:attach" = ["65343fc3f93bcdac", "1e8fa2b3374057e2"]
+"nowcastfoundation.series_bias:attach_for" = ["e98ea18557261010", "8df7ab4c47c45b96"]
+"nowcastfoundation.series_bias:check_shape" = ["", "cae1750698941882"]
 "nowcastfoundation.series_bias:load_adapter" = ["85e71095c36e4495", "e2091cd6054252d6"]
 
 # The same, for the German models and the quantiles kept of each group.
@@ -576,13 +577,14 @@ test = "packages/nowcastfoundation/tests/test_series_bias_per_head.py::test_a_sh
 
 [equivalence.parts]
 "nowcastfoundation.group_attention:HeadMask" = ["", "ac6c0a316f480335"]
-"nowcastfoundation.group_attention:_encoder_forward" = ["a1b47c2977a9905e", "a00f4dde81e5217d"]
+"nowcastfoundation.group_attention:_encoder_forward" = ["a1b47c2977a9905e", "1b98bc299f4c2cab"]
 "nowcastfoundation.group_attention:group_mask" = ["fbc3ad654f876d20", "4241e48459836d12"]
 "nowcastfoundation.memory:HEAD_ELEMENTS" = ["", "9e8322c9d4e06d2e"]
 "nowcastfoundation.memory:heads_at_once" = ["", "051c901300e9a130"]
-"nowcastfoundation.series_bias:_bias_module" = ["d03e2e010751bdc8", "208dcea24c99c6cb"]
+"nowcastfoundation.series_bias:_bias_module" = ["d03e2e010751bdc8", "e213b6f1c8a1c4cb"]
 "nowcastfoundation.series_bias:_check_loaded" = ["93f2975010c48340", "d77e5b9586742693"]
 "nowcastfoundation.series_bias:_saved_weights" = ["", "a950450e8b8a0eca"]
-"nowcastfoundation.series_bias:attach" = ["65343fc3f93bcdac", "82537b80f7dddf60"]
-"nowcastfoundation.series_bias:attach_for" = ["e98ea18557261010", "9eafa0ae54e15267"]
+"nowcastfoundation.series_bias:attach" = ["65343fc3f93bcdac", "1e8fa2b3374057e2"]
+"nowcastfoundation.series_bias:attach_for" = ["e98ea18557261010", "8df7ab4c47c45b96"]
+"nowcastfoundation.series_bias:check_shape" = ["", "cae1750698941882"]
 "nowcastfoundation.series_bias:load_adapter" = ["85e71095c36e4495", "e2091cd6054252d6"]

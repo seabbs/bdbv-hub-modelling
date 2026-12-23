@@ -7,13 +7,11 @@ pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import (  # noqa: E402
-    PER,
     ragged_inputs,
     tiny_model,
     toy_block,
     two_block_rows,
 )
-from test_group_attention import _masks  # noqa: E402
 from test_series_bias import predict, toy_rows  # noqa: E402
 
 from nowcastfoundation import group_attention, series_bias  # noqa: E402
@@ -53,31 +51,6 @@ def test_a_bias_is_one_zero_fp32_value_a_head():
         assert p.shape == (1, model.config.num_heads)
         assert p.dtype == torch.float32
         assert not p.any()
-
-
-def test_every_layer_gives_each_head_its_own_bias(monkeypatch):
-    model = tiny_model()
-    series_bias.attach(model)
-    _set(model)
-    seen = _masks(monkeypatch)
-    rows = two_block_rows()
-    with torch.no_grad(), series_bias.assigned(model, rows):
-        model(**ragged_inputs())
-    place, parent, _ = (torch.as_tensor(r) for r in rows)
-    pairs = series_bias.pair_masks(place, parent, series_bias.PAIRS)
-    block = torch.arange(len(place)) // PER
-    same = block[:, None] == block[None, :]
-    heads = model.config.num_heads
-    assert len(seen) == model.config.num_layers
-    for mask in seen:
-        assert mask.shape[1] == heads
-        for head in range(heads):
-            at = mask[-1, head]
-            for kind in series_bias.PAIRS:
-                want = getattr(_module(model), kind)[0, head]
-                assert torch.allclose(at[pairs[kind]], want)
-            rest = same & ~(pairs["delays"] | pairs["up"] | pairs["down"])
-            assert (at[rest] == 0).all()
 
 
 def _spread(shape):
@@ -135,7 +108,9 @@ def test_a_first_step_moves_each_value_by_the_bias_rate():
     ]
     assert len(moved) == len(series_bias.PAIRS)
     for m in moved:
-        torch.testing.assert_close(m, torch.full_like(m, 1e-3), rtol=1e-2)
+        torch.testing.assert_close(
+            m, torch.full_like(m, 1e-3), rtol=1e-2, atol=0
+        )
 
 
 def test_the_settings_state_a_bias_per_head():

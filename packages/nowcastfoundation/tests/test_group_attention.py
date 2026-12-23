@@ -103,14 +103,15 @@ def test_the_bias_lands_on_parent_and_child_pairs_alone(monkeypatch):
     same = block[:, None] == block[None, :]
     module = getattr(model, series_bias.BIAS_MODULE)
     low = torch.finfo(seen[0].dtype).min
-    for layer, mask in enumerate(seen):
+    assert len(seen) == model.config.num_layers
+    for mask in seen:
         # The first position every series observes.
         rest = same & ~(pairs["delays"] | pairs["up"] | pairs["down"])
         for head, at in enumerate(mask[-1]):
             for kind in series_bias.PAIRS:
                 got = at[pairs[kind]]
                 assert len(got)
-                want = getattr(module, kind)[layer, head]
+                want = getattr(module, kind)[0, head]
                 assert torch.allclose(got, want)
             assert (at[rest] == 0).all()
             assert (at[~same] == low).all()
@@ -144,7 +145,7 @@ def test_the_hierarchy_bias_trains():
     for name in module.pairs:
         grad = getattr(module, name).grad
         assert grad is not None, name
-        assert grad.shape == (model.config.num_layers, model.config.num_heads)
+        assert grad.shape == (1, model.config.num_heads)
         assert bool(grad.abs().sum() > 0), name
 
 
