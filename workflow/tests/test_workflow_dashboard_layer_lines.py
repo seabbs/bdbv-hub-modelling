@@ -66,6 +66,31 @@ def test_a_run_whose_layers_are_hidden_shows_its_mean():
     assert len([g for g in got if g["run"] == "mini"]) == 6
 
 
+def _head_run(key, n):
+    run = _bias_run(key, n)
+    return {**run, "layers": {}, "heads": run["layers"]}
+
+
+def test_a_run_with_a_bias_per_head_draws_a_line_a_head():
+    runs = [_bias_run("mini", 6), _head_run("tiny", 8)]
+    got = _call("bias.js", "biasLines", runs, "delays", {})
+    head = [g for g in got if g["run"] == "tiny"]
+    assert [g["label"] for g in head] == [f"tiny, head {i}" for i in range(8)]
+    assert [g["pts"][0] for g in head] == [[0, float(i)] for i in range(8)]
+    assert [g["label"] for g in got if g["run"] == "mini"] == [
+        f"mini, layer {i}" for i in range(6)
+    ]
+    hidden = _call("bias.js", "biasLines", runs, "delays", {"tiny": True})
+    assert [g["label"] for g in hidden if g["run"] == "tiny"] == ["tiny, mean"]
+
+
+def test_the_latest_values_are_profiled_by_head_or_by_layer():
+    by_head = _call("bias.js", "biasProfile", [[1.0, 3.0, 5.0]])
+    assert by_head == {"by": "head", "values": [1.0, 3.0, 5.0]}
+    by_layer = _call("bias.js", "biasProfile", [[1.0, 3.0], [5.0, 7.0]])
+    assert by_layer == {"by": "layer", "values": [2.0, 6.0]}
+
+
 def _lora_run(key, n):
     size = [[float(i) for i in range(n)], [2.0] * n]
     return {
