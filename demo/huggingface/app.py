@@ -163,6 +163,7 @@ SAVE = """
 
 CSS = """
 .gradio-container { max-width: 1280px !important; margin: 0 auto !important; }
+.lead { padding: 14px 16px 6px; }
 #csv-text textarea { font-family: ui-monospace, monospace; font-size: 12px; }
 """
 
@@ -460,36 +461,15 @@ def build() -> gr.Blocks:
         gr.Markdown(ABOUT)
         with gr.Row():
             with gr.Column(min_width=320), gr.Group():
-                gr.Markdown("### Try an example", container=True)
+                gr.Markdown("### Try an example", elem_classes="lead")
                 chosen = gr.Dropdown(
                     list(EXAMPLES),
                     value=next(iter(EXAMPLES)),
                     label="Example",
                 )
-            with gr.Column(min_width=320), gr.Group():
-                gr.Markdown(OWN, container=True)
-                with gr.Row():
-                    upload = gr.Button("Upload a CSV file", variant="primary")
-                    template = gr.Button("Download a template")
-                picked = gr.Markdown(container=False)
-                data = gr.Textbox(
-                    first,
-                    label="Or paste it here, over the data in use",
-                    lines=4,
-                    max_lines=4,
-                    elem_id="csv-text",
-                )
-                with gr.Accordion("Data format and limits", open=False):
-                    gr.Markdown(DATA)
-        read = gr.Markdown(start[4], elem_id="read")
-        with gr.Row():
-            with gr.Column(scale=2, min_width=320):
                 # Any value is let through, to be checked by `run`: Gradio
                 # logs the choices, here the visitor's, on a wrong one.
                 free: dict[str, Any] = {"allow_custom_value": True}
-                counts = gr.Radio(
-                    [NEW, TOTAL], value=NEW, label="What the counts are"
-                )
                 date = gr.Dropdown(
                     start[0]["choices"],
                     value=start[0]["value"],
@@ -508,6 +488,27 @@ def build() -> gr.Blocks:
                     multiselect=True,
                     elem_id="locations",
                     **free,
+                )
+            with gr.Column(min_width=320), gr.Group():
+                gr.Markdown(OWN, elem_classes="lead")
+                with gr.Row():
+                    upload = gr.Button("Upload a CSV file", variant="primary")
+                    template = gr.Button("Download a template")
+                picked = gr.Markdown(container=False)
+                data = gr.Textbox(
+                    first,
+                    label="Or paste it here, over the data in use",
+                    lines=4,
+                    max_lines=4,
+                    elem_id="csv-text",
+                )
+                with gr.Accordion("Data format and limits", open=False):
+                    gr.Markdown(DATA)
+        read = gr.Markdown(start[4], elem_id="read")
+        with gr.Row():
+            with gr.Column(scale=2, min_width=320):
+                counts = gr.Radio(
+                    [NEW, TOTAL], value=NEW, label="What the counts are"
                 )
                 weeks = gr.Slider(
                     1,

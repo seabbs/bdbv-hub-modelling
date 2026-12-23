@@ -35,17 +35,29 @@ It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simu
 
 - This is a research demo.
 - It forecasts up to 4 weeks past the nowcast date.
-- It takes at most 10 locations, 365 days or weeks and 40,000 rows.
+- It reads at most 10 locations at once, 365 days or weeks up to the nowcast date and 40,000 rows.
+
+## Run it locally
+
+From a clone of the repository, with [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev/):
+
+```sh
+task -d demo/huggingface setup
+task -d demo/huggingface run
+```
+
+Then open <http://127.0.0.1:7860>.
+The first run downloads the models, about 140 MB.
 
 ## Your data
 
-The browser reads your file and sends its text to the Space, which uses it in memory for the one run and then drops it.
+The browser reads your file and sends its text to the Space, which uses it in memory for each run.
 It is not saved or logged.
 Do not give data that could identify anyone.
 
 ## Examples and licences
 
 `examples/simulated-daily.csv` and `examples/simulated-weekly.csv` are simulated outbreaks that were not used in training.
-`examples/german-hospitalisations.csv` holds German COVID-19 hospitalisations for three age groups as reported by 1 December 2021, from the Robert Koch Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub).
+`examples/german-hospitalisations.csv` holds German COVID-19 hospitalisations for three age groups as reported by 9 February 2022, from the Robert Koch Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub).
 The rows were cut to those dates and put in the demo's columns.
 The code is under the MIT licence, and the models are under Apache-2.0.

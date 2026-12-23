@@ -2,7 +2,8 @@ version: "3"
 
 # The demo has its own environment, apart from the workspace's: run these
 # with `task -d demo/huggingface <task>`. Only README.md, app.py, chart.py,
-# model.py, triangle.py, requirements.txt and examples/ go to the Space.
+# model.py, score.py, triangle.py, requirements.txt and examples/ go to the
+# Space.
 
 tasks:
   setup:

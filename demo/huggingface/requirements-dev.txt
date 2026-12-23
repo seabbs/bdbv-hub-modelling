@@ -2,3 +2,5 @@
 -r requirements.txt
 gradio==6.34.0
 pytest>=8
+# Drives the page in the slow tests, with `playwright install chromium`.
+playwright>=1.50

@@ -96,7 +96,7 @@ def _place(
     settled = dates < wide.index[0]
     for mask, label, fill in (
         (settled, "Reported, settled", INK),
-        (~settled, "Reported by the nowcast date, still filling in", SURFACE),
+        (~settled, "Reported so far, still filling in", SURFACE),
     ):
         figure.add_scatter(
             x=dates[mask],
