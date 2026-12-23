@@ -68,7 +68,7 @@ On the host the run lives on (sent by `train`):
 
     hpc.py login-submit [TARGET]  on Slurm: doctor, data fetch, the FRESH
                      runs' progress moved aside, then sbatch the
-                     controller (1 core, 4 GB, 7 days), with the code
+                     controller (1 core, 8 GB, up to 14 days), with the code
                      checked by git here passed to it (flowlib.codestate).
                      Elsewhere: doctor, FRESH, then the coordinator of
                      TARGET, detached
@@ -120,7 +120,7 @@ from flowlib import (  # noqa: E402
 )
 from flowlib.dashboard import publish, serve, site  # noqa: E402
 
-CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
+CONTROLLER = ("--cpus-per-task=1", "--mem=8G")
 """The controller job's request: it plans and submits jobs (4 GB), and
 builds the dashboard snapshot beside them
 (`flowlib.dashboard.serve.command`), each build under 1 GB."""
@@ -592,6 +592,24 @@ def stale_jobs() -> list[str]:
     return [job for job, c in _workflow_jobs() if not KEEP.match(c)]
 
 
+def controller_minutes(cfg: Mapping[str, str]) -> int:
+    """Return the controller job's time limit (minutes).
+
+    14 days, which holds every run of `train_runs`, or the shortest limit
+    of the CPU partitions in `SLURM_PARTITIONS`. 7 days where no limit is
+    known, as a job asking for more than its partition gives never starts.
+    """
+    limits = [
+        int(limit["max_runtime"])
+        for limit in compute.read_partitions(
+            cfg.get("SLURM_PARTITIONS")
+        ).values()
+        if limit.get("max_runtime") and not int(limit.get("max_gpu") or 0)
+    ]
+    day = 24 * 60
+    return min(14 * day, *limits) if limits else 7 * day
+
+
 def sbatch_command(
     cfg: Mapping[str, str],
     target: str,
@@ -617,6 +635,7 @@ def sbatch_command(
         f"--dependency=singleton{wait}",
         f"--comment=variant={variant or '-'};commit={commit[:12] or '-'}",
         *CONTROLLER,
+        f"--time={controller_minutes(cfg)}",
         *([f"--account={account}"] if account else []),
         f"--output={logs}/controller-%j.log",
         "--export=ALL",

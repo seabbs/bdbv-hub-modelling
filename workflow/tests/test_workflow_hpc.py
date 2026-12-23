@@ -248,6 +248,24 @@ def test_the_controller_is_a_small_long_job_with_the_target():
     assert any(a.startswith("--job-name=bdbv") for a in got)
 
 
+def test_the_controller_asks_for_no_more_time_than_a_partition_gives(tmp_path):
+    parts = tmp_path / "partitions.yaml"
+    cfg = {"ROOT": "/r", "SLURM_PARTITIONS": str(parts)}
+
+    def minutes(text):
+        parts.write_text(text)
+        got = hpc.sbatch_command(cfg, "finetune")
+        return [a for a in got if a.startswith("--time=")]
+
+    gpu = "  gpu:\n    max_runtime: 4320\n    max_gpu: 2\n"
+    cpu = "partitions:\n  normal:\n    max_runtime: {}\n"
+    assert minutes(cpu.format(25200) + gpu) == [f"--time={14 * 1440}"]
+    assert minutes(cpu.format(10080) + gpu) == [f"--time={7 * 1440}"]
+    assert minutes("partitions:\n" + gpu) == [f"--time={7 * 1440}"]
+    del cfg["SLURM_PARTITIONS"]
+    assert f"--time={7 * 1440}" in hpc.sbatch_command(cfg, "finetune")
+
+
 def test_stop_tells_the_coordinator():
     got = hpc.stop_command()
     assert "coordinator.stop" in got
