@@ -11,7 +11,7 @@ We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the De
 This repository holds the models, their evaluation and the paper, for anyone who wants to use, check or reproduce them.
 To start, run `uv sync`, then see [Getting started](#getting-started).
 
-To try our fine-tuned nowcasting models in your browser, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the [demo](demo/huggingface/README.md#run-it-locally):
+To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 
 ```sh
 uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
@@ -20,6 +20,7 @@ uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zi
 The first run downloads about 350 MB.
 On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
 From a clone, `task demo` does the same.
+The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
 
 ## Quick links
 

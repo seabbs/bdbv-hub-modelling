@@ -22,3 +22,13 @@ def test_each_page_gives_the_same_command_without_a_clone():
 
 def test_the_home_page_points_to_it():
     assert "#run-the-demo" in (ROOT / "docs/index.md").read_text()
+
+
+def test_the_readme_links_the_models_and_the_simulations():
+    text = (ROOT / "README.md").read_text()
+    for name in (
+        "chronos-3-tiny-nowcast",
+        "chronos-3-mini-nowcast",
+        "datasets/seabbs/simulated-outbreak-reporting",
+    ):
+        assert name in text
