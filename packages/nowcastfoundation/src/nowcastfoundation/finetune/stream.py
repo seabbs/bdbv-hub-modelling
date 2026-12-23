@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import multiprocessing
 import os
@@ -2901,6 +2902,19 @@ RECIPE_FIX: Final = (
 """The settings that fix a realised value by hand."""
 
 
+def release_recipe(layer: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the release layer as a saved state records it.
+
+    The digest of the layer (`check_release_layer`), or None without one,
+    so a run never resumes on blocks whose releases start by another rule.
+    """
+    if layer is None:
+        return {"release_layer": None}
+    text = json.dumps(layer, sort_keys=True, default=str)
+    digest = hashlib.sha256(text.encode()).hexdigest()[:12]
+    return {"release_layer": digest}
+
+
 def check_recipe(
     state: dict[str, Any] | None, recipe: dict[str, Any], where: Any
 ) -> None:
@@ -2909,20 +2923,24 @@ def check_recipe(
     `recipe` is what this run's settings resolve to on its device (the
     batch, the learning rates, the block limit, the precision); `auto`
     resolves by the device's memory, so a run resumed on another card
-    may differ. A state saved without a recipe is not checked.
+    may differ. An entry the state's recipe lacks is refused too, as the
+    state was saved before it was kept. A state saved without a recipe is
+    not checked.
 
     Raises
     ------
     ValueError
-        If any realised value differs from the state's.
+        If any realised value differs from the state's or is not in it.
     """
     saved = (state or {}).get("recipe")
     if not saved:
         return
     differ = [
         f"{k} {saved[k]}, not {recipe.get(k)}"
-        for k in sorted(saved)
-        if saved[k] != recipe.get(k)
+        if k in saved
+        else f"{k} not recorded, now {recipe[k]}"
+        for k in sorted({*saved, *recipe})
+        if k not in saved or saved[k] != recipe.get(k)
     ]
     if differ:
         raise ValueError(
@@ -3633,6 +3651,7 @@ def _main(root: Path | None = None) -> None:
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
         "lora": update.recipe(),
+        **release_recipe(ft.RELEASE_LAYER),
     }
     check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.

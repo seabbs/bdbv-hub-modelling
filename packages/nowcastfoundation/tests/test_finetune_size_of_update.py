@@ -184,12 +184,12 @@ def test_a_run_resumes_with_its_weights(tmp_path, arm):
 
 
 def test_a_run_does_not_resume_at_another_size():
-    # A state from before the entry was kept is not checked for it.
     saved = {"recipe": {"batch_size": 256, "lora": size_of().recipe()}}
     want = {"batch_size": 256, "lora": size_of(*ARMS["rank"]).recipe()}
     with pytest.raises(ValueError, match="lora"):
         fs.check_recipe(saved, want, "state")
-    fs.check_recipe({"recipe": {"batch_size": 256}}, want, "state")
+    with pytest.raises(ValueError, match="lora not recorded"):
+        fs.check_recipe({"recipe": {"batch_size": 256}}, want, "state")
 
 
 def test_only_the_text_layers_the_loss_does_not_reach_stay_frozen():
