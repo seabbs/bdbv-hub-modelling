@@ -4,9 +4,9 @@ How to nowcast your own reporting triangle with the Chronos-3 checkpoints we fin
 { .page-subtitle }
 
 This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-3.
-Install the package, then call `chronos_ft.load("tiny")` or `chronos_ft.load("mini")`, and `chronos_ft.forecast_triangle`.
+Install the package, then call `chronos_ft.load` with `"tiny"`, `"mini"` or `"base"`, and `chronos_ft.forecast_triangle`.
 
-Those two sizes are on the [Hugging Face Hub](../foundation/index.md#use-the-models-and-data), under Apache-2.0.
+Those three sizes are on the [Hugging Face Hub](../foundation/index.md#use-the-models-and-data), under Apache-2.0.
 Load them with this package.
 PEFT alone drops the attention biases with a warning, and the forecasts are then wrong.
 
@@ -43,7 +43,7 @@ Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, a
 
 `chronos_ft.load` takes one of:
 
-- `"tiny"` or `"mini"`, the default: that size's adapter on the Hugging Face Hub, at the commit this package pins;
+- `"tiny"`, `"mini"` or `"base"`, the default: that size's adapter on the Hugging Face Hub, at the commit this package pins;
 - `"latest"`: the main fine-tuning run's release, which holds its selected checkpoint;
 - `checkpoint-<run>`: a run's released checkpoint;
 - a settings hash, which pins that checkpoint, staged on this machine or held by the main run's release.
@@ -59,7 +59,7 @@ A process resolves `"latest"` once, so restart it to pick up a newer release.
 ```python
 from nowcastfoundation import checkpoints as chronos_ft
 
-model = chronos_ft.load("mini")
+model = chronos_ft.load("base")
 model.checkpoint.hash, model.adapter
 ```
 

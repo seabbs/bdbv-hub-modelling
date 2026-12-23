@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 TITLE = "Nowcast a reporting triangle"
 NEW = "New reports on each report date"
 TOTAL = "Total reported by each report date"
-SIZES = {"Tiny": "tiny", "Mini": "mini"}
+SIZES = {"Tiny": "tiny", "Mini": "mini", "Base": "base"}
 EXAMPLES = {
     "Simulated outbreak, daily": "simulated-daily",
     "Simulated outbreak, weekly": "simulated-weekly",
@@ -98,10 +98,11 @@ KEEP_SECONDS = 3600
 
 REPO = "https://github.com/seabbs/bdbv-hub-modelling"
 
-OUR_MODELS = " and ".join(
+_LINKS = [
     f"[{name.lower()}](https://huggingface.co/{model.CHECKPOINTS[size].repo})"
     for name, size in SIZES.items()
-)
+]
+OUR_MODELS = f"{', '.join(_LINKS[:-1])} and {_LINKS[-1]}"
 
 ABOUT = f"""
 # Nowcast a reporting triangle
@@ -1185,7 +1186,7 @@ def build() -> gr.Blocks:
                 size = gr.Radio(
                     list(SIZES),
                     value="Tiny",
-                    label="Model size (Mini is slower)",
+                    label="Model size (larger is slower)",
                     min_width=180,
                 )
                 which = gr.CheckboxGroup(

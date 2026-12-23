@@ -11,15 +11,19 @@ short_description: Nowcasts from reporting triangles with Chronos-3
 models:
   - seabbs/chronos-3-tiny-nowcast
   - seabbs/chronos-3-mini-nowcast
+  - seabbs/chronos-3-base-nowcast
   - amazon/chronos-3-tiny
   - amazon/chronos-3-mini
+  - amazon/chronos-3-base
 datasets:
   - seabbs/simulated-outbreak-reporting
 preload_from_hub:
   - amazon/chronos-3-tiny config.json,model.safetensors 2e83f1493447bff4ff28c9e810298afca3d52273
   - amazon/chronos-3-mini config.json,model.safetensors 5cb6b99d5bc3d8c2817dd54045e683835aba4746
+  - amazon/chronos-3-base config.json,model.safetensors 82143e8cca0640097599f53020829e66423e1f20
   - seabbs/chronos-3-tiny-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt 99245f72b2b815aef16c2ebcd01323e6e0655065
   - seabbs/chronos-3-mini-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt 96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc
+  - seabbs/chronos-3-base-nowcast adapter_config.json,adapter_model.safetensors,settings.json,sha256sums.txt b8e7281c0749e9f05fc056b0b6f5cbe54ce615fc
 tags:
   - nowcasting
   - forecasting
@@ -34,7 +38,7 @@ The most recent counts in an outbreak are almost always too low, because reports
 We fine-tuned Amazon's Chronos-3 on thousands of simulated outbreaks so it could learn how surveillance data behave.
 Give it counts by event date and report date, and it estimates what recent counts will become (a nowcast) and where they are heading (a forecast), with no model to configure.
 
-This page runs the tiny and mini sizes, as LoRA adapters fine-tuned in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
+This page runs the tiny, mini and base sizes, as LoRA adapters fine-tuned in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
 
 ## Limits
 
@@ -70,7 +74,7 @@ Press Ctrl+C to stop it.
 The first run downloads about 350 MB on a Mac, takes about 2.5 GB of disk and opens in a few minutes.
 Later runs open in under a minute.
 On Linux, add `--torch-backend cpu` after `uvx`, or the first run also downloads GPU libraries, about 2.8 GB in all.
-Each model downloads when first used, about 140 MB for both sizes.
+Each model downloads when first used, about 1.1 GB for all three sizes.
 
 ## Checks shown
 

@@ -29,6 +29,7 @@ def test_the_readme_links_the_models_and_the_simulations():
     for name in (
         "chronos-3-tiny-nowcast",
         "chronos-3-mini-nowcast",
+        "chronos-3-base-nowcast",
         "datasets/seabbs/simulated-outbreak-reporting",
     ):
         assert name in text

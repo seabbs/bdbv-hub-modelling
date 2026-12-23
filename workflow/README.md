@@ -338,7 +338,6 @@ Steps marked **upload** change what the public sees, so each needs a maintainer'
 
 A release that changes the adapter's layout, such as one attention bias per layer and head, also needs package code at `COMMIT` that reads it.
 To add a size, add it to `PUBLISHED`, to `preload_from_hub` in the demo's README and to the page's choices.
-The base size has not been tried on a free Space.
 
 ### The simulations dataset
 
