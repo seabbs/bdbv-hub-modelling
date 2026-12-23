@@ -697,10 +697,14 @@ def test_the_check_page_s_tables_from_stored_scores_are_unchanged(
         pd.testing.assert_frame_equal(
             made(new["quantiles"]), made(old["quantiles"]), check_exact=True
         )
-    keys = ["model", "reference_date", "location", "target_end_date"]
     pd.testing.assert_frame_equal(
-        new["forecasts"].sort_values(keys, ignore_index=True),
-        fs.final_quantiles(old["samples"]).sort_values(keys, ignore_index=True),
+        new["forecasts"],
+        fs.final_quantiles(old["samples"]),
+        check_exact=True,
+    )
+    pd.testing.assert_frame_equal(
+        new["scores"],
+        old["scores"].reset_index(drop=True),
         check_exact=True,
     )
     # A folder given in place of its stored tables is scored then.

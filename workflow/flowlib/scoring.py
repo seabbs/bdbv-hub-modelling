@@ -259,6 +259,20 @@ def ft_check_key(root: Path | str = ".") -> str:
     return h.hexdigest()[:12]
 
 
+FT_CHECK_SCORE_ENTRY = "bdbvhub.reporting.ftcheck_scores"
+"""The BDBV check's scoring module, run once a forecast folder."""
+
+
+def ft_check_score_key() -> str:
+    """Return a digest of the code that scores a BDBV check folder.
+
+    Of the modules `FT_CHECK_SCORE_ENTRY` imports and the backtest config.
+    It names the stored scores, so other code scores a folder again and
+    makes none of its forecasts again (`ft_check_key`).
+    """
+    return _digest(_code([FT_CHECK_SCORE_ENTRY], FT_CHECK_FILES))
+
+
 EVALUATOR_ENTRY = "nowcastfoundation.finetune.evaluate"
 """The validation-loss evaluator's module
 (`workflow/scripts/evaluate_offloaded.py` runs it)."""

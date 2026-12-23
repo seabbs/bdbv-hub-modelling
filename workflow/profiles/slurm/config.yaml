@@ -113,6 +113,7 @@ set-resources:
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120
   - ft_check_forecast:runtime=240
+  - ft_check_scores:runtime=60
   - ebola_run_forecast:runtime=30
   - ebola_run_unit:runtime=30
   - ebola_run_skill:runtime=30

@@ -38,6 +38,7 @@ REPORT_ONLY: Final = (
     "packages/nowcasteval/src/nowcasteval/scorechart.py",
     "packages/nowcasteval/src/nowcasteval/tables.py",
     "packages/bdbvhub/src/bdbvhub/reporting/ftcheck_report.py",
+    "packages/bdbvhub/src/bdbvhub/reporting/ftcheck_scores.py",
 )
 """Modules only the `report` command runs, so no backtest reads them."""
 
