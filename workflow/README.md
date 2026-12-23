@@ -918,7 +918,7 @@ task workflow:stop VARIANT=half-lr
 ```
 
 A `REF` runs in a worktree of its own beside the cluster's checkout (`<checkout>-<commit>`), so refs do not move each other's code.
-One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit waits for the first (Slurm's `singleton`); give a ref its own `ROOT` to run it alongside.
+One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit is refused while the first's controller is queued or running, and changes nothing; give a ref its own `ROOT` to run it alongside.
 
 ## Scheduled runs
 
@@ -1042,7 +1042,7 @@ Rendering stays on the laptop (`task workflow:render`).
   The login node fetches the hospital data, the hub and the weights of the models compared with (`task workflow:fetch-paper`).
   The laptop fetches the hub rounds' releases, which need `gh`, and sends them.
   A failed fetch warns, and only the paper stage waits for it.
-- It writes in the run's checkout: `paper/results/`, `paper/build/`, `results/germany/` and `output/endpoints/paper-*/`.
+- It writes in the run's checkout: `paper/results/`, `paper/build/`, `results/germany/`, `results/forecasts.csv.gz`, `output/paper/synthetic-dev.csv.gz` and `output/endpoints/paper-*/`.
   `task workflow:results` copies them to the same places on the laptop, never over a newer file.
   With `ROOT=` they go into that ROOT's own folder.
 

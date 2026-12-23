@@ -558,6 +558,15 @@ def other_runs() -> list[tuple[str, str]]:
     return [(job, name) for whose, job, name, _ in _listed() if whose != "ours"]
 
 
+def own_controllers() -> list[str]:
+    """Return the ids of this ROOT's controllers, queued or running."""
+    return [
+        job
+        for whose, job, name, _ in _listed()
+        if whose == "ours" and name.startswith(f"{JOB_PREFIX}-controller")
+    ]
+
+
 def wait_for_others(
     me: str, every: float = 300, sleep: Any = time.sleep
 ) -> None:
@@ -1144,6 +1153,15 @@ def login_submit(target: str) -> int:
             file=sys.stderr,
         )
         return 1
+    if live := own_controllers():
+        # Before anything is moved or cancelled: its jobs are the live run's.
+        print(
+            f"not submitted: this ROOT's run is live, controller "
+            f"{' '.join(live)}. task workflow:status shows it; to start it "
+            "again, task workflow:stop first",
+            file=sys.stderr,
+        )
+        return 1
     os.environ.update(OFFLINE)
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
     cfg = localconfig.read()
@@ -1530,6 +1548,10 @@ def paper_results(host: str, root: str, ran: str, base: Path) -> Any:
     if got.returncode or stage not in (got.stdout or ""):
         return got
     base.mkdir(parents=True, exist_ok=True)
+    # The files keep the host's times, which may be before the last render.
+    mark = CHECKOUT / paperstage.PUBLISHED_FROM
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text("")
     return subprocess.run(paperstage.rsync_outputs(host, ran, base))
 
 

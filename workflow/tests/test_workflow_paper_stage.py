@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
 sys.path.insert(0, str(ROOT / "workflow"))
 
 import hpc  # noqa: E402
+import paper_run  # noqa: E402
 from flowlib import controllerstate, paperstage  # noqa: E402
 
 GPU_JOBS = (
@@ -232,6 +233,8 @@ def test_the_paper_s_outputs_come_home_but_nothing_held_out(tmp_path):
         "paper/build/b.csv",
         "results/germany/c.csv",
         "output/endpoints/paper-x/paper-inputs.tar.gz",
+        "output/paper/synthetic-dev.csv.gz",
+        "results/forecasts.csv.gz",
     )
     left = (
         "paper/text.qmd",
@@ -239,6 +242,7 @@ def test_the_paper_s_outputs_come_home_but_nothing_held_out(tmp_path):
         "output/endpoints/run-dev/e.bin",
         "results/germany/held-out/f.csv",
         "paper/results/paper/g.csv",
+        "output/paper/synthetic.csv.gz",
     )
     for name in (*kept, *left):
         (there / name).parent.mkdir(parents=True, exist_ok=True)
@@ -259,8 +263,13 @@ def test_results_bring_the_paper_from_the_run_s_checkout(monkeypatch, tmp_path):
         return _done(argv, out=json.dumps(record, indent=1))
 
     monkeypatch.setattr(hpc.subprocess, "run", run)
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
     base = tmp_path / "own"
     assert hpc.paper_results("h", "/r", "/c/ref", base).returncode == 0
+    # Its files keep the host's times, so the next render publishes anew.
+    monkeypatch.setattr(paper_run, "ROOT", tmp_path)
+    monkeypatch.delenv("PAPER_CONFIG", raising=False)
+    assert "publish_paper" in paper_run.results_args(renders=True)
     assert sent[-1][-2:] == ["h:/c/ref/", f"{base}/"]
     sent.clear()
     record["stage"] = "finetune"
