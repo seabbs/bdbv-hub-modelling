@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastrenewal: renewal-model nowcasts and forecasts: the PyRenew renewal model, its forecasters and the BVDOutbreakSize inputs"
+title: "nowcastrenewal: nowcasting and forecasting with renewal models"
 message: "If you use nowcastrenewal, please cite it as below."
 type: software
 authors:

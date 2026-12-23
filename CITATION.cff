@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "bdbv-hub-modelling: nowcasts and forecasts for the BDBV Modeling Hub"
+title: "Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub"
 message: "Cite this entry for the repository as a whole. Each package (packages/<name>/CITATION.cff) and the paper (paper/CITATION.cff) has its own citation; cite those for one part."
 type: software
 authors:

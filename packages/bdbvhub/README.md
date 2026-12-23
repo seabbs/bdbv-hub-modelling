@@ -65,7 +65,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{holt_bdbvhub,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbvhub: nowcasts and forecasts for the BDBV Modeling Hub: hub data, the model registry, the fit store, submission and reports}},
+  title = {{bdbvhub: data, models and reports for the BDBV Modeling Hub}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/bdbvhub}
 }

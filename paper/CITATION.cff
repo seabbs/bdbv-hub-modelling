@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-title: "The bdbv-hub-modelling paper: fine-tuned Chronos-3 and joint-model-informed renewal nowcasts for the BDBV Modeling Hub"
-message: "If you use the paper's analysis, please cite it as below. Its title is to be chosen."
+title: "Fine-tuning a time series foundation model on synthetic infectious disease surveillance data"
+message: "If you use the paper's analysis, please cite it as below."
 type: software
 authors:
   - family-names: Holt

@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastgermany: the German hospitalisation nowcasting hub as a case study: its data as tasks, the benchmark, its store and its page"
+title: "nowcastgermany: German COVID-19 hospitalisations as a nowcasting case study"
 message: "If you use nowcastgermany, please cite it as below."
 type: software
 authors:

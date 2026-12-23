@@ -36,12 +36,19 @@ __all__ = [
     "CardEvaluation",
     "base_model",
     "citation_bibtex",
+    "citations",
     "demo_links",
     "model_card",
 ]
 
 CARD_FILE: Final = "README.md"
 """The model card's file name in a Hub repository."""
+
+CITATION: Final = "CITATION.cff"
+"""The repository's citation, which a card cites after the paper's."""
+
+PAPER_CITATION: Final = "paper/CITATION.cff"
+"""The paper's citation."""
 
 LICENSE: Final = "apache-2.0"
 """The adapter's licence on the Hub: Chronos-3's own, as the adapter
@@ -170,13 +177,35 @@ GRID_PATHS = (
 """Where checkpoints record the simulation grid, newest first."""
 
 
-def citation_bibtex(path: Path | str) -> str:
-    """Return a BibTeX entry of the repository from its `CITATION.cff`.
+def citations(root: Path | str) -> str:
+    """Return the BibTeX a card cites: the paper, then the repository.
+
+    Each is left out if `root` has no `CITATION.cff` of it.
+    """
+    paper, software = (Path(root) / f for f in (PAPER_CITATION, CITATION))
+    entries = []
+    if paper.is_file():
+        entries.append(citation_bibtex(paper, "holt_finetuning", "unpublished"))
+    if software.is_file():
+        entries.append(citation_bibtex(software))
+    return "\n\n".join(entries)
+
+
+def citation_bibtex(
+    path: Path | str,
+    key: str = "holt_bdbv_hub_modelling",
+    kind: str = "software",
+) -> str:
+    """Return a BibTeX entry from a `CITATION.cff`.
 
     Parameters
     ----------
     path : pathlib.Path or str
-        The `CITATION.cff` file.
+        The `CITATION.cff` file, the repository's or a subproject's.
+    key : str
+        The entry's key.
+    kind : str
+        The entry's type; `unpublished` is noted as in preparation.
 
     Returns
     -------
@@ -194,9 +223,10 @@ def citation_bibtex(path: Path | str) -> str:
         "publisher": "Zenodo" if doi else "",
         "doi": doi,
         "url": f"https://doi.org/{doi}" if doi else cff["repository-code"],
+        "note": "In preparation" if kind == "unpublished" else "",
     }
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields.items() if v)
-    return f"@software{{holt_bdbv_hub_modelling,\n{body}\n}}"
+    return f"@{kind}{{{key},\n{body}\n}}"
 
 
 def demo_links() -> list[str]:
@@ -641,7 +671,7 @@ def model_card(
         What the card reports of its evaluation; each missing part says
         `NOT_EVALUATED`.
     citation : str
-        The BibTeX to cite (`citation_bibtex`); empty leaves the section
+        The BibTeX to cite (`citations`); empty leaves the section
         out.
     checkpoints_doi : str
         The concept DOI of the Zenodo record of every checkpoint of the

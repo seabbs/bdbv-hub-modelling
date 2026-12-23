@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "bdbvsubmission: gated submission of forecasts to the BDBV Modeling Hub"
+title: "bdbvsubmission: automated submission of forecasts to the BDBV Modeling Hub"
 message: "If you use bdbvsubmission, please cite it as below."
 type: software
 authors:

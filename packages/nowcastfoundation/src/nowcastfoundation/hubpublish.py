@@ -46,7 +46,7 @@ from .modelcard import (
     CARD_FILE,
     CardEvaluation,
     base_model,
-    citation_bibtex,
+    citations,
     model_card,
 )
 from .sidecar import SIDECAR
@@ -78,9 +78,6 @@ SEVEN_DAY_FILE: Final = "seven-day.json"
 
 ADAPTER_CONFIG: Final = "adapter_config.json"
 """PEFT's settings of an adapter, one of `ADAPTER_FILES`."""
-
-CITATION_FILE: Final = Path("CITATION.cff")
-"""The repository's citation, which the card cites."""
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -177,7 +174,7 @@ def build_folder(
         (`modelcard.SCORE_COLUMNS`). The card shows this checkpoint's, by
         its settings hash, and never another's.
     citation : str
-        BibTeX for the card (`modelcard.citation_bibtex`).
+        BibTeX for the card (`modelcard.citations`).
     checkpoints_doi : str
         The Zenodo checkpoints record's concept DOI for the card.
     dataset : str
@@ -408,7 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.checkpoint,
         folder,
         pd.read_csv(args.scores) if args.scores else None,
-        citation_bibtex(CITATION_FILE) if CITATION_FILE.is_file() else "",
+        citations(Path()),
         args.checkpoints_doi,
         args.dataset,
     )

@@ -64,7 +64,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{holt_nowcastrenewal,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{nowcastrenewal: renewal-model nowcasts and forecasts: the PyRenew renewal model, its forecasters and the BVDOutbreakSize inputs}},
+  title = {{nowcastrenewal: nowcasting and forecasting with renewal models}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastrenewal}
 }

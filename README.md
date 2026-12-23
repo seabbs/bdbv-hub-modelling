@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Nowcasts and forecasts for the BDBV Modeling Hub.**
+**Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub.**
 
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
 The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
@@ -152,12 +152,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![DOI](https://zenodo.org/badge/1435982169.svg)](https://doi.org/10.5281/zenodo.23942616)
 
-Holt C, Schmid N, Abbott S (2026). bdbv-hub-modelling: nowcasts and forecasts for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
+Holt C, Schmid N, Abbott S (2026). Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
 
 ```bibtex
 @software{holt_bdbv_hub_modelling,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbv-hub-modelling}: nowcasts and forecasts for the {BDBV} Modeling Hub},
+  title = {Nowcasts and forecasts of the 2026 {Bundibugyo} virus disease outbreak in the {Democratic Republic of the Congo} for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},
   doi = {10.5281/zenodo.23942616},

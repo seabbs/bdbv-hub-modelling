@@ -11,7 +11,7 @@ The entry below is the repository as a whole ([CITATION.cff](https://github.com/
 ```bibtex
 @software{holt_bdbv_hub_modelling,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbv-hub-modelling}: nowcasts and forecasts for the {BDBV} Modeling Hub},
+  title = {Nowcasts and forecasts of the 2026 {Bundibugyo} virus disease outbreak in the {Democratic Republic of the Congo} for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},
   doi = {10.5281/zenodo.23942616},

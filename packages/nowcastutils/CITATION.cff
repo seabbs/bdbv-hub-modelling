@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastutils: shared pieces for nowcasting and forecasting: release dates, snapshot arrays, location hierarchies, the forecast task and model registry, and quantile-to-trajectory coupling"
+title: "nowcastutils: shared tools for nowcasting and forecasting"
 message: "If you use nowcastutils, please cite it as below."
 type: software
 authors:

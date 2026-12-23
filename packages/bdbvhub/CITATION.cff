@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "bdbvhub: nowcasts and forecasts for the BDBV Modeling Hub: hub data, the model registry, the fit store, submission and reports"
+title: "bdbvhub: data, models and reports for the BDBV Modeling Hub"
 message: "If you use bdbvhub, please cite it as below."
 type: software
 authors:

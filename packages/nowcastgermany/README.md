@@ -59,7 +59,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{holt_nowcastgermany,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{nowcastgermany: the German hospitalisation nowcasting hub as a case study: its data as tasks, the benchmark, its store and its page}},
+  title = {{nowcastgermany: German COVID-19 hospitalisations as a nowcasting case study}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastgermany}
 }

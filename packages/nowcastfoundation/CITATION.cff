@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastfoundation: foundation-model nowcasts and forecasts: Chronos-3 forecasters, fine-tuning helpers and checkpoint scoring"
+title: "nowcastfoundation: nowcasting and forecasting with fine-tuned Chronos-3"
 message: "If you use nowcastfoundation, please cite it as below."
 type: software
 authors:

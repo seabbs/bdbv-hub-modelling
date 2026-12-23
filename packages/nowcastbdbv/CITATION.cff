@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastbdbv: the BDBV outbreak as a case study: the hub's data streams, health zones and onset-to-report delays"
+title: "nowcastbdbv: the 2026 BDBV outbreak as a nowcasting case study"
 message: "If you use nowcastbdbv, please cite it as below."
 type: software
 authors:

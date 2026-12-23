@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastbaselines: baseline nowcasts and forecasts: random walks on the log scale, a JAX port of baselinenowcast, introductions, and a copula pairing places"
+title: "nowcastbaselines: baseline nowcasts and forecasts"
 message: "If you use nowcastbaselines, please cite it as below."
 type: software
 authors:

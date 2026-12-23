@@ -80,7 +80,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{holt_nowcastfoundation,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{nowcastfoundation: foundation-model nowcasts and forecasts: Chronos-3 forecasters, fine-tuning helpers and checkpoint scoring}},
+  title = {{nowcastfoundation: nowcasting and forecasting with fine-tuned Chronos-3}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastfoundation}
 }

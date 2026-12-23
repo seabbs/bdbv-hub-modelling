@@ -59,7 +59,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{holt_nowcasteval,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{nowcasteval: evaluation of nowcasts and forecasts: proper scores by level, backtests over releases, trajectory pairing, model checks and score figures}},
+  title = {{nowcasteval: evaluating nowcasts and forecasts}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcasteval}
 }

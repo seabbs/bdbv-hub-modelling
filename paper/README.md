@@ -151,7 +151,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{holt_paper,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{The bdbv-hub-modelling paper: fine-tuned Chronos-3 and joint-model-informed renewal nowcasts for the BDBV Modeling Hub}},
+  title = {{Fine-tuning a time series foundation model on synthetic infectious disease surveillance data}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/paper}
 }

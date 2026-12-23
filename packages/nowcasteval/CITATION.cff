@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcasteval: evaluation of nowcasts and forecasts: proper scores by level, backtests over releases, trajectory pairing, model checks and score figures"
+title: "nowcasteval: evaluating nowcasts and forecasts"
 message: "If you use nowcasteval, please cite it as below."
 type: software
 authors:
