@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 import app
+import baseline
 import model
 import triangle as tr
 
@@ -156,6 +157,54 @@ def test_no_later_report_reaches_the_model(name, cumulative, seen):
                 np.testing.assert_array_equal(block[part][key], row)
 
 
+@pytest.fixture
+def seen_base(monkeypatch):
+    """As `seen`, for Chronos-3 as published."""
+    calls = []
+    monkeypatch.setattr(model, "base_pipeline", lambda size: size)
+    monkeypatch.setattr(model, "_predict", fake_predict(calls))
+    return calls
+
+
+@pytest.mark.parametrize("name", list(app.OPENING))
+def test_complete_counts_stop_where_the_hub_model_s_do(name, seen_base):
+    from nowcastfoundation import forecaster as fc
+
+    tri = tr.read(app.example(name), date=app.OPENING[name][1])
+    (out,) = model.complete([tri], 3, "tiny")
+    ((block, _),) = seen_base
+    # Counts alone: no delay reaches the model.
+    assert set(block) == {"target", "places", "target_places"}
+    start = block["target"].shape[1]
+    np.testing.assert_array_equal(block["target"], tri.reported[:, :start])
+    task, moved = baseline.task(tri, 3)
+    walk = pd.Timestamp(fc._walk_start(task)) - moved
+    assert tri.dates[start - 1] <= walk < tri.dates[start]
+    # Nothing is given for the dates it took as complete.
+    assert out["reference_date"].min() == tri.dates[start]
+    ahead = pd.Timedelta(days=(7 if tri.step == "week" else 1) * 3)
+    assert out["reference_date"].max() == tri.dates[-1] + ahead
+    assert list(out.columns) == list(model.COLUMNS)
+
+
+@pytest.mark.usefixtures("seen_base")
+def test_without_two_complete_dates_there_is_no_result(monkeypatch):
+    def none(task):
+        del task
+        raise ValueError("no week to start from in PLACE")
+
+    tri = simulated()
+    monkeypatch.setattr(model.forecaster, "_walk_start", none)
+    assert model.complete([tri], 3, "tiny") == [None]
+    early = str(tri.dates[0].date())
+    monkeypatch.setattr(model.forecaster, "_walk_start", lambda _: early)
+    assert model.complete([tri], 3, "tiny") == [None]
+    late = str(tri.dates[-10].date())
+    monkeypatch.setattr(model.forecaster, "_walk_start", lambda _: late)
+    ((table),) = model.complete([tri], 3, "tiny")
+    assert table["steps_ahead"].min() == -8
+
+
 def _changed_after(text, date):
     """The data with every count reported after a date replaced by 7."""
     head, *rows = text.splitlines()
@@ -180,6 +229,20 @@ def test_each_date_sees_only_its_own_past_and_not_the_others(name, tuned):
         pd.testing.assert_frame_equal(alone, table)
         later = tr.read(_changed_after(text, date), date=date)
         (again,) = model.forecast([later], 2, "tiny", tuned=tuned)
+        pd.testing.assert_frame_equal(again, table)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(app.OPENING))
+def test_complete_counts_use_only_the_date_s_own_past(name):
+    text, dates = app.example(name), app.OPENING[name]
+    tris = [tr.read(text, date=d) for d in dates]
+    together = model.complete(tris, 2, "tiny")
+    for date, tri, table in zip(dates, tris, together, strict=True):
+        (alone,) = model.complete([tri], 2, "tiny")
+        pd.testing.assert_frame_equal(alone, table)
+        later = tr.read(_changed_after(text, date), date=date)
+        (again,) = model.complete([later], 2, "tiny")
         pd.testing.assert_frame_equal(again, table)
 
 
@@ -361,8 +424,8 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("size", list(model.CHECKPOINTS))
-@pytest.mark.parametrize("tuned", [True, False])
-def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
+@pytest.mark.parametrize("which", ["ours", "base", "complete"])
+def test_the_quantiles_are_the_hub_model_s_own(size, which, monkeypatch):
     from nowcastutils.base import ForecastTask
 
     from nowcastfoundation import checkpoints
@@ -374,7 +437,11 @@ def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
         date=app.OPENING["simulated-weekly"][1],
     )
     ahead = 2
-    (ours,) = model.forecast([tri], ahead, size, tuned=tuned)
+    tuned = which == "ours"
+    if which == "complete":
+        (ours,) = model.complete([tri], ahead, size)
+    else:
+        (ours,) = model.forecast([tri], ahead, size, tuned=tuned)
     # The registered zero-shot model is this with no checkpoint.
     monkeypatch.setenv("CHRONOS_SIZE", size)
     history = releases(tri).assign(location="CD")
@@ -395,12 +462,16 @@ def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
         locations=(),
         target_end_dates=tuple(str(d.date()) for d in ends),
         target_history=history,
+        # The random walk's releases, which `complete` reads its start from.
+        daily_history=baseline.task(tri, ahead)[0].daily_history.assign(
+            location="CD"
+        ),
     )
     pin = model.CHECKPOINTS[size]
     hub = fc.FoundationModel(
         name="foundation",
         source="weekly",
-        layout="ragged",
+        layout="complete" if which == "complete" else "ragged",
         checkpoint=fc.hub_checkpoint(pin.repo, pin.revision) if tuned else None,
         coupling=False,
     )
@@ -417,7 +488,6 @@ def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
 @pytest.mark.slow
 def test_the_result_the_space_opens_on_is_the_models_own():
     import app
-    import baseline
 
     kept = app.opening()
     tris = [

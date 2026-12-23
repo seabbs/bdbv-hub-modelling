@@ -9,6 +9,7 @@ from test_model import simulated
 
 import chart
 import model
+import score
 
 
 def table_of(tri, back=9, ahead=7):
@@ -117,8 +118,26 @@ def test_the_two_models_are_drawn_in_colours_of_their_own(tri):
     both = chart.draw([tri], [table], {"base": [table]})
     assert named(both, "nowcast median")[0].line.color == chart.NOWCAST
     assert named(both, "before: nowcast 90%")
-    assert "before fine-tuning" in chart.key(True, ["base"])
-    assert "before fine-tuning" in chart.key(True, main="base")
+    assert score.NAMES["base"] in chart.key(True, ["base"])
+    assert score.NAMES["base"] in chart.key(True, main="base")
+
+
+def test_the_model_given_complete_counts_has_a_style_of_its_own(tri):
+    table = table_of(tri)
+    late = table[table["steps_ahead"] >= -2]
+    figure = chart.draw([tri], [table], {"complete": [late], "base": [table]})
+    line = named(figure, "complete: nowcast median")[0]
+    assert (line.line.color, line.line.dash) == (chart.COMPLETE, "dashdot")
+    # Only the dates it forecasts, not those it took as complete.
+    assert list(line.x) == list(tri.dates[-3:])
+    assert named(figure, "complete: forecast 90%")
+    names = [t.name for t in figure.data if "median" in t.name]
+    first = [names.index(f"{k}nowcast median") for k in ("complete: ", "before: ", "")]  # fmt: skip
+    assert first == sorted(first)
+    alone = chart.draw([tri], [late], main="complete")
+    assert named(alone, "complete: nowcast 50%")
+    assert not named(alone, "nowcast median")
+    assert score.NAMES["complete"] in chart.key(True, main="complete")
 
 
 def test_counts_are_drawn_before_a_run(tri):
