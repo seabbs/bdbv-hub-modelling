@@ -673,6 +673,7 @@ Hub reports are not part of `all`.
 - `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over git with no login or GitHub API read (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
   `ft_check_page` builds one checkpoint's page, and `ft_check_forecast` forecasts every hub release with one model, keyed by code (`flowlib.scoring.ft_check_key`).
+  `ft_check_scores` scores each model's forecasts once, in `<ROOT>/hub/ft-check/scores/`, keyed by the scoring code (`flowlib.scoring.ft_check_score_key`), and every checkpoint's page reads them.
   The page gives each model's relative CRPS and log CRPS against `ft_check.reference`, with the forecasts.
 - `rt_check`: the Rt check of a stored renewal fit before its `wk R_t` is submitted (`bdbvhub rt-check`).
 - `this_round`: this week's candidates' forecasts against the data, the gate's pick and the renewal fits' convergence (`<ROOT>/hub/this-round.html`, built by `this_round_report`).

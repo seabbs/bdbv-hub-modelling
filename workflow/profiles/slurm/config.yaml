@@ -52,7 +52,8 @@ slurm-pass-command-as-script: true
 # Each job's use against its request, at the end.
 slurm-efficiency-report: true
 # Every job's name starts bdbv, as the controller's does
-# (workflow/scripts/hpc.py), so status and stop find them.
+# (workflow/scripts/hpc.py), so status and stop find them;
+# flowlib.compute.slurm_args adds a key of the run's ROOT.
 slurm-jobname-prefix: bdbv
 rerun-triggers: [mtime]
 printshellcmds: true
@@ -112,6 +113,7 @@ set-resources:
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120
   - ft_check_forecast:runtime=240
+  - ft_check_scores:runtime=60
   - ebola_run_forecast:runtime=30
   - ebola_run_unit:runtime=30
   - ebola_run_skill:runtime=30
