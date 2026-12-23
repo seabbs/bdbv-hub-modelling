@@ -1,0 +1,31 @@
+version: "3"
+
+# The demo has its own environment, apart from the workspace's: run these
+# with `task -d demo/huggingface <task>`. Only README.md, app.py,
+# baseline.py, chart.py, model.py, score.py, triangle.py, requirements.txt
+# and examples/ go to the Space.
+
+tasks:
+  setup:
+    desc: Make the demo's own environment
+    cmds:
+      - uv venv --allow-existing -p 3.12 .venv
+      - uv pip install --python .venv/bin/python -r requirements-dev.txt
+
+  run:
+    desc: Serve the demo on port 7860
+    env:
+      GRADIO_SERVER_NAME: 127.0.0.1
+      GRADIO_SERVER_PORT: "7860"
+    cmds:
+      - .venv/bin/python app.py
+
+  test:
+    desc: Run the tests that load no model
+    cmds:
+      - .venv/bin/python -m pytest -q
+
+  test-slow:
+    desc: Run the models on the CPU and the page in Chromium and WebKit
+    cmds:
+      - .venv/bin/python -m pytest -q -m slow
