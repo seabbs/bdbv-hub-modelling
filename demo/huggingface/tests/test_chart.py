@@ -106,6 +106,21 @@ def test_another_model_is_drawn_only_when_asked(tri):
     assert name not in chart.key(True)
 
 
+def test_the_two_models_are_drawn_in_colours_of_their_own(tri):
+    table = table_of(tri)
+    alone = chart.draw([tri], [table], main="base")
+    line = named(alone, "before: nowcast median")[0].line
+    assert (line.color, line.dash) == (chart.BEFORE, "dot")
+    assert named(alone, "before: nowcast 50%")
+    assert named(alone, "before: forecast 90%")
+    assert not named(alone, "nowcast median")
+    both = chart.draw([tri], [table], {"base": [table]})
+    assert named(both, "nowcast median")[0].line.color == chart.NOWCAST
+    assert named(both, "before: nowcast 90%")
+    assert "before fine-tuning" in chart.key(True, ["base"])
+    assert "before fine-tuning" in chart.key(True, main="base")
+
+
 def test_counts_are_drawn_before_a_run(tri):
     figure = chart.draw([tri], [None])
     assert named(figure, "Reported by 1 Mar 2026")

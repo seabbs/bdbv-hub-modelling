@@ -63,6 +63,12 @@ SHOWN = {
 OPEN_PLACES = 6
 """Most locations shown before the visitor adds more."""
 
+OURS, BEFORE, BOTH = "Fine-tuned", "Chronos-3 before fine-tuning", "Both"
+"""Which model the page shows."""
+
+OPENED = Path(__file__).parent / "opening.csv"
+"""The first example's results with Tiny, made by `make_opening.py`."""
+
 SWINGS = "The German counts swing with the days of the week in the source."
 
 OWN = "Your data"
@@ -94,6 +100,10 @@ ABOUT = """
 # Nowcast a reporting triangle
 
 Estimate what recent counts will be once late reports are in, and forecast the weeks after, with a fine-tuned [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny). Research demo.
+"""
+
+SUPPORT = """
+**Support this project.** This work is limited by compute and capacity. We would like to hear from organisations with either, especially those training foundation models, who want to collaborate on work of this kind. Get in touch: [contact@samabbott.co.uk](mailto:contact@samabbott.co.uk).
 """
 
 OWN_DATA = """
@@ -326,8 +336,10 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   box-shadow: none; background: #fff; }
 #screen .container .wrap:focus-within { border-color: var(--ink);
   box-shadow: 0 0 0 1px var(--ink); }
-#bar .wrap-inner { max-height: 68px; overflow-y: auto; min-height: 38px;
-  padding: 3px 6px; gap: 4px; }
+#bar .wrap-inner { max-height: 90px; overflow-y: auto; min-height: 38px;
+  padding: 3px 6px; gap: 4px; scroll-snap-type: y mandatory;
+  scroll-padding: 3px; }
+#bar .token { height: 25px; box-sizing: border-box; scroll-snap-align: start; }
 #bar .token { background: var(--grid); border: 0; color: var(--ink);
   max-width: 100%; font-size: 13px; padding: 2px 2px 2px 8px;
   border-radius: 4px; }
@@ -374,7 +386,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   vertical-align: bottom; line-height: 1.25; }
 #results td { font-weight: 600; }
 #results p { margin: 0; font-size: 13px; color: var(--muted); }
-#screen > #plot { flex: 1 1 0; min-height: 260px; padding: 0;
+#screen > #plot { flex: 1 1 0; min-height: 250px; padding: 0;
   height: auto !important; }
 #plot > div:last-child, #plot .js-plotly-plot, #plot .plot-container {
   height: 100% !important; }
@@ -386,6 +398,10 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   top: 55%; left: 50%; transform: translate(-50%, -50%); padding: 6px 16px;
   background: var(--ink); color: #fff; border-radius: 6px; font-size: 14px;
   font-weight: 500; }
+#support { margin-top: 12px; }
+#support p { font-size: 12px; color: var(--muted); }
+#support a, #support strong { color: inherit; }
+#support a { text-decoration: underline; }
 #more { max-width: 900px; padding-top: 16px; }
 #gone { position: sticky; top: 0; z-index: 1000; background: var(--ink);
   color: #fff; padding: 8px 24px; font: 500 14px system-ui, sans-serif; }
@@ -414,6 +430,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 GPU_BUSY = {
     "ZeroGPUQuotaExceeded": "No GPU time left. Hugging Face gives each visitor a few minutes a day. Sign in to Hugging Face for more, or try again tomorrow.",
     "ZeroGPUQueueTimeout": "The GPUs are busy. Please try again in a few minutes.",
+    "ZeroGPUTaskException": "The GPU was not available. Please press Run again.",
 }
 """What to say when ZeroGPU gives no GPU, by its error's type."""
 
@@ -682,7 +699,7 @@ def refresh(
     weeks: float | None,
     size: str,
     draw_simple: bool,
-    compare: bool,
+    which: str,
     narrow: str,
     visit: Visit,
 ) -> Iterator[tuple[Any, ...]]:
@@ -709,12 +726,12 @@ def refresh(
             weeks,
             size,
             draw_simple,
-            compare,
+            which,
             narrow == "yes",
             visit,
             (
                 *(data, counts, dates, places, delay, held),
-                *(weeks, size, draw_simple, compare, narrow),
+                *(weeks, size, draw_simple, which, narrow),
             ),
         )
     except triangle.InputError as err:
@@ -754,7 +771,7 @@ def _refresh(
     weeks: float | None,
     size: str,
     draw_simple: bool,
-    compare: bool,
+    which: str,
     narrow: bool,
     visit: Visit,
     settings: tuple[Any, ...],
@@ -791,14 +808,17 @@ def _refresh(
                 held[keyed(what, tri, *by)] = table
         return of(what, *by)
 
-    ours = forecast("ours", tuned=True)
+    main = "base" if which == BEFORE else "ours"
+    ours = forecast(main, tuned=main == "ours")
     others: dict[str, list[pd.DataFrame | None]] = {}
-    if compare:
+    if which == BOTH:
         others["base"] = forecast("base", tuned=False)
     checkable = bool(score.scored(shown, ours))
     todo = [t for t in read if keyed("simple", t) not in held]
     if (checkable or draw_simple) and todo:
-        yield _show(data, shown, ours, others, size, narrow, checkable, False)
+        yield _show(
+            data, shown, ours, others, size, narrow, checkable, False, main
+        )
         for tri in todo:
             if visit.outdated(settings):
                 return
@@ -807,14 +827,21 @@ def _refresh(
         others["simple"] = of("simple")
     while len(kept) > KEEP:
         kept.pop(next(iter(kept)))
-    yield _show(data, shown, ours, others, size, narrow, False, draw_simple)
+    yield _show(
+        data, shown, ours, others, size, narrow, False, draw_simple, main
+    )
 
 
-def _key(tris: Sequence[triangle.Triangle], drawn: list[str], data: str) -> str:
+def _key(
+    tris: Sequence[triangle.Triangle],
+    drawn: list[str],
+    data: str,
+    main: str = "ours",
+) -> str:
     """Return the plot's key, with a note where the data need one."""
     rows, _ = chart.grid(len(tris[0].places))
     note = f"<em>{SWINGS}</em>" if data.startswith("german-") else ""
-    key = chart.key(len(tris) == 1, drawn)
+    key = chart.key(len(tris) == 1, drawn, main)
     return f'<div class="key rows-{rows}">{key}{note}</div>'
 
 
@@ -827,8 +854,13 @@ def _show(
     narrow: bool,
     waiting: bool,
     draw_simple: bool,
+    main: str,
 ) -> tuple[Any, ...]:
-    """Return what `refresh` yields for these results."""
+    """Return what `refresh` yields for these results.
+
+    `ours` is the main model's, Chronos-3 before fine-tuning if `main` is
+    `base`.
+    """
     drawn = {k: v for k, v in others.items() if k == "base" or draw_simple}
     pairs = [score.pair(t, o) for t, o in zip(tris, ours, strict=True)]
     paired = {
@@ -839,17 +871,21 @@ def _show(
     notes = list(dict.fromkeys(n for tri in tris for n in tri.notes))
     status = "".join(_line("note", n) for n in notes[:2])
     if known:
-        results = score.strip(pairs, **paired, waiting=waiting)
+        results = score.strip(pairs, **paired, waiting=waiting, main=main)
         detail = score.details(tris, pairs, **paired)
         scores = score.table(pairs, **paired)
     else:
         results = f"<p>{escape(score.unknown(tris))}</p>"
         detail, scores = "", None
-    names = {"simple": "Random walk nowcast", "base": f"Chronos-3 {size}"}
+    names = {
+        "ours": f"Fine-tuned {size}",
+        "simple": "Random walk nowcast",
+        "base": f"Chronos-3 {size}",
+    }
     long = [
         t.assign(nowcast_date=tri.cutoff, model=name)
         for name, tables in (
-            (f"Fine-tuned {size}", ours),
+            (names[main], ours),
             *((names[k], v) for k, v in others.items()),
         )
         for tri, t in zip(tris, tables, strict=True)
@@ -857,8 +893,8 @@ def _show(
     ]
     return (
         status,
-        chart.draw(tris, ours, drawn, narrow),
-        _key(tris, list(drawn), data),
+        chart.draw(tris, ours, drawn, narrow, main),
+        _key(tris, list(drawn), data, main),
         results,
         detail,
         scores,
@@ -928,12 +964,30 @@ def sweep(page: gr.Blocks) -> None:
         forget(page.state_holder, datetime.now())
 
 
+EARLIER = (
+    "This result was computed earlier with the same model. Change a setting "
+    "and press Run to make your own."
+)
+
+
+def opening() -> dict[str, list[pd.DataFrame]]:
+    """Return the first example's results made before, by model and date."""
+    kept = pd.read_csv(OPENED, comment="#", parse_dates=["reference_date"])
+    return {
+        str(name): [
+            table[list(model.COLUMNS)].reset_index(drop=True)
+            for _, table in part.groupby("nowcast_date")
+        ]
+        for name, part in kept.groupby("model")
+    }
+
+
 def warm() -> None:
     """Run the simple model for the examples, so visitors need not wait."""
     for name, dates in OPENING.items():
         places = triangle.look(example(name)).places
         ran = (name, NEW, dates, places, "", _mark(name), 2, "Tiny")
-        for _ in refresh(*ran, False, False, "", Visit()):
+        for _ in refresh(*ran, False, OURS, "", Visit()):
             pass
 
 
@@ -1007,31 +1061,30 @@ def build() -> gr.Blocks:
     first = next(iter(EXAMPLES.values()))
     start = settle(first, NEW, None, None, None, None)
     dates_at, places_at, _, held_at, read_at = start
-    # On ZeroGPU a run needs a visitor's GPU time, so none is made here.
+    # On ZeroGPU a run needs a visitor's GPU time, so the page opens on a
+    # result made before.
     if model.ZERO:
-        _, tris = _triangles(first, NEW, dates_at["value"], places_at["value"])
-        blank = [None] * len(tris)
-        opened: tuple[Any, ...] = (
-            _line("wait", "Press Run to nowcast these dates."),
-            chart.draw(tris, blank),
-            _key(tris, [], first),
-            *("", "", None, None, "", ""),
-        )
-    else:
-        *_, opened = refresh(
-            first,
-            NEW,
-            dates_at["value"],
-            places_at["value"],
-            None,
-            held_at,
-            2,
-            "Tiny",
-            False,
-            False,
-            "",
-            Visit(),
-        )
+        for name, tables in opening().items():
+            by = ("Tiny", None) if name == "ours" else ()
+            for date, table in zip(dates_at["value"], tables, strict=True):
+                at = (_mark(first), NEW, date, (triangle.ONE_PLACE,), 14, name)
+                _SHARED[(*at, *by)] = table
+    *_, opened = refresh(
+        first,
+        NEW,
+        dates_at["value"],
+        places_at["value"],
+        None,
+        held_at,
+        2,
+        "Tiny",
+        False,
+        OURS,
+        "",
+        Visit(),
+    )
+    if model.ZERO:
+        opened = (_line("wait", EARLIER), *opened[1:])
     with gr.Blocks(title=TITLE, analytics_enabled=False) as page:
         with gr.Column(elem_id="screen"):
             gr.Markdown(ABOUT, elem_id="about")
@@ -1109,6 +1162,13 @@ def build() -> gr.Blocks:
                     label="Model size (Mini is slower)",
                     min_width=180,
                 )
+                which = gr.Radio(
+                    [OURS, BEFORE, BOTH],
+                    value=OURS,
+                    label="Model",
+                    min_width=260,
+                    elem_id="which-model",
+                )
                 delay = gr.Textbox(
                     "",
                     label="Longest reporting delay, days or weeks",
@@ -1116,13 +1176,9 @@ def build() -> gr.Blocks:
                     min_width=220,
                     elem_id="delay",
                 )
-                with gr.Column(min_width=300):
+                with gr.Column(min_width=220):
                     draw_simple = gr.Checkbox(
                         False, label="Draw the random walk nowcast"
-                    )
-                    compare = gr.Checkbox(
-                        False,
-                        label="Compare with Chronos-3 before fine-tuning",
                     )
             plot = gr.Plot(opened[1], show_label=False, elem_id="plot")
             with gr.Row(elem_id="under"):
@@ -1145,6 +1201,7 @@ def build() -> gr.Blocks:
                 gr.Markdown(DATA)
             with gr.Accordion("How it works", open=False):
                 gr.Markdown(NOTES)
+            gr.Markdown(SUPPORT, elem_id="support")
         hidden: dict[str, Any] = {"visible": "hidden"}
         data = gr.Textbox(first, **hidden)
         out = gr.Textbox(opened[7], **hidden)
@@ -1214,12 +1271,12 @@ def build() -> gr.Blocks:
         places.change(counted, [data, counts, places], places, **quick)
 
         inputs = [data, counts, *settings, weeks, size]
-        inputs += [draw_simple, compare, narrow]
+        inputs += [draw_simple, which, narrow]
         shown = [status, plot, key, results, detail]
         shown += [scores, table, out, out_scores]
         changes = [held.change, dates.change, places.change, counts.change]
         changes += [weeks.change, size.change, delay.submit, delay.blur]
-        changes += [draw_simple.change, compare.change, narrow.change]
+        changes += [draw_simple.change, which.change, narrow.change]
         running: dict[str, Any] = {
             **private,
             "trigger_mode": "always_last",

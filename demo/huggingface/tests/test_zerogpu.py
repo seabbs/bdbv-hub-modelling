@@ -79,3 +79,128 @@ def test_a_failed_task_raises_its_type_alone(monkeypatch):
     monkeypatch.setattr(model, "_quantiles", lambda *_: "RuntimeError")
     with pytest.raises(model.RunError, match=r"^RuntimeError$"):
         model.forecast([simulated()], 1, "tiny")
+
+
+def test_weights_are_read_on_the_cpu_and_then_placed():
+    # ZeroGPU lends its card for a call alone, so nothing can be read
+    # straight onto it at the start.
+    code = (
+        STAND_IN
+        + """
+import contextlib, types
+import model
+read, placed = [], []
+now = ["none"]
+@contextlib.contextmanager
+def settings(device):
+    now.append(device)
+    yield
+    now.pop()
+def loaded(*_, **__):
+    if now[-1] != "cpu":
+        raise RuntimeError("No CUDA GPUs are available")
+    read.append(now[-1])
+    inner = types.SimpleNamespace(to=lambda device: placed.append(device))
+    return types.SimpleNamespace(model=inner, options=None)
+model.checkpoints._settings = settings
+model.checkpoints.load = lambda size: types.SimpleNamespace(checkpoint=size)
+model.checkpoints._pipeline = loaded
+model.chronos3.load = loaded
+model.replace = lambda options, **_: options
+model.preload()
+print(len(read), placed == ["cuda"] * 4)
+"""
+    )
+    assert run(code, SPACES_ZERO_GPU="true") == "4 True"
+
+
+def test_zerogpu_opens_on_a_result_computed_before():
+    code = (
+        STAND_IN
+        + """
+import app, model
+model.forecast = app.baseline.forecast = None
+page = app.build()
+text = str([b.value for b in page.blocks.values() if hasattr(b, "value")])
+print("98% (62 of 63)" in text, "computed earlier" in text)
+"""
+    )
+    assert run(code, SPACES_ZERO_GPU="true") == "True True"
+
+
+class ZeroGPUTaskException(Exception):  # noqa: N818
+    """As `spaces` raises when it drops a call."""
+
+
+class ZeroGPUQuotaExceeded(Exception):  # noqa: N818
+    """As `spaces` raises for a visitor with no time left."""
+
+
+class ZeroGPUQueueTimeout(Exception):  # noqa: N818
+    """As `spaces` raises when no GPU comes free."""
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """Give `_quantiles` a list of outcomes; record its calls and pauses."""
+    import model
+
+    made = {"calls": [], "pauses": []}
+
+    def outcomes(*results):
+        left = list(results)
+
+        def quantiles(*given):
+            made["calls"].append(given)
+            out = left.pop(0)
+            if isinstance(out, Exception):
+                raise out
+            return out
+
+        monkeypatch.setattr(model, "_quantiles", quantiles)
+        return made
+
+    monkeypatch.setattr(model.time, "sleep", made["pauses"].append)
+    return outcomes
+
+
+def test_a_call_zerogpu_drops_is_asked_for_once_more(calls):
+    import model
+
+    made = calls(ZeroGPUTaskException(), ["quantiles"])
+    assert model._asked("tiny", [1], [2], True) == ["quantiles"]
+    assert made["calls"] == [("tiny", [1], [2], True)] * 2
+    assert made["pauses"] == [model.RETRY_AFTER]
+
+
+def test_a_call_dropped_twice_is_not_asked_for_again(calls):
+    import model
+
+    made = calls(ZeroGPUTaskException(), ZeroGPUTaskException(), ["late"])
+    with pytest.raises(ZeroGPUTaskException):
+        model._asked("tiny")
+    assert len(made["calls"]) == 2
+
+
+@pytest.mark.parametrize(
+    "error", [ZeroGPUQuotaExceeded, ZeroGPUQueueTimeout, RuntimeError]
+)
+def test_no_other_error_is_tried_again(calls, error):
+    import model
+
+    made = calls(error(), ["late"])
+    with pytest.raises(error):
+        model._asked("tiny")
+    assert len(made["calls"]) == 1
+    assert not made["pauses"]
+
+
+def test_the_model_s_own_error_is_not_tried_again(calls):
+    from test_model import simulated
+
+    import model
+
+    made = calls("RuntimeError", ["late"])
+    with pytest.raises(model.RunError):
+        model.forecast([simulated()], 1, "tiny")
+    assert len(made["calls"]) == 1
