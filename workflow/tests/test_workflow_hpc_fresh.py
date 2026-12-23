@@ -106,9 +106,9 @@ def test_the_laptop_passes_fresh_to_the_submit_alone(monkeypatch):
         lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
     )
     assert hpc.main(["train", "--fresh", "tiny,mini"]) == 0
-    command = shlex.split(sent[0][2])[2]
+    command = shlex.split(sent[-1][2])[2]
     assert "FRESH=tiny,mini " in command
-    assert command.endswith("hpc.py login-submit finetune")
+    assert command.endswith("hpc.py login-submit 'finetune paper-development'")
 
 
 def test_a_local_run_moves_the_state_once_before_its_task(

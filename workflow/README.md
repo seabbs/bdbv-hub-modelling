@@ -74,7 +74,9 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, where the run lives (see [Where the run lives](#where-the-run-lives)). Any other name is an error. |
-| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
+| `task workflow:fetch-paper` | Fetch what the paper stage reads, where there is internet. |
+| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order, then the paper stage (see [The paper stage](#the-paper-stage)). |
+| `task workflow:paper-development` | Make the development paper's results and stored inputs from finished runs. |
 | `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the run, where it lives. |
 | `task workflow:setup` | Ready the checkout the run lives in. |
 | `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` | Bring finished simulation rounds to a new ROOT, where the run lives. |
@@ -1019,6 +1021,26 @@ It looks at how the run stands where it lives, and does what is left.
   A coordinator (`task workflow:run`) has no end, so it is never waited for: the command says to stop it once its runs are done.
 
 </details>
+
+### The paper stage
+
+On Slurm, `task workflow:train` runs two targets in turn: `finetune`, then `paper-development` (`flowlib.paperstage`).
+The second starts once every run is trained and scored, and makes the development paper's results and stored inputs.
+Rendering stays on the laptop (`task workflow:render`).
+
+- With `RUNS`, `VARIANT` or `TARGET=finetune` there is no paper stage.
+- `TARGET=paper-development` runs it alone, as after a failure.
+- A failure in it leaves training and scores finished.
+  `task workflow:status` names the stage that failed and those finished.
+- It does not start if its plan has any job of training or scoring.
+- It reads no held-out data and uploads nothing.
+- Its jobs have no internet, so its data is fetched before the submit.
+  The login node fetches the hospital data, the hub and the weights of the models compared with (`task workflow:fetch-paper`).
+  The laptop fetches the hub rounds' releases, which need `gh`, and sends them.
+  A failed fetch warns, and only the paper stage waits for it.
+- It writes in the run's checkout: `paper/results/`, `paper/build/`, `results/germany/` and `output/endpoints/paper-*/`.
+  `task workflow:results` copies them to the same places on the laptop, never over a newer file.
+  With `ROOT=` they go into that ROOT's own folder.
 
 ## Run on a Slurm cluster
 

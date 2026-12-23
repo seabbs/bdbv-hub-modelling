@@ -480,7 +480,7 @@ def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
         lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
     )
     assert hpc.main(["train", "--share", "large", "--parallel-runs", "2"]) == 0
-    command = shlex.split(sent[0][2])[2]
+    command = shlex.split(sent[-1][2])[2]
     assert "HPC_SHARE=large PARALLEL_RUNS=2 " in command
 
 
@@ -508,8 +508,8 @@ def test_each_command_goes_to_the_host_the_run_lives_on(
     sent = _laptop(monkeypatch, tmp_path)
     assert hpc.main([what]) == 0
     assert sent
-    assert sent[0][0] in ("ssh", "rsync")
-    assert "h" in sent[0] or any(a.startswith("h:") for a in sent[0])
+    assert sent[-1][0] in ("ssh", "rsync")
+    assert "h" in sent[-1] or any(a.startswith("h:") for a in sent[-1])
     sent.clear()
     monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
     assert hpc.main([what]) == 0
