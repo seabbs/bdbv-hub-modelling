@@ -17,6 +17,14 @@ format:
     include-in-header:
       text: |
         \AtBeginDocument{\captionsetup{singlelinecheck=off}}
+        % A figure is set where it stands, not as a float, so a caption that
+        % does not fit under its figure continues on the next page.
+        \makeatletter
+        \AtBeginDocument{\renewenvironment{figure}[1][]
+          {\par\addvspace{\intextsep}\def\@captype{figure}%
+           \captionsetup{parbox=none,justification=justified}}
+          {\par\addvspace{\intextsep}}}
+        \makeatother
     # The figures' vector copies, where the pipeline wrote them.
     filters:
       - vector-figures.lua
@@ -663,7 +671,7 @@ A bar that runs past the axis ends in an arrow at its edge.
 (E) Forecast bias, from −1 (every forecast too low) to 1 (too high).
 (F) Relative WIS by horizon and (G) relative WIS of log counts by horizon, on log axes, for each period, with a vertical line where the forecast horizons start.
 In a development build the test panels (grey) are placeholders drawn from the development period in the layout the test period will take, until the test part is run.
-The scores by level are in @fig-germany-si-breakdown.
+The scores by level are in the Supporting Information (*German nowcast hub*).
 The synthetic reporting model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
@@ -682,7 +690,7 @@ Each level is scored on the forecasts that every model forecasting that level ma
 The hub's models only nowcast, so the scores cover the hub's horizons alone (0 to −28 days, the 28 days up to the nowcast date) and our models' forecasts past the nowcast date are left to @fig-germany.
 In a development build the test panels (grey) are placeholders drawn from the development period until the test part is run.
 Where a run has the hub's test scores and holds ours out, our rows there are grey bands.
-@fig-germany-si-hub-development gives the mean WIS and its parts, and @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+The Supporting Information (*German nowcast hub*) gives the mean WIS and its parts, and compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 On the {{< meta results.germany.scope >}}, the synthetic reporting model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-3 on the reporting triangle and [X] on complete data.
@@ -728,7 +736,7 @@ The scores cover the horizons with truth, {{< meta results.ebola.scored_horizons
 (E) Forecast bias, from −1 (every forecast too low) to 1 (too high).
 (F) Relative WIS by horizon and (G) relative WIS of log counts by horizon, on log axes, for each set of rounds.
 Until the prospective rounds have truth, their forecasts are drawn in (A) and every row keeps its place as a grey band, the synthetic reporting model as submitted among them, with the panels by horizon empty.
-The scores by level are in @fig-ebola-si-breakdown.
+The scores by level are in the Supporting Information (*Ebola hub submissions*).
 The synthetic reporting model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -752,7 +760,7 @@ A model without forecasts at a level has no bar there.
 Every scored horizon is a nowcast horizon (below 0) so far, as weeks from the round's reference week on have no truth yet.
 Until the prospective rounds have truth, their forecasts are drawn in (A) and our rows keep their place as grey bands, the synthetic reporting model as submitted among them, with the panels by horizon empty.
 A model of ours without forecasts of these rounds keeps its row as a grey band.
-@fig-ebola-si-hub-development gives the relative scores pooled over levels and the rounds each model forecast.
+The Supporting Information (*Ebola hub submissions*) gives the relative scores pooled over levels and the rounds each model forecast.
 Truth is as in @fig-ebola, and the scores cover horizons of {{< meta results.ebola.scored_horizons >}} weeks. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
