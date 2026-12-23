@@ -263,7 +263,8 @@ Teams without the capacity to set up specialist models could also use them direc
   - @fig-pipeline shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
   - We fine-tuned Chronos-3 on the simulated data on one machine with LoRA, using PEFT, and call the result the synthetic reporting model (@fig-design A).
   - Chronos-3 ships no fine-tuning, so we wrote our own trainer, with LoRA of rank 8 and scale 16 (Supporting Information, *LoRA*; *Learning rates*).
-  - LoRA adapts the time and group attention of every layer and the output layer, and the aggregation head is frozen.
+  - LoRA adapts the time attention, group attention and feed-forward network of every layer, and the output layer.
+  - Every other weight is frozen, including the aggregation head and the text input.
   - Chronos-3 is released with no dropout, so it fine-tunes without dropout [@chronos3].
   - LoRA trains a small update to about 1% of the model's weights (@fig-pipeline D; Supporting Information, *LoRA*).
   - Key references: [@Ansari2025; @Hu2021; @Das2024b].
@@ -321,7 +322,7 @@ Beside the grid, each place's rows are in the delays colour.
 Two series of one place read each other with a learned bias (delays), a child's series read its parent's with another (up), and a parent's series read its children's with a third (down), one of each per layer and attention head.
 Other pairs take zero, and only series of different blocks are blocked.
 (D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the delays, up and down biases (C) are trained.
-LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the time and group attention of all 24 layers and in the output layer.
+LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the time attention, group attention and feed-forward network of all 24 layers and in the output layer.
 The synthetic reporting model does not upsample short histories.
 (E) Forecasting with the synthetic reporting model.
 One forward pass gives quantiles for each place and step.

@@ -141,6 +141,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 - [`papertables/`](papertables): the grid tables and the SI notes on the simulator and the held-out set, read from the simulator's code by the `grid_tables` rule.
 - [`figures/fig1_pipeline.py`](figures/fig1_pipeline.py): Figure 1.
 - [`figures/fig2_design.py`](figures/fig2_design.py): Figure 2.
+- [`figures/lora.py`](figures/lora.py): the SI's schematic of what fine-tuning trains.
 - [`tests/`](tests): `task test`.
 
 </details>

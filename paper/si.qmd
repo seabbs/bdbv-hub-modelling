@@ -350,7 +350,7 @@ No Ebola round is held out.
 
 ### Fine-tuning
 
-- We describe how LoRA works, with a schematic, and give every setting of the fine-tune.
+- We describe how LoRA works, with a schematic (@fig-lora), and give every setting of the fine-tune.
 - Key references: [@Hu2021].
 
 #### LoRA
@@ -361,11 +361,21 @@ W' = W + \frac{\alpha}{r} B A,
 $$
 where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{out} \times r}$ are trained and $W$ is frozen [@Hu2021].
 - We chose rank $r = 8$ and $\alpha = 16$.
-- We apply it to the query, key, value and output projections of the time and group attention of every layer, 24 in base, 4 in tiny and 6 in mini, and to the output layer.
-- The aggregation head and the text input stay frozen.
+- We apply it to the query, key, value and output projections of the time and group attention of every layer, 24 in base, 4 in tiny and 6 in mini, to the two weight matrices of each layer's feed-forward network, and to the output layer.
+- The attention biases train beside it (*Attention biases*), and every other weight stays frozen, including the patch embedding, the aggregation head and the text input.
+- The adapter has 5,157,760 parameters in base, 1.09% of the pretrained model's, 668,544 in mini (1.44%) and 377,728 in tiny (1.53%).
+  The feed-forward networks hold 38% of them in base, 37% in mini and 33% in tiny.
+- The biases add 1,152 parameters in base, 144 in mini and 96 in tiny.
+- We include the feed-forward networks because LoRA on attention alone did worse than LoRA on the feed-forward networks, or on both, when Llama-2-7B was fine-tuned on code at ranks 16, 64 and 256 [@Biderman2024].
+  That evidence is from a language model, and we have not tested it for Chronos-3.
 - Chronos-3's released configuration has no dropout, so it fine-tunes without dropout, as released [@chronos3].
 - $B$ starts at zero, so $W' = W$ at the start.
 - We use no dropout on the LoRA update - this is the PEFT default.
+
+![What fine-tuning trains in Chronos-3 base.
+Each weight matrix is frozen (grey), and those LoRA adapts have a trained rank-8 update beside them (blue).
+Group attention also has the trained delays, up and down biases, one of each per layer and head.
+Nothing in the grey parts is trained.](figures/lora.svg){#fig-lora}
 
 #### Loss
 
