@@ -169,7 +169,8 @@ def test_a_controller_outside_slurm_is_live_with_its_process(host):
 
 
 def test_a_coordinator_has_no_end_to_wait_for(host):
-    host.program("pgrep", "echo 5")
+    # No such process, so its checkout is not told and it counts.
+    host.program("pgrep", "echo 999999999")
     assert host.stage() == "coordinator"
 
 

@@ -66,7 +66,8 @@ def read(root: str, jobs: str) -> dict[str, Any]:
     `jobs` has a line for each of its controllers Slurm lists: its id and
     state. The result has them as `jobs`; the `record`; `alive`, whether
     the process of a controller outside Slurm is there (None on another
-    host than its own); `coordinator`, whether one runs on this host; the
+    host than its own); `coordinator`, whether one runs in this checkout
+    (or in one the system does not tell, as macOS does not); the
     newest controller `log`; and `slurm`, how Slurm says a controller no
     longer listed ended. Runs from its source on the host (`shell`).
     """
@@ -117,11 +118,21 @@ def read(root: str, jobs: str) -> dict[str, Any]:
     if job and not live and record.get("state") not in ("finished", "failed"):
         ended = said("sacct", "-n", "-X", "-j", str(job), "-o", "State%30")
         slurm = ended.split()[0] if ended else ""
+
+    def in_this_checkout(process: str) -> bool:
+        try:
+            return os.readlink(f"/proc/{process}/cwd") == os.getcwd()
+        except OSError:
+            return True
+
+    coordinators = said(
+        "pgrep", "-u", str(os.getuid()), "-f", "scripts/[c]oordinate.py"
+    )
     return {
         "jobs": live,
         "record": record,
         "alive": alive,
-        "coordinator": bool(said("pgrep", "-f", "scripts/[c]oordinate.py")),
+        "coordinator": any(map(in_this_checkout, coordinators.split())),
         "log": log,
         "slurm": slurm,
     }
