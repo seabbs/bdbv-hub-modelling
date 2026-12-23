@@ -5,3 +5,7 @@ pytest>=8
 # Drives the page in the slow tests, with `playwright install chromium
 # webkit`.
 playwright>=1.50
+# Record the video: its frames, ffmpeg and the QR code.
+pillow
+imageio-ffmpeg
+segno

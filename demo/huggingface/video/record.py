@@ -1,12 +1,15 @@
 """Record the demo's video, and make its loop and still.
 
-    task demo:record OUT=<folder>
+    task demo:record OUT=<folder> [AUDIO=<track>]
 
 Serves the page, drives it in Chromium and writes `nowcast-demo.mp4`,
 `nowcast-demo-loop.gif` and `nowcast-demo-still.png`. Every frame is a
 screenshot of the page: the pointer and captions are added after, and
-waits for the models are cut. Read the captions against the new scores,
-which it prints, before using a recording: they say what the plots show.
+waits for the models are cut. Every caption stays for the time `needed`
+gives a slow reader. With a track, the video has it laid under and its
+credit on the last card, and `nowcast-demo-silent.mp4` has neither. Read
+the captions against the new scores, which it prints, before using a
+recording: they say what the plots show.
 """
 
 import io
@@ -17,6 +20,7 @@ import time
 import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 import imageio_ffmpeg
 import segno
@@ -25,9 +29,12 @@ from playwright.sync_api import Locator, Page, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
+import music
+
 from score import NAMES
 
 NAME = "nowcast-demo"
+SUNG = f"{NAME}-credited"
 PORT = "7893"
 FPS = 30
 SCALE = 1.25
@@ -54,8 +61,43 @@ ASK = "3. What if we fine-tune it on simulated outbreaks?"
 THIRD = "Fine-tuned, with reporting delays: nowcast (blue), forecast (orange)"
 ALL = "All three on the same dates. Black: the final counts"
 ADDRESS = "huggingface.co/spaces/seabbs/chronos-3-nowcast"
+CLOSING = (
+    (345, 58, "white", "Try the demo, or download"),
+    (415, 58, "white", "the model and use it yourself"),
+    (512, 46, "white", ADDRESS),
+    (585, 40, "white", "We are still working on it."),
+    (685, 34, "#c9ccd3", "Building general-purpose foundation models?"),
+    (733, 34, "#c9ccd3", "We would love to hear from you."),
+)
+"""The last card's lines: height in the frame, size, colour and text."""
+
+START, WORD, LOOK = 1.5, 0.5, 2.5
+"""Seconds to find a caption, to read each of its words, and to look at a
+new plot or the scores."""
+
+FIRST_CARD, LAST_CARD, LONGEST = 6, 10, 170
+"""Least seconds for the two cards, and the most for the video."""
+
 BUSY = """() => document.querySelector("#results").innerText.includes("…")
   || !!document.querySelector(".busy, .stale, .said.bad")"""
+
+
+class Shown(NamedTuple):
+    """A caption that has been on screen."""
+
+    text: str
+    look: bool
+    seconds: float
+    after: float
+    """Seconds from the last change of what it is about."""
+
+
+def needed(text: str, look: bool) -> float:
+    """Return the seconds a slow reader needs for a caption.
+
+    `look` is whether there is also a new plot or the scores to read.
+    """
+    return START + WORD * len(text.split()) + LOOK * look
 
 
 def font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
@@ -80,11 +122,14 @@ def captioned(image: Image.Image, text: str) -> Image.Image:
 class Film:
     """A page being recorded."""
 
-    def __init__(self, page: Page, out: Path) -> None:
+    def __init__(self, page: Page, out: Path, *more: str) -> None:
         self.page = page
         self.out = out
         self.pointer = (640.0, 420.0)
         self.caption = ""
+        self.look = False
+        self.since = self.changed = 0
+        self.shown: list[Shown] = []
         self.still: Image.Image
         self.owed = 0.0
         self.frames = 0
@@ -95,14 +140,29 @@ class Film:
         command += ["-c:v", "libx264", "-preset", "slow", "-crf", "17"]
         command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
         command += ["-vf", "scale=out_color_matrix=bt709:out_range=tv"]
-        command += ["-colorspace", "bt709", str(out / f"{NAME}.mp4")]
-        self.ffmpeg = subprocess.Popen(command, stdin=subprocess.PIPE)
+        command += ["-colorspace", "bt709"]
+        self.takes = [
+            subprocess.Popen(
+                [*command, str(out / f"{name}.mp4")], stdin=subprocess.PIPE
+            )
+            for name in (NAME, *more)
+        ]
 
-    def write(self, image: Image.Image) -> None:
-        """Add one frame."""
-        assert self.ffmpeg.stdin is not None
-        self.ffmpeg.stdin.write(image.tobytes())
+    def write(self, *images: Image.Image) -> None:
+        """Add one frame, the last image to every take left."""
+        for k, take in enumerate(self.takes):
+            assert take.stdin is not None
+            take.stdin.write(images[min(k, len(images) - 1)].tobytes())
         self.frames += 1
+
+    def close(self) -> None:
+        """Finish every take."""
+        for take in self.takes:
+            assert take.stdin is not None
+            take.stdin.close()
+        ends = [take.wait() for take in self.takes]
+        if any(ends):
+            raise SystemExit("ffmpeg failed.")
 
     def shot(self) -> Image.Image:
         """Return the page as it is."""
@@ -162,6 +222,7 @@ class Film:
             time.sleep(0.1)
         time.sleep(0.3 if keep else 1.2)
         self.cut += time.time() - start - kept if keep else 0
+        self.changed = self.frames
 
     def move(self, x: float, y: float, seconds: float = 0.6) -> None:
         """Move the pointer there."""
@@ -217,17 +278,52 @@ class Film:
         self.click()
         self.live(0.3)
 
-    def say(self, caption: str, seconds: float = 0) -> None:
-        """Change the caption, and hold."""
-        self.caption = caption
-        print(f"{self.frames / FPS:5.1f}s  {caption}")
-        self.hold(seconds)
+    def say(self, caption: str, look: bool = True) -> None:
+        """Change the caption, once the one before has had its time.
 
-    def scores(self, seconds: float) -> None:
+        `look` is whether there is also a new plot or the scores to read.
+        """
+        self.finish()
+        self.caption, self.look = caption, look
+        self.since = self.changed = self.frames
+
+    def finish(self) -> None:
+        """Hold until the caption has had its time."""
+        if not self.caption:
+            return
+        end = self.since + needed(self.caption, self.look) * FPS
+        if self.look:
+            end = max(end, self.changed + LOOK * FPS)
+        if end > self.frames:
+            self.hold((end - self.frames) / FPS)
+        self.note()
+        self.caption = ""
+
+    def note(self) -> None:
+        """Keep and print how long the caption was on screen."""
+        seconds = (self.frames - self.since) / FPS
+        after = (self.frames - self.changed) / FPS
+        self.shown.append(Shown(self.caption, self.look, seconds, after))
+        print(f"{self.since / FPS:6.1f}s {seconds:5.1f}s  {self.caption}")
+
+    def card(self, text: str, least: float, *images: Image.Image) -> None:
+        """Show a card in place of the page, for its text's time.
+
+        Each take has its own of the images, as `write` gives them.
+        """
+        self.finish()
+        self.caption, self.look = text, False
+        self.since = self.changed = self.frames
+        for _ in range(round(max(least, needed(text, False)) * FPS)):
+            self.write(*images)
+        self.note()
+        self.caption = ""
+
+    def scores(self) -> None:
         """Point at the scores."""
         row = self.page.locator("#results tbody tr").last
         self.to(row, 0.93, 0.95)
-        self.hold(seconds)
+        self.changed = self.frames
 
     def show(self) -> None:
         """Print the scores on the page."""
@@ -235,33 +331,31 @@ class Film:
         print(text.replace("\t", "  "))
 
 
-def card(film: Film, seconds: float) -> None:
-    """Open on the question."""
+def opening() -> Image.Image:
+    """Return the first card, the question."""
     image = Image.new("RGB", FRAME, DARK)
     draw = ImageDraw.Draw(image)
     for k, line in enumerate(OPENING):
         at = (960, 488 + 104 * k)
         draw.text(at, line, font=font(76), fill="white", anchor="mm")
-    for _ in range(int(seconds * FPS)):
-        film.write(image)
+    return image
 
 
-def closing() -> Image.Image:
+def closing(credit: str = "") -> Image.Image:
     """Return the last card: where to try the demo, with its QR code.
+
+    `credit` is a small line below, for the music.
 
     It is all in the middle half, clear of a phone player's controls.
     """
     image = Image.new("RGB", FRAME, DARK)
     draw = ImageDraw.Draw(image)
-    for y, size, fill, line in (
-        (345, 58, "white", "Try the demo, or download"),
-        (415, 58, "white", "the model and use it yourself"),
-        (512, 46, "white", ADDRESS),
-        (585, 40, "white", "We are still improving it."),
-        (685, 34, "#c9ccd3", "Building general-purpose foundation models?"),
-        (733, 34, "#c9ccd3", "We would love to hear from you."),
-    ):
+    for y, size, fill, line in CLOSING:
         draw.text((120, y), line, font=font(size), fill=fill, anchor="lm")
+    if credit:
+        draw.text(
+            (120, 812), credit, font=font(28), fill="#c9ccd3", anchor="lm"
+        )
     code = io.BytesIO()
     # Four light modules on each side, the whole quiet zone.
     made = segno.make(f"https://{ADDRESS}", error="m", micro=False)
@@ -299,59 +393,62 @@ def story(film: Film) -> dict[str, Image.Image]:
     options.click()
     time.sleep(1.2)
 
-    card(film, 3.4)
+    film.card(" ".join(OPENING), FIRST_CARD, opening())
     kept = {"complete": film.view()}
-    film.say(LOW, 3.2)
-    film.say(FIRST, 3.8)
+    film.say(LOW)
+    film.say(FIRST)
     film.say("Its scores against a random walk nowcast: below 1 is better")
     film.show()
-    film.scores(2.4)
+    film.scores()
     film.say(SECOND)
     swap(film, [TRIANGLE], [COMPLETE])
     kept["triangle"] = film.view()
     film.show()
-    film.scores(2.4)
+    film.hold(LOOK)
+    film.scores()
     film.say(ASK)
     swap(film, [OURS], [TRIANGLE])
     kept["ours"] = film.view()
-    film.say(THIRD, 3)
+    film.say(THIRD)
     film.show()
-    film.scores(1.8)
+    film.hold(LOOK)
+    film.scores()
     film.say(ALL)
     swap(film, [COMPLETE, TRIANGLE], [])
     kept["all"] = film.view()
     film.still = captioned(film.shot(), ALL)
     film.show()
-    film.scores(3.2)
+    film.hold(LOOK)
+    film.scores()
     film.say("Add an earlier nowcast date")
     film.pick("#dates", "10 May", "10 May 2026")
     film.away()
     film.settle(1)
     film.show()
-    film.hold(3)
     film.say("Now real data: German COVID-19 hospitalisations by state")
     film.press(page.locator("#example input"))
     film.live(0.4)
     film.press(page.get_by_role("option", name="by state"))
     film.settle(1)
     film.show()
-    film.hold(3.4)
-    film.scores(3.4)
+    film.hold(LOOK)
+    film.scores()
     film.say(
         "A random walk nowcast still beats our nowcasts here, not our forecasts"
     )
-    film.hold(3.6)
-    film.say("Try it with your own data")
+    film.say("Try it with your own data", look=False)
     film.button("Use your own data")
     film.live(1.8)
-    film.say("Start from the template")
+    film.say("Start from the template", look=False)
     with page.expect_download():
         film.button("Download a template")
     film.live(1.8)
-    last = closing()
-    last.save(film.out / f"{NAME}-closing.png")
-    for _ in range(8 * FPS):
-        film.write(last)
+    cards = [closing()]
+    if len(film.takes) > 1:
+        cards.append(closing(music.CREDIT))
+    cards[-1].save(film.out / f"{NAME}-closing.png")
+    said = " ".join(line for *_, line in CLOSING)
+    film.card(said, LAST_CARD, *cards)
     return kept
 
 
@@ -397,8 +494,8 @@ def stills(kept: dict[str, Image.Image], film: Film) -> None:
     )
 
 
-def main(out: Path) -> None:
-    """Serve the page, record it and write the three files."""
+def main(out: Path, track: Path | None = None) -> None:
+    """Serve the page, record it and write the files."""
     out.mkdir(parents=True, exist_ok=True)
     here = Path(__file__).parents[1]
     settings = {"GRADIO_SERVER_NAME": "localhost", "GRADIO_SERVER_PORT": PORT}
@@ -429,18 +526,23 @@ def main(out: Path) -> None:
                 SCREEN,
             )
             time.sleep(4)
-            film = Film(page, out)
+            film = Film(page, out, *([SUNG] if track else []))
             kept = story(film)
-            assert film.ffmpeg.stdin is not None
-            film.ffmpeg.stdin.close()
-            if film.ffmpeg.wait():
-                raise SystemExit("ffmpeg failed.")
+            film.close()
         stills(kept, film)
-        print(f"{film.frames / FPS:.1f}s, with {film.cut:.1f}s of waiting cut")
+        length = film.frames / FPS
+        print(f"{length:.1f}s, with {film.cut:.1f}s of waiting cut")
+        if track:
+            silent = (out / f"{NAME}.mp4").rename(out / f"{NAME}-silent.mp4")
+            credited = out / f"{SUNG}.mp4"
+            music.lay(credited, track, silent.with_name(f"{NAME}.mp4"))
+            credited.unlink()
+        if length > LONGEST:
+            raise SystemExit(f"The video is over {LONGEST} s.")
     finally:
         server.terminate()
         server.wait()
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(*map(Path, sys.argv[1:3]))
