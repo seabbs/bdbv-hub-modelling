@@ -184,11 +184,39 @@ def test_the_card_has_no_archive_link_before_one_is_published() -> None:
 
 
 def test_the_card_opens_with_what_the_model_is_for() -> None:
-    body = _card().partition("\n---\n")[2].split("\n")
-    title, first = [line for line in body if line][:2]
+    body = _card().partition("\n---\n")[2]
+    title, heading, *text = [line for line in body.split("\n") if line]
     assert title.startswith("# ")
-    for text in ("nowcast", "forecast", "infectious disease", "reporting del"):
-        assert text in first
+    assert heading == (
+        "**Surveillance expertise, built into a forecasting model**"
+    )
+    # One sentence a line.
+    assert text[0].startswith("The most recent counts in an outbreak are")
+    assert text[2].startswith("We simulated thousands of outbreaks")
+    assert text[3].endswith("with no model to configure.")
+    assert "This model nowcasts and forecasts" not in body
+
+
+def test_the_card_links_the_demo_before_its_first_section() -> None:
+    opening = _card().partition("\n## ")[0]
+    assert "https://huggingface.co/spaces/seabbs/chronos-3-nowcast" in opening
+
+
+def test_the_card_shows_a_video_once_it_has_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert mc.VIDEO is None
+    assert "video" not in _card().lower()
+    monkeypatch.setattr(mc, "VIDEO", "https://example.org/demo.mp4")
+    opening = _card().partition("\n## ")[0]
+    assert "[Watch the video](https://example.org/demo.mp4)" in opening
+
+
+@pytest.mark.parametrize("citation", ["", "@software{x}"])
+def test_the_card_ends_with_how_to_support_the_work(citation: str) -> None:
+    footer = _card(citation=citation).rpartition("\n---\n")[2].strip()
+    assert footer.startswith("**Support this project.**")
+    assert footer.endswith("[Get in touch](mailto:contact@samabbott.co.uk)")
 
 
 def test_the_card_links_the_simulations_dataset() -> None:
