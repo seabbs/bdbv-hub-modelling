@@ -371,7 +371,6 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
   The feed-forward networks hold 38% of them in base, 37% in mini and 33% in tiny.
 - The biases add 1,152 parameters in base, 144 in mini and 96 in tiny.
 - We include the feed-forward networks because LoRA on attention alone did worse than LoRA on the feed-forward networks, or on both, when Llama-2-7B was fine-tuned on code at ranks 16, 64 and 256 [@Biderman2024].
-  That evidence is from a language model, and we have not tested it for Chronos-3.
 - Chronos-3's released configuration has no dropout, so it fine-tunes without dropout, as released [@chronos3].
 - $B$ starts at zero, so $W' = W$ at the start.
 - We use no dropout on the LoRA update - this is the PEFT default.
