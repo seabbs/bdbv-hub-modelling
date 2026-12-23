@@ -65,6 +65,7 @@ def test_the_readme_says_what_the_animation_shows_without_scores():
     caption = above.partition(LOOP)[2]
     assert "one simulated outbreak" in caption
     assert "one nowcast date" in caption
+    assert "Fine-tuned foundation" in caption
     assert f"]({PAGE})" in caption
     assert f"]({DEMO})" in caption
     assert "|" not in caption

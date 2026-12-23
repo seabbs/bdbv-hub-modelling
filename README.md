@@ -23,7 +23,9 @@ To start, run `uv sync`, then see [Getting started](#getting-started).
 
 [![Animation of the demo: a simulated outbreak from one nowcast date, with the forecasts of three models shown in turn and then together](assets/demo/nowcast-demo-loop.gif)](https://samabbott.co.uk/bdbv-hub-modelling/demo/)
 
-The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
+This is the demo from our [Fine-tuned foundation](https://samabbott.co.uk/bdbv-hub-modelling/foundation/) project.
+It shows Chronos-3 given only complete counts, then Chronos-3 given counts with their reporting delays, then our fine-tuned model.
+All three are the tiny size, on one simulated outbreak and one nowcast date, chosen as an example.
 Watch the [full video](https://samabbott.co.uk/bdbv-hub-modelling/demo/) or [try the demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 
 ## Quick links
