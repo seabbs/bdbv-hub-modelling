@@ -474,6 +474,7 @@ def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
     sent = []
     monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
     monkeypatch.setattr(
         hpc.subprocess,
         "run",
@@ -491,6 +492,7 @@ def _laptop(monkeypatch, tmp_path, cluster="h:p"):
     monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
     monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
     monkeypatch.setattr(hpc, "remote_value", lambda *_: "/r")
 
     def run(cmd, **_):

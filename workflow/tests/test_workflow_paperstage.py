@@ -125,6 +125,7 @@ def _submitted(monkeypatch, tmp_path, *args, fails=""):
     cfg = {"CLUSTER": "h:p", "ROOT": str(tmp_path)}
     monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
 
     def run(argv, **_kw):
         sent.append(argv)
