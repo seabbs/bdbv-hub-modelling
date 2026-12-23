@@ -165,8 +165,8 @@ def _biases(where):
     return {k: v for k, v in weights.items() if series_bias.BIAS_MODULE in k}
 
 
-def _per_head(where):
-    """Rewrite a checkpoint's biases as one value per layer and head."""
+def _lay_out(where, per_head):
+    """Rewrite a checkpoint's biases by layer, or by layer and head."""
     from safetensors.torch import load_file, save_file
 
     path = str(where / "finetuned-ckpt" / BIAS)
@@ -174,7 +174,9 @@ def _per_head(where):
     step = 0.01 * torch.arange(heads)
     weights = load_file(path)
     for name in _biases(where):
-        weights[name] = weights[name][:, None] + step
+        value = weights[name]
+        shared = value if value.ndim == 1 else value[:, 0].clone()
+        weights[name] = shared[:, None] + step if per_head else shared
     save_file(weights, path, metadata={"format": "pt"})
 
 
@@ -183,8 +185,7 @@ def test_a_start_loads_biases_by_layer_or_by_layer_and_head(
     train, tmp_path, per_head
 ):
     run = _finetuned(tmp_path / "finetuned")
-    if per_head:
-        _per_head(run / "n200")
+    _lay_out(run / "n200", per_head)
     start = _biases(run / "n200")
     assert start
     assert {v.ndim for v in start.values()} == {1 + per_head}
