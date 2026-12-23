@@ -106,3 +106,37 @@ def test_a_variant_s_dry_run_trains_its_own_runs_only(tmp_path):
     assert "half-lr-nobiases/train" not in out.stdout
     # A dry run records nothing.
     assert not list(tmp_path.glob("runs/*/variant.json"))
+
+
+def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
+    from flowlib import runs as flowruns
+
+    cfg = variants.apply(flowruns.load_config(), "update-size", [])
+    found = flowruns.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    trained = [found[name] for name in cfg["train_runs"]]
+    assert [r.name for r in trained] == [
+        "update-size-lora-r8",
+        "update-size-lora-r32",
+        "update-size-lora-r8-ff",
+        "update-size-all",
+    ]
+    differ = {
+        "note",
+        "learning_rate",
+        "lora_rank",
+        "lora_alpha",
+        "lora_feed_forward",
+        "train_all",
+    }
+    first = trained[0].ft
+    for run in trained:
+        # Each its own full decay, on the same simulations and steps.
+        assert run.ft["size"] == "tiny"
+        assert run.ft["outbreaks"] == run.ft["prefixes"][-1] == 1600
+        assert isinstance(run.ft["batch_size"], int)
+        assert isinstance(run.ft["block_limit"], int)
+        changed = {k for k in run.ft if run.ft[k] != first.get(k)}
+        assert changed <= differ
+    assert "lora" not in flowruns.trainer_options(trained[0])
+    rates = [r.ft["learning_rate"] for r in trained]
+    assert rates == [1e-5, 1e-5, 1e-5, 1e-6]
