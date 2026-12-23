@@ -347,6 +347,88 @@ class PaperFlow:
         seeds = run_settings(self.config, mode).synthetic_seeds
         return " ".join(str(s) for s in seeds)
 
+    # Mantis 2 ------------------------------------------------------------
+
+    def mantis_checkpoints(self) -> dict[str, Path]:
+        """Return each size's reported checkpoint folder, once selected.
+
+        Of the runs in `mantis_comparison.runs`, as an ablation's
+        (`ablation_segments`): a run with no selection yet is pending.
+        """
+        runs_dir = self.config.get("runs_dir")
+        runs = (self.config.get("mantis_comparison") or {}).get("runs") or {}
+        if not runs_dir:
+            return {}
+        out = {}
+        for size, run in runs.items():
+            train = Path(runs_dir) / run / "train"
+            if record := read_selection(train):
+                out[size] = train / f"n{record['n']}"
+        return out
+
+    def mantis_inputs(self, mode: str, study: str, model: str) -> list[str]:
+        """Return a comparison model's inputs: its data and checkpoint."""
+        data = {
+            "synthetic": lambda: self.synthetic_simulations(mode),
+            "germany": lambda: [self.triangle],
+            "ebola": lambda: [f"{self.ebola['data']}/target.csv"],
+        }[study]()
+        if model.startswith("finetuned_"):
+            size = model.split("_")[1]
+            data.append(_record(self.mantis_checkpoints()[size]))
+        return data
+
+    def mantis_args(self, mode: str, study: str, model: str) -> str:
+        """Return a comparison model's options (`mantis_comparison.py`).
+
+        The test data, the German test period and the prospective Ebola
+        rounds, are a paper run's only.
+        """
+        conf = self.config["mantis_comparison"]
+        args = {
+            "synthetic": (
+                f"--sims {self.synthetic['simulations'][mode]} "
+                f"--seeds {self.seeds(mode)} "
+                f"--outbreaks {conf['outbreaks']} --origins {conf['origins']}"
+            ),
+            "germany": (
+                f"--germany-data {self.germany['data']} "
+                f"--germany-config {self.germany['config']}"
+                f"{' --held-out' if mode == 'paper' else ''}"
+            ),
+            "ebola": self.ebola_flag(mode),
+        }[study]
+        if model.startswith("finetuned_"):
+            size = model.split("_")[1]
+            args += f" --finetuned {size}={self.mantis_checkpoints()[size]}"
+        return args
+
+    def mantis_forecasts(self, mode: str) -> list[str]:
+        """Return the scored forecasts of the Mantis 2 comparison of a run.
+
+        Every model on each study with real data, a fine-tuned size once
+        its run has a reported checkpoint. None where the hosts' outputs
+        are not made (Pages), whose table says what it waits on.
+        """
+        conf = self.config.get("mantis_comparison")
+        if not conf or not self.host_outputs:
+            return []
+        real = {
+            "synthetic": bool(
+                self.synthetic["simulations"][mode]
+                and self.synthetic["forecasts"][mode]
+            ),
+            "germany": self.germany_real,
+            "ebola": bool(self.ebola.get("hub")),
+        }
+        tuned = [f"finetuned_{s}_triangle" for s in self.mantis_checkpoints()]
+        return [
+            f"{self.results}/{mode}/mantis/{study}-{model}.csv.gz"
+            for study in self.studies(mode)
+            if real[study]
+            for model in [*conf["models"], *tuned]
+        ]
+
     # Evidence ------------------------------------------------------------
 
     def pinned(self) -> dict[str, Mapping[str, str]]:
@@ -1364,6 +1446,7 @@ class PaperFlow:
         ]
         return [
             f"{r}/{mode}/evidence.yml",
+            f"{r}/{mode}/tables/si/mantis-comparison.md",
             *design,
             *joint,
             *real,

@@ -16,7 +16,7 @@ The German benchmark and the paper score its checkpoints.
 ## Modules
 
 - [`forecaster`](src/nowcastfoundation/forecaster.py): Chronos-3 forecasters on the hub target's releases, zero-shot or fine-tuned.
-- [`backends`](src/nowcastfoundation/backends/): the Chronos-3 backend (`chronos3`), its sizes and weights, and the device, precision and batched quantiles (`runtime`).
+- [`backends`](src/nowcastfoundation/backends/): the Chronos-3 backend (`chronos3`), its sizes and weights, Chronos-2 and Mantis 2 for the comparison with them (`chronos2`), and the device, precision and batched quantiles (`runtime`).
 - [`checkpoints`](src/nowcastfoundation/checkpoints.py): loading a released checkpoint for your own reporting triangle.
 - [`simulator`](src/nowcastfoundation/simulator/): the grid simulator. It draws each simulation's design and values (`draws`) and runs batches (`batch`) through the joint model in `nowcastrenewal.simulation`.
 - [`finetune`](src/nowcastfoundation/finetune/): training blocks (`chronos`), the LoRA adapter (`adapter`), the streaming trainer (`stream`), validation-loss scoring (`evaluate`) and hash checks (`verify`).

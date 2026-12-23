@@ -1059,6 +1059,74 @@ if FLOW.rounds_dir:
             "--sims {params.sims} -- {input.rounds}"
 
 
+# The SI's comparison with Mantis 2: its weights and Chronos-2's, fetched
+# on the driver's host as the jobs run offline, each model's scored
+# forecasts of each study, a job each (a GPU job where forecasts take one),
+# and the table. A development run reads development data only
+# (`PaperFlow.mantis_args`).
+rule mantis_weights:
+    output:
+        f"{R}/mantis/weights.json",
+    log:
+        f"{R}/logs/mantis_weights.log",
+    localrule: True
+    conda:
+        TOOLS_ENV
+    params:
+        python=PYTHON,
+    shell:
+        "exec >{log} 2>&1; HF_HUB_OFFLINE=0 "
+        "{params.python} paper/scripts/mantis_comparison.py weights --out {output}"
+
+
+rule mantis_forecasts:
+    input:
+        lambda w: FLOW.mantis_inputs(w.mode, w.study, w.cmodel),
+        weights=rules.mantis_weights.output,
+    output:
+        f"{R}/{{mode}}/mantis/{{study}}-{{cmodel}}.csv.gz",
+    log:
+        f"{R}/{{mode}}/logs/mantis_forecasts-{{study}}-{{cmodel}}.log",
+    benchmark:
+        f"{R}/{{mode}}/benchmarks/mantis_forecasts/{{study}}-{{cmodel}}.tsv"
+    wildcard_constraints:
+        cmodel="randomwalknowcast|(mantis2|chronos2|chronos3|finetuned)_[a-z_]+",
+    conda:
+        TOOLS_ENV
+    threads: FORECAST.threads
+    resources:
+        gpu=FORECAST.gpu,
+        heavy=1,
+    params:
+        env=FORECAST.env,
+        python=PYTHON,
+        args=lambda w: FLOW.mantis_args(w.mode, w.study, w.cmodel),
+        out=lambda w, output: Path(output[0]).parent,
+    shell:
+        "exec >{log} 2>&1; {params.env} "
+        "{params.python} paper/scripts/mantis_comparison.py forecast "
+        "{wildcards.study} --model {wildcards.cmodel} --out {params.out} "
+        "{params.args}"
+
+
+rule mantis_comparison:
+    input:
+        lambda w: FLOW.mantis_forecasts(w.mode),
+    output:
+        scores=f"{R}/{{mode}}/mantis-comparison.csv",
+        table=f"{R}/{{mode}}/tables/si/mantis-comparison.md",
+    log:
+        f"{R}/{{mode}}/logs/mantis_comparison.log",
+    conda:
+        TOOLS_ENV
+    params:
+        python=PYTHON,
+    shell:
+        "exec >{log} 2>&1; "
+        "{params.python} paper/scripts/mantis_comparison.py score {input} "
+        "--out {output.scores} --table {output.table}"
+
+
 # The grid tables and SI notes, read from the grid config
 # (`papertables.synthetic_grid`).
 rule grid_tables:

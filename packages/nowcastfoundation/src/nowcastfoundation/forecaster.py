@@ -55,6 +55,7 @@ import pandas as pd
 from nowcastbaselines.baselinenowcast.nowcast import start_weeks
 from nowcastbaselines.randomwalk import HUB_WEEKDAY, RandomWalk
 from nowcastfoundation.backends import Series, served
+from nowcastfoundation.backends import chronos2 as backend2
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends.runtime import (
     CHRONOS_KEYS,
@@ -1455,18 +1456,23 @@ def _hub_adapter(checkpoint: Checkpoint) -> Path:
 
 
 @cache
-def _chronos(checkpoint: Checkpoint | None = None) -> Any:
+def _chronos(
+    checkpoint: Checkpoint | backend2.Chronos2Weights | None = None,
+) -> Any:
     """Return the pipeline of `checkpoint`, or of the pretrained model.
 
     A fine-tuned checkpoint's adapter loads at the size and options its
     training settings record (`backends.chronos3.weights_of`); without
-    one, the pretrained model forecasts with upstream's options. A worker
+    one, the pretrained model forecasts with upstream's options. Chronos-2
+    and Mantis 2 weights load by `backends.chronos2`. A worker
     of a model server holds none: its pipeline's model calls run in the
     server (`backends.served`).
     """
     server = served.client()
     if server is not None:
         return served.Pipeline(checkpoint, server)
+    if isinstance(checkpoint, backend2.Chronos2Weights):
+        return backend2.load(checkpoint)
     adapter = None if checkpoint is None else finetuned_adapter(checkpoint)
     pipeline = backend3.load(
         backend3.weights_of(None if adapter is None else str(adapter))

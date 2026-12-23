@@ -1524,6 +1524,84 @@ Chronos-3 by size: parameters and layers [@chronos3], the GPU each trained on, i
 TODO: build this table in the pipeline from the runs' timings and scores.
 :::
 
+### Comparison with Mantis 2
+
+Mantis 2 is a foundation model for infectious disease forecasting, and the published model closest to ours [@Dudley2026mantis2].
+It trains all of Chronos-2's weights further on simulated outbreaks and surveillance data, and forecasts one to six weekly series up to 16 weeks ahead.
+In its own evaluation it had the lowest pooled log-scale WIS of the models compared across 30 forecasting tasks.
+It is designed to forecast from the counts it is given, not to nowcast, so this comparison asks how it does on a task outside its design.
+
+**How the simulations differ.**
+Mantis 2's simulations come from Reservoir, a stochastic compartmental model, and ours from a renewal model with epinowcast's reporting model (*Layer 1: infections* to *Layer 5: strata and aggregation*) [@Dudley2026reservoir].
+Reservoir covers more ways for an outbreak to spread: human, vector and environmental transmission, with interventions, waning immunity and several surveillance signals from one outbreak, such as cases, hospitalisations, deaths and wastewater.
+Ours covers one signal, but simulates how each count is reported.
+Both include reporting delays.
+In Reservoir, in some simulations, a kernel moves cases to later dates, so the delay is part of the series, and we understand the model's input and target to be earlier and later values of that series.
+Our simulations keep each case's reference and report dates, so the input is what each release showed, with recent dates incomplete, and the target is the settled count.
+We found no description of right truncation, releases or revisions in Reservoir.
+Reservoir sums cases over its places and age groups, while ours keeps them as linked series, some of whose totals do not add up.
+In training, Mantis 2 is given a random subset of each outbreak's signals and forecasts all of them, so it learns to use different combinations of signals.
+It is also given the time of year, as two further series, while our models are given no calendar information.
+Mantis 2 also trains on real surveillance data, and our fine-tuned model on simulations alone.
+
+**Models and inputs.**
+We compared Mantis 2, zero-shot Chronos-2, and Chronos-3 tiny, mini and base, zero-shot and fine-tuned.
+Chronos-2 is the model Mantis 2 was trained from, so the gap between them shows what that training changed.
+It is the zero-shot model here, not our earlier fine-tune of it (*Chronos-2*).
+Every model was given weekly counts from weekly releases, the only cadence Mantis 2 takes.
+We gave Mantis 2 and the zero-shot models two inputs:
+
+- **Complete:** the weeks at least 95% reported, as the random walk nowcast's walk starts from.
+  The model forecasts the recent weeks as well as the weeks ahead, and never sees an incomplete count.
+- **Triangle:** every week, with each place's counts by reporting delay as further series, as our fine-tuned model is given them.
+
+We gave the fine-tuned models the triangle only, as they were trained on.
+We ran Mantis 2 from its authors' released weights (version 2.0.0) with the input preparation of their code, and our forecasts matched those of their code to a relative difference below $10^{-6}$ on five test series.
+Its paper describes latent feedback steps, which we did not find in the released model or code, so the scores are of the model as released.
+Its paper lists the 2018 to 2020 Ebola outbreak in the Democratic Republic of the Congo both among its data sources and as an evaluation dataset, so it may have seen data on Ebola; the current outbreak is not listed.
+Mantis 2 and Chronos-2 forecast each place on its own, as Mantis 2 takes at most six series, while Chronos-3 sees a block of places together.
+Even for one place, a weekly triangle with a delay of 42 days is eight series, more than Mantis 2 was trained on, and nothing in its training marks a series as a reporting delay.
+
+**Data and scores.**
+We scored the comparison on each study's data, for the simulated outbreaks, the German hub and the Ebola hub, with the same split between development and test data as the rest of the paper.
+A development build scores 100 outbreaks of the validation simulations, the German development period and the retrospective Ebola rounds, and the final build scores the held-out simulations, the German test period and every Ebola round.
+For Germany we used the nowcast dates that are Saturdays, whose 7-day sums end with the hub's weeks, and the releases of Saturdays only.
+For the Ebola hub we scored the country and its provinces, and not the health zones.
+We scored WIS on Mantis 2's 21 quantile levels, relative to the random walk nowcast, on the forecasts every model made.
+Mantis 2 needs eight weeks of history, so outbreaks at an earlier stage are left out.
+We give WIS on the log scale, which Mantis 2's authors use, and on the natural scale.
+We chose to lead with the log scale after seeing scores on development data.
+In places with almost no cases, or whose cases restart after falling to zero, Mantis 2's outer quantiles can be very large, as it forecasts on the $\operatorname{asinh}$ scale and its forecasts are transformed back, and a few such forecasts set its mean WIS on the natural scale.
+
+**Results.**
+@tbl-mantis2 gives the scores.
+On development data, further training did not consistently improve or degrade Chronos-2 for this task.
+On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub, for Germany as a whole and for the nested strata of the simulated outbreaks, similarly for the German age groups and the simulated outbreaks' national series, and better for the German states and the simulated outbreaks' first level of strata.
+Given the delays, it scored better than Chronos-2 on the log scale in every study and at every level.
+As its authors' Python code does, we started Mantis 2's time of year at a fixed week rather than the true one, which their R package can take.
+In a sensitivity analysis on development data, giving it the true week improved its scores on complete data for Germany, where it then scored similarly to Chronos-2 for the country and better for the states and age groups, and made them worse on the Ebola hub.
+With the delays, it still scored better than Chronos-2 in both studies.
+The delays did not consistently improve Mantis 2 over complete data, which we expected, as it was not trained on them.
+Our fine-tuned Chronos-3 base scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level.
+It scored better than the random walk nowcast on the Ebola hub and the nested strata of the simulated outbreaks, and similarly or worse elsewhere.
+On the natural scale, zero-shot mini and base given complete data scored better than it for the country on the Ebola hub, and zero-shot base for the provinces.
+Fine-tuned tiny and mini did less well than fine-tuned base, except mini in the simulated outbreaks' first level of strata, and for the country on the Ebola hub they scored worse than the same sizes zero-shot.
+Results on test data are to be added.
+
+These scores say little about how Mantis 2 forecasts on its own task, over longer horizons and from settled data, which its authors evaluate.
+The simulated outbreaks come from our own simulator, and the validation simulations also chose our checkpoints, so they favour our models.
+Our fine-tuned models are used here on weekly data only, one of the cadences they were trained on.
+The Ebola development rounds are few, and most of their scored weeks are nowcasts.
+
+::: {#tbl-mantis2}
+{{< include build/tables/si/mantis-comparison.md >}}
+
+WIS relative to the random walk nowcast, on the log scale / on the natural scale, by model and input, for each study and level, on the forecasts every model made (n), over the nowcast and forecast weeks.
+Below 1 is better than the random walk nowcast.
+Complete: the weeks at least 95% reported.
+Triangle: every week, with the counts by reporting delay.
+:::
+
 ### Impact of correlated trajectories
 
 - @fig-copula-impact compares the rolling $\rho_p$ with no pairing on the Ebola hub, at the national level and for provinces.
