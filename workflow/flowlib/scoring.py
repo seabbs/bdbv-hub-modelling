@@ -1044,17 +1044,28 @@ class Scoring:
             self.training.runs[wc.run].size,
         )
 
+    def scored_runs(self) -> list[str]:
+        """Return the runs in their turn scored on German development data.
+
+        Not a run on real data alone, which trains on that period.
+        """
+        return [
+            run
+            for run in self.training.turn_runs()
+            if not self.training.runs[run].real
+        ]
+
     def finetune_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return what fine-tuning scores: its checkpoints' German units.
 
-        Each trained run's German unit of every checkpoint `finetune`
-        asks for, in its turn (`Training.turn_runs`), and the reference
+        Each simulated run's German unit (`scored_runs`) of every
+        checkpoint `finetune` asks for, in its turn, and the reference
         labels' units they are compared with, at the sizes whose turn has
         come (`label_held`); Snakemake keeps those that are up to date.
         """
         units = [
             f"{self.run_scores_dir(run)}/{GERMANY_UNIT}/n{n}.done"
-            for run in self.training.turn_runs()
+            for run in self.scored_runs()
             for n in self.training.trainable(run)
         ]
         unit = f"{self.cache}/{GERMANY_UNIT}"
@@ -1065,13 +1076,13 @@ class Scoring:
         ]
 
     def run_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
-        """Return each trained run's German report, in its turn.
+        """Return each scored run's German report, in its turn.
 
         Once its references' sizes' turns have come too (`label_held`).
         """
         return [
             f"{self.training.dir}/{run}/reports/german/index.html"
-            for run in self.training.turn_runs()
+            for run in self.scored_runs()
             if not any(
                 self.label_held(Path(u).stem) for u in self.run_references(run)
             )

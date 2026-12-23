@@ -882,10 +882,11 @@ for _run in FLOW.progress_runs():
         params:
             python=PYTHON,
             title=_run,
+            real="--real" if FLOW.is_real(_run) else "",
             tables=lambda w, input: FLOW.progress_args(w.mode, input),
         shell:
             "exec >{log} 2>&1; "
-            "{params.python} -m paperpipe progress {params.tables} "
+            "{params.python} -m paperpipe progress {params.tables} {params.real} "
             "--title {params.title} --out {output}"
 
 

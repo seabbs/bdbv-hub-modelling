@@ -658,9 +658,9 @@ def synthetic_device(device):
 def realdata_inputs(wc=None):
     """What `finetune_realdata` asks of each real run in `train_runs`
     (those `RUNS` names, where set): every checkpoint,
-    its German unit, the run's tables and German report, the reported
-    checkpoint's selection (its lowest validation loss on the validation
-    real dates) and, once chosen, that checkpoint staged locally."""
+    the reported checkpoint's selection (its lowest validation loss on
+    the validation real dates) and, once chosen, that checkpoint staged
+    locally. No German development scores: it trains on that period."""
     out = []
     trained = TRAINING.trained_runs()
     for name in TRAINING.real_runs():
@@ -669,13 +669,7 @@ def realdata_inputs(wc=None):
         run = RUNS[name]
         ns = run.ft["prefixes"]
         out += [f"{run.train}/n{n}/settings.json" for n in ns]
-        out += [f"{run.dir}/scores/{GERMANY_UNIT}/n{n}.done" for n in ns]
-        out += [
-            f"{run.dir}/reports/checkpoint-scores.csv",
-            f"{run.dir}/reports/horizon-scores.csv",
-            f"{run.dir}/reports/german/index.html",
-            TRAINING.selection(name),
-        ]
+        out.append(TRAINING.selection(name))
         if (n := selected(name)) is not None:
             out.append(f"{run.train}/n{n}/published.json")
     return out

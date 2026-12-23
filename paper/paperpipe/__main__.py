@@ -356,6 +356,7 @@ def _progress(a: argparse.Namespace) -> None:
         if a.selection is None
         else int(json.loads(a.selection.read_text())["n"]),
         validation=None if a.validation is None else table(a.validation),
+        real=a.real,
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=200)
@@ -691,6 +692,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--selection", type=Path, default=None)
     # Its checkpoints' WIS on its validation simulations.
     p.add_argument("--validation", type=Path, default=None)
+    # A run on real data alone: its loss panel only.
+    p.add_argument("--real", action="store_true")
     p.add_argument("--title", default="")
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(run=_progress)

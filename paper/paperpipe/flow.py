@@ -744,6 +744,11 @@ class PaperFlow:
             f"--selected {run}={n}" for run, n in self.selections().items()
         )
 
+    def is_real(self, run: str) -> bool:
+        """Return whether run `run` trains on real data alone."""
+        entry = (self.config.get("runs") or {}).get(run) or {}
+        return entry.get("data") == "real"
+
     def progress_files(self, run: str) -> dict[str, str]:
         """Return a run's progress tables: made, stored or none.
 
@@ -754,27 +759,24 @@ class PaperFlow:
         published (`paperpipe.stored`), those that exist, which leave out
         the BDBV check. With neither, none, and the figure's panels say so.
         With `runs_dir`, also the run's selection record once it exists,
-        whose reported checkpoint the figure marks.
+        whose reported checkpoint the figure marks. A run on real data
+        alone (`is_real`) has its losses and selection only: it trains on
+        the German development half and BDBV.
         """
         if runs_dir := self.config.get("runs_dir"):
             where = f"{runs_dir}/{run}/reports"
-            files = {
-                "loss": f"{where}/progress/loss.csv",
-                "seven_day": f"{where}/progress/seven-day.csv",
-                "bdbv": f"{where}/progress/bdbv.csv",
-            }
+            real = self.is_real(run)
+            files = {"loss": f"{where}/progress/loss.csv"}
+            if not real:
+                files["seven_day"] = f"{where}/progress/seven-day.csv"
+                files["bdbv"] = f"{where}/progress/bdbv.csv"
             # Its German scores by horizon, once its units can be read.
-            if self._run_tables_ready(run):
+            if not real and self._run_tables_ready(run):
                 files["horizons"] = f"{where}/horizon-scores.csv"
             # A simulated run's checkpoints on its validation simulations
             # (workflow rule validation_scores), once its first checkpoint
             # is saved: zero-shot there is keyed by its settings.
-            entry = (self.config.get("runs") or {}).get(run) or {}
-            if (
-                entry.get("data") != "real"
-                and self._saved(run, 0)
-                and self._validation_ready(run)
-            ):
+            if not real and self._saved(run, 0) and self._validation_ready(run):
                 files["validation"] = f"{where}/validation-scores.csv"
             # Its selection once recorded: the reported checkpoint.
             chosen = Path(runs_dir) / run / "train" / SELECTION_FILE

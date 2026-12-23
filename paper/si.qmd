@@ -1448,13 +1448,14 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 - They saw the German development period, so we score them on the test period only.
 - All use the same recipe and the reporting-triangle layout.
 - @tbl-real-finetune gives the scores.
-- @fig-progress-realdata and @fig-progress-realdata-finetuned give the real-data runs' own progress, in the panels of @fig-progress-finetuned.
+- @fig-progress-realdata and @fig-progress-realdata-finetuned give the real-data runs' losses by checkpoint.
   Their validation losses are on the same dates, so they show how quickly each start improves.
+- We do not score their checkpoints on the German development period, which they trained on, and the validation loss alone chooses the reported one.
 - Of the other tables and figures, only the variants of our models (@fig-germany-si-variants and @fig-ebola-si-variants) show a real-data model, the one from pretrained Chronos-3.
 
-![Progress of the real-data run (`realdata`) over its checkpoints, in the panels of @fig-progress-finetuned. Its German development scores are on data it trained on. Development data only.](build/figures/si/progress-realdata.png){#fig-progress-realdata}
+![Progress of the real-data run (`realdata`) over its checkpoints: the trainer's training loss (a rolling mean of 50 logged steps) and the validation loss on the held-out real dates at the start and at each checkpoint, with each checkpoint marked by its share of the passes and the reported one drawn solid. Development data only.](build/figures/si/progress-realdata.png){#fig-progress-realdata}
 
-![Progress of the real-data run from the fine-tuned model (`realdata-finetuned`) over its checkpoints, in the panels of @fig-progress-finetuned. Its German development scores are on data it trained on. Development data only.](build/figures/si/progress-realdata-finetuned.png){#fig-progress-realdata-finetuned}
+![Progress of the real-data run from the fine-tuned model (`realdata-finetuned`) over its checkpoints: the trainer's training loss (a rolling mean of 50 logged steps) and the validation loss on the held-out real dates at the start and at each checkpoint, with each checkpoint marked by its share of the passes and the reported one drawn solid. Development data only.](build/figures/si/progress-realdata-finetuned.png){#fig-progress-realdata-finetuned}
 
 ::: {#tbl-real-finetune}
 {{< include build/tables/si/real-finetune.md >}}

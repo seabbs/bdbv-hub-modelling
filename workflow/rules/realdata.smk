@@ -14,9 +14,8 @@
 # `[realdata_bdbv]`, `[realdata_sierra_leone]`), and each
 # checkpoint n<N> (thousandths of the training) is trained by `train_real` from the one before
 # (`finetune-real`, nowcastfoundation.finetune.realdata). Its checkpoints
-# are then scored, reported and staged by the rules every run takes
-# through the {run} wildcard (rules/score.smk, rules/report.smk,
-# rules/publish.smk); a real checkpoint is staged locally as
+# are then selected from and staged by the rules every run takes
+# through the {run} wildcard (rules/publish.smk); a real checkpoint is staged locally as
 # `checkpoint-<hash>`, and `task workflow:release-checkpoint
 # RUN=realdata` releases the reported one as `checkpoint-realdata`.
 #
@@ -26,8 +25,7 @@
 #
 # Target: `finetune_realdata` (task workflow:finetune-realdata, with
 # RUNS=<run> for a run other than `realdata`), which
-# trains every checkpoint, scores them on the German development half,
-# writes the run's tables and German report, selects the reported
+# trains every checkpoint, selects the reported
 # checkpoint (its lowest loss on the validation dates) and,
 # once selected, stages it locally. It uploads nothing; it is not part
 # of `all`.
