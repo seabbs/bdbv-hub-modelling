@@ -306,6 +306,7 @@ def test_the_card_plays_the_demo_s_video() -> None:
     opening = _card().partition("\n## ")[0]
     assert mc.VIDEO.startswith(f"{mc.DEMO}/resolve/main/")
     assert f'<source src="{mc.VIDEO}" type="video/mp4">' in opening
+    assert "https://samabbott.co.uk/bdbv-hub-modelling/demo/)" in opening
     # HTML needs a blank line around it to stay apart from the text.
     assert '\n\n<video controls width="100%">\n' in opening
     assert "\n</video>\n\n" in opening
