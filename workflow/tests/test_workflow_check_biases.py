@@ -90,6 +90,77 @@ def test_trained_biases_differ_between_layers_and_heads(
     assert got["shape"]["up"] == list(np.shape(values))
 
 
+def test_the_check_trains_with_the_run_s_own_options(check, monkeypatch):
+    # What the trainer rule gives the run, LoRA settings included.
+    from flowlib import runs
+
+    found = runs.resolve(runs.load_config(), {})
+    options = check["run_options"]
+    want = runs.trainer_options(found["finetuned"])
+    assert "--series-bias" in want
+    assert options("finetuned") == want
+    assert options("finetuned", biases=False) == runs.trainer_options(
+        found["nobiases"]
+    )
+    assert options("finetuned", size="tiny") == runs.trainer_options(
+        found["tiny-finetuned"]
+    )
+    given = runs.trainer_options
+    monkeypatch.setattr(
+        runs, "trainer_options", lambda run: f"{given(run)} --lora-new"
+    )
+    assert options("finetuned", size="tiny").endswith("--lora-new")
+
+
+def test_the_check_reads_a_variant_s_run(check):
+    from flowlib import runs, variants
+
+    cfg = variants.apply(runs.load_config(), "bias-heads", [])
+    run = runs.resolve(cfg, {})["bias-heads-tiny-per-head"]
+    got = check["run_options"]("tiny-per-head", "bias-heads")
+    assert got == runs.trainer_options(run)
+
+
+def test_a_run_not_in_the_config_is_refused(check):
+    with pytest.raises(ValueError, match="absent"):
+        check["run_options"]("absent")
+
+
+def test_a_checkpoint_s_lora_is_rebuilt_as_it_was_saved(tmp_path, check):
+    pytest.importorskip("chronos.chronos3")
+    pytest.importorskip("peft")
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packages/nowcastfoundation/tests"))
+    from chronos_toy import tiny_model
+    from peft import LoraConfig, get_peft_model
+
+    from nowcastfoundation import series_bias
+
+    def names(model):
+        return {n for n, p in model.named_parameters() if p.requires_grad}
+
+    model = tiny_model()
+    series_bias.attach(model)
+    config = LoraConfig(
+        r=3,
+        lora_alpha=6,
+        target_modules=r"encoder\.block\.\d+\.layer\.2\.mlp\.(wi|wo)",
+        modules_to_save=[series_bias.BIAS_MODULE],
+    )
+    saved = get_peft_model(model, config)
+    saved.save_pretrained(tmp_path / "ad")
+    got = check["as_saved"](tiny_model(), tmp_path / "ad")
+    assert names(got) == names(saved)
+    assert any(".mlp.wi.lora_A" in n for n in names(got))
+    assert series_bias.model_shape(got) == series_bias.model_shape(saved)
+    assert check["lora"](tmp_path / "ad") == {
+        "rank": 3,
+        "alpha": 6,
+        "layers": ["mlp.wi", "mlp.wo"],
+    }
+
+
 def test_the_check_s_parts_end_within_its_time_limit():
     script = SCRIPT.read_text()
     trained = [
