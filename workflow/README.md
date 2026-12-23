@@ -77,6 +77,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
 | `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the run, where it lives. |
 | `task workflow:setup` | Ready the checkout the run lives in. |
+| `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` | Bring finished simulation rounds to a new ROOT, where the run lives. |
 | `task workflow:clean` | Remove what can be remade under the run's ROOT, where it lives. |
 | `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
 | `task workflow:monitor` | Serve the job monitor. |
