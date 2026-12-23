@@ -1000,7 +1000,8 @@ It looks at how the run stands where it lives, and does what is left.
 
 - The controller records how it stands in `<ROOT>/logs/controller-state.json` (`flowlib.controllerstate`).
   It is `finished` only when a pass succeeded and a dry run after it plans nothing.
-- A controller that is killed, cancelled or out of time records no end.
+- A controller out of time is `restarting`, and live while its job is in the queue ([a run longer than 7 days](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/#a-run-longer-than-7-days)).
+- A controller that is killed or cancelled records no end.
   Its record says `running` with no such job or process, which is a stopped run.
 - A run whose controller left no record is judged by Slurm (`sacct`).
   Where that says nothing, the command says an earlier run left no record, and starts nothing without `RESTART=1`.

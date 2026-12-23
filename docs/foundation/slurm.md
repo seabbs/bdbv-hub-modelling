@@ -183,7 +183,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 
 | Job | Asks for | Partition |
 |---|---|---|
-| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned, and records how it ended in `<ROOT>/logs/controller-state.json` (`hpc.py controller`) | 1 core, 8 GB, 7 days | the site's default |
+| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned, and records how it ended in `<ROOT>/logs/controller-state.json` (`hpc.py controller`) | 1 core, 8 GB, 7 days, then [again](#a-run-longer-than-7-days) | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
 | Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once, from when its first segment's batches exist; it streams the later ones as they land | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
 | Wait for each checkpoint (`await_segment`), from when its segment's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |
@@ -200,6 +200,28 @@ A build that fails, or runs past 2 hours and is ended, keeps the last snapshot, 
 With a GPU kept for scoring (`HPC_SHARE=large`, the default), the run's GPU jobs in flight are its two GPUs: the trainer on one, the scoring and reference jobs in turn on the other.
 With none kept (`HPC_SHARE=normal`, or `SLURM_SCORE_GPUS=0`), they are at most half its jobs, queued for any free GPU, so the CPU jobs keep the rest.
 Precision `auto` picks bf16 on an A40.
+
+## A run longer than 7 days
+
+The controller job may run for 7 days.
+Half an hour before that, with work left, it ends its Snakemake and has Slurm put the same job back in the queue (`scontrol requeue`, `flowlib.controllerrestart`).
+The job keeps its id, `ROOT`, commit, target, `RUNS` and other options, and its log goes on in the same file.
+
+- It restarts at most 3 times.
+  After that the run is recorded as stopped, and `task workflow:train` carries it on.
+- It never restarts after it finished, failed or was stopped, nor when Slurm starts its job again for another reason, such as a failed node.
+- `task workflow:status` shows the restarts, and the jobs a restarted controller waits for.
+- `task workflow:stop` cancels the job whether it is queued or running, so nothing starts after it.
+- As it is one job, a job submitted to start after it (`singleton`, `afterany`) waits for its last restart to end.
+
+The restart cancels no job of the run.
+Snakemake cannot take up a job that an earlier Snakemake submitted, and would submit it again.
+So the restarted controller first waits for the run's jobs still queued or running to end, up to 3 days for a trainer.
+Until then no new job starts, so checkpoints that land are scored after the wait.
+A trainer that needs simulations not yet submitted gives up after 6 hours, and resumes from its last save after the wait.
+The controller then clears the lock the last one left and carries on.
+What the jobs finished is kept, and part of a file that a killed job left is made again.
+A checkpoint that is not saved whole stops the controller, for you to look at.
 
 ## On a shared cluster
 
