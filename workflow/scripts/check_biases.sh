@@ -3,7 +3,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
-#SBATCH --time=02:00:00
+#SBATCH --time=02:15:00
 #SBATCH --output=check-biases-%j.log
 # An optional diagnostic: training needs none of it. It checks the
 # attention biases on one GPU, on training blocks cut from simulations:
@@ -33,6 +33,8 @@
 #   tiny-train            tiny with biases to 20 simulations, then resumed
 #                         to 40
 #   tiny-reload           its biases, and its checkpoint against its state
+#   tiny-score            its checkpoint's and the base model's validation
+#                         loss and forecasts, by the scoring's own command
 #   saved-adapter         <adapter dir> against the group mask built whole
 #
 # For a trial run on a CPU: DEVICE=cpu, BIG=tiny and small STEPS,
@@ -144,6 +146,7 @@ check reload tiny-train "$FIRST"
 train tiny-train 12m "$TINY_BATCH" "$TINY_LIMIT" "$FIRST" \
   "${TINY[@]}" --until "$SECOND"
 check resumed tiny-train "$FIRST" "$SECOND"
+check score tiny-train "$SECOND"
 check adapter tiny-train "$ADAPTER"
 echo "$(date '+%F %T') done"
 cat "$OUT/results.jsonl"

@@ -6,6 +6,7 @@
     check_biases.py OUT limit RUN SERIES     its step of SERIES series, timed
     check_biases.py OUT reload RUN N         checkpoint N against the state
     check_biases.py OUT resumed RUN N M      the biases at N, then at M
+    check_biases.py OUT score RUN N          checkpoint N and base, scored
     check_biases.py OUT adapter RUN ADAPTER  a saved adapter's forecasts
 
 Each but the first appends one line to OUT/results.jsonl with `ok` and what it
@@ -33,6 +34,9 @@ BLOCKS = 12
 ROWS, CONTEXT, PATCHES = 8, 364, 3
 """A place's series, the steps of context and the output patches of the
 block timed at the limit (`limit_step`): a training block's most."""
+
+SCORED = ("base", "checkpoint", "validation", "validation-base")
+"""What the scoring check runs (evaluate_offloaded.py's subcommands)."""
 
 CLOSE = 1e-3
 """The largest difference allowed between two forecasts of one model with
@@ -166,6 +170,29 @@ def limit_step(
         if cuda
         else 0,
     }
+
+
+def score(run: Path, n: int, device: str) -> dict[str, Any]:
+    """Return whether checkpoint n and the base model score on `device`.
+
+    By the scoring jobs' own command (evaluate_offloaded.py): the
+    validation loss and forecasts of each. A command's failure is told
+    by the last line it wrote.
+    """
+    import subprocess
+
+    script = Path(__file__).with_name("evaluate_offloaded.py")
+    failed = {}
+    for what in SCORED:
+        done = subprocess.run(
+            [sys.executable, script, what, run / f"n{n}", "--device", device],
+            capture_output=True,
+            text=True,
+        )
+        if done.returncode:
+            said = done.stderr.strip().splitlines()
+            failed[what] = said[-1] if said else f"exit {done.returncode}"
+    return {"ok": not failed, "scored": list(SCORED), "failed": failed}
 
 
 def biases(adapter: Path) -> dict[str, Any]:
@@ -411,7 +438,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--device", default="cuda")
     parser.add_argument(
-        "check", choices=["speed", "limit", "reload", "resumed", "adapter"]
+        "check",
+        choices=["speed", "limit", "reload", "resumed", "score", "adapter"],
     )
     parser.add_argument("run")
     parser.add_argument("rest", nargs="*")
@@ -427,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
             got = reload(run, int(args.rest[0]), args.device)
         elif args.check == "resumed":
             got = resumed(run, *(int(n) for n in args.rest))
+        elif args.check == "score":
+            got = score(run, int(args.rest[0]), args.device)
         else:
             got = adapter_forecasts(run, Path(args.rest[0]), args.device)
     except Exception as error:  # each check's failure is its result

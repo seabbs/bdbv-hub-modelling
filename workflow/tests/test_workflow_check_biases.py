@@ -210,6 +210,6 @@ def test_the_check_s_parts_end_within_its_time_limit():
     ]
     checks = sum(line.startswith("check ") for line in script.splitlines())
     assert len(trained) == 4
-    assert "--time=02:00:00" in script
+    assert "--time=02:15:00" in script
     assert "limit 5m" in script
-    assert sum(trained) + 5 * checks < 120
+    assert sum(trained) + 5 * checks < 135
