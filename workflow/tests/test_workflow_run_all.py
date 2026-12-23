@@ -244,7 +244,9 @@ def test_other_options_finished_here_start_a_run(world):
 def test_it_starts_the_targets_train_does(world, monkeypatch, args, target):
     sent = []
     monkeypatch.setattr(hpc, "train", REAL_TRAIN)
-    monkeypatch.setattr(hpc, "submit", lambda t, *a: sent.append((t, a[-1])))
+    monkeypatch.setattr(
+        hpc, "submit", lambda t, *a: sent.append((t, a[-1])) or 0
+    )
     record = {
         **FINISHED["record"],
         "variant": "half-lr" if "--variant" in args else "",
@@ -261,7 +263,8 @@ def test_a_failed_paper_stage_is_said_and_nothing_made_here(world):
     said = str(e.value)
     assert "Training finished" in said
     assert "paper stage failed" in said
-    assert "task workflow:train TARGET=paper-development REF=r1" in said
+    # The run's own commit, as a branch may have moved since.
+    assert "task workflow:train TARGET=paper-development REF=abc" in said
     assert "/r/l.log" in said
     assert world.did == []
 
