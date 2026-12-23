@@ -7,6 +7,7 @@ Space's disk. A failure logs its type alone.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from functools import cache
 from html import escape
@@ -19,6 +20,7 @@ import plotly.graph_objects as go
 
 import chart
 import model
+import score
 import triangle
 
 log = logging.getLogger(__name__)
@@ -31,6 +33,13 @@ EXAMPLES = {
     "Simulated outbreak, weekly": "simulated-weekly",
     "German COVID-19 hospitalisations by age": "german-hospitalisations",
 }
+DATES = {
+    "simulated-daily": "2026-05-10",
+    "simulated-weekly": "2026-05-16",
+    "german-hospitalisations": "2021-12-01",
+}
+"""The nowcast date each example opens at, in the past of its last report."""
+
 REPO = "https://github.com/seabbs/bdbv-hub-modelling"
 
 ABOUT = """
@@ -44,33 +53,47 @@ This demo makes both with [Chronos-3](https://huggingface.co/amazon/chronos-3-ti
 **This is a research demo.**
 """
 
+OWN = """
+### Use your own data
+
+Upload or paste a CSV with these columns, dates as YYYY-MM-DD:
+`reference_date` (such as symptom onset), `report_date` and `count`. Add `location` for several places.
+
+**Do not give data that could identify anyone.** Your data are used in memory for each run and are not saved or logged.
+"""
+
 DATA = f"""
-Give a CSV with one row for each reference date and report date:
-
-- `reference_date`: when the case happened, such as symptom onset, as YYYY-MM-DD
-- `report_date`: when it was reported, as YYYY-MM-DD
-- `count`: a whole number
-- `location`: optional, for several places
-
-A count is either the new reports on that report date or the total reported by it, so choose which above.
+Give one row for each reference date and report date, with a whole number as its count.
+A count is either the new reports on that report date or the total reported by it, so choose which.
 A total can be left out when it has not changed, and either can go down when reports are corrected.
 
 If every reference date is on the same weekday, the data are read as weekly.
-The nowcast date is the last report date unless you choose an earlier one, so add a row with a count of 0 if nothing was reported that day.
-Limits: {triangle.MAX_PLACES} locations, {triangle.MAX_STEPS} days or weeks and {triangle.MAX_ROWS:,} rows.
+Add a row with a count of 0 if nothing was reported on the last day.
+Limits: {triangle.MAX_PLACES} locations at once, {triangle.MAX_STEPS} days or weeks up to the nowcast date and {triangle.MAX_ROWS:,} rows.
 
-**Do not give data that could identify anyone.**
-Your data are sent to this Space, used in memory for the one run and then dropped.
-They are not saved or logged.
+The browser sends your data to this Space, which holds them in memory while it reads them.
 """
+
+DAYS = pd.date_range("2026-01-01", periods=14)
+TEMPLATE = "\n".join(
+    ["reference_date,report_date,count"]
+    + [
+        f"{day.date()},{(day + pd.Timedelta(days=late)).date()},{count}"
+        for day in DAYS
+        for late, count in enumerate((6, 3, 1))
+        if day + pd.Timedelta(days=late) <= DAYS[-1]
+    ]
+    + [""]
+)
+"""A small file in the format read, to fill in."""
 
 NOTES = f"""
 **Reading the plot.**
 Filled points are dates whose reports are in, going by the reporting delays in the data.
 Hollow points are still filling in, and the blue nowcast covers them.
 The orange forecast starts after the nowcast date.
-With an earlier nowcast date, the model sees only what had been reported by then.
-The green diamonds show what was reported afterwards, and the most recent of those may still be filling in too.
+The model sees only what had been reported by the nowcast date.
+Green diamonds are the final counts, which it never sees.
 The darker band is the 50% interval and the lighter one the 90% interval.
 Nothing holds the nowcast at or above the count so far, so it can fall below it.
 
@@ -83,41 +106,39 @@ They were below the count already reported for 36% of weeks with Mini and 27% wi
 We turn off Chronos-3's symmetric averaging, which made the medians lower.
 
 **What is estimated.**
-Each date's count as it stands once reports have mostly settled (the delay by which 98% of dates have), so very late reports are left out.
+Each date's final count: the one reported by the delay at which 98% of cases are in, so very late reports are left out.
 Set the longest delay under Options to choose how far back the nowcast goes, as older dates are taken as settled.
-With several locations, the model reads them together but the results need not add up to a total.
+The results of several locations need not add up to a total.
 
 **Models.**
 [Tiny](https://huggingface.co/{model.CHECKPOINTS["tiny"].repo}) and [Mini](https://huggingface.co/{model.CHECKPOINTS["mini"].repo}) are LoRA adapters of Amazon's Chronos-3, all under Apache-2.0.
 The code is [on GitHub]({REPO}) under the MIT licence.
 
 **Examples.**
-The two outbreaks are simulated and were not used in training.
-The German data are COVID-19 hospitalisations as reported by 1 December 2021, from the Robert Koch Institute (CC BY 4.0) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub), cut to three age groups.
+The two outbreaks are simulated, were not used in training and were not chosen for how well they are forecast.
+The German data are COVID-19 hospitalisations as reported by 9 February 2022, from the Robert Koch Institute (CC BY 4.0) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub), cut to three age groups.
 """
 
 PICK = """
-(same, example, date, delay) => new Promise((resolve) => {
+(same, example) => new Promise((resolve) => {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = ".csv,text/csv,text/plain";
   input.id = "csv-file";
   input.style.display = "none";
-  const done = (text, note, from, kept) => {
+  const done = (text, note, from) => {
     input.remove();
-    resolve([text, note, from, ...kept]);
+    resolve([text, note, from]);
   };
-  const as = [date, delay];
-  input.addEventListener("cancel", () => done(same, "", example, as));
+  input.addEventListener("cancel", () => done(same, "", example));
   input.addEventListener("change", async () => {
     const file = input.files[0];
-    if (!file) return done(same, "", example, as);
+    if (!file) return done(same, "", example);
     if (file.size > LIMIT) {
       return done(same, "That file is too large: at most SIZE MB.",
-        example, as);
+        example);
     }
-    done(await file.text(), "File read. Press Run.", null,
-      ["", null]);
+    done(await file.text(), "", null);
   });
   document.body.appendChild(input);
   input.click();
@@ -127,28 +148,18 @@ PICK = """
 )
 """Read a file in the browser into the text box."""
 
-TYPED = """
-(...inputs) => {
-  const box = document.querySelector("#nowcast-date input");
-  if (box) inputs[DATE] = box.value;
-  return inputs;
-}
-"""
-"""Send the nowcast date as typed: the field keeps the last date it could
-read, so another would be run without a word."""
-
 SAVE = """
 (text) => {
   if (!text) { alert("There is no result to download yet."); return; }
   const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "nowcast-quantiles.csv";
+  link.download = "NAME";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 """
-"""Save the quantiles from the browser."""
+"""Save a text from the browser as the file NAME."""
 
 CSS = """
 .gradio-container { max-width: 1280px !important; margin: 0 auto !important; }
@@ -161,7 +172,8 @@ GPU_BUSY = {
 }
 """What to say when ZeroGPU gives no GPU, by its error's type."""
 
-Result = tuple[str, go.Figure | None, pd.DataFrame | None, str]
+Result = tuple[str, go.Figure | None, str, pd.DataFrame | None, str]
+"""The message, plot, check against the final counts, table and CSV."""
 
 
 @cache
@@ -177,13 +189,6 @@ def example(name: str, counts: str = NEW) -> str:
     return rows.to_csv(index=False)
 
 
-def choose(chosen: str, counts: str) -> tuple[Any, ...]:
-    """Return an example's text, with the settings of other data cleared."""
-    text = example(EXAMPLES[chosen], counts)
-    last = triangle.latest(text)
-    return text, "", None, last, last
-
-
 def reformat(text: str, chosen: str | None, counts: str) -> str:
     """Return an unedited example with its counts as asked, else `text`."""
     if chosen is None:
@@ -193,21 +198,10 @@ def reformat(text: str, chosen: str | None, counts: str) -> str:
     return example(name, counts) if unedited else text
 
 
-def nowcast_date(text: str, date: str | None, filled: str | None) -> str | None:
-    """Return the nowcast date to show for the data.
-
-    `filled` is the date last filled in for the visitor. While they keep
-    it, the date follows the data's last report date.
-    """
-    if date and date != filled:
-        return date
-    return triangle.latest(text or "")
-
-
 def summary(table: pd.DataFrame, tri: triangle.Triangle) -> pd.DataFrame:
     """Return the table shown: each date's median and intervals.
 
-    With an earlier nowcast date, also what was reported afterwards.
+    With any final counts known, those too, blank where they are not.
     """
     wide = table.pivot(
         index=["location", "reference_date", "type"],
@@ -229,10 +223,10 @@ def summary(table: pd.DataFrame, tri: triangle.Triangle) -> pd.DataFrame:
             "90% interval": interval(0.05, 0.95),
         }
     ).reset_index()
-    if tri.later is not None:
-        counts = tri.later.unstack().swaplevel()
+    if tri.final is not None:
+        counts = tri.final.unstack().swaplevel()
         at = pd.MultiIndex.from_frame(out[["reference_date", "location"]])
-        out[f"Reported by {triangle.said(tri.latest)}"] = [
+        out["Final count"] = [
             "" if pd.isna(c) else f"{c:,.0f}" for c in counts.reindex(at)
         ]
     out["reference_date"] = out["reference_date"].dt.strftime("%Y-%m-%d")
@@ -254,11 +248,6 @@ def _said(tri: triangle.Triangle, table: pd.DataFrame) -> str:
         f"had been reported by {said(tri.cutoff)}. "
         f"Forecast to {said(table['reference_date'].max())}."
     ]
-    if tri.later is not None:
-        lines[0] += (
-            " The green diamonds are the counts reported by "
-            f"{said(tri.latest)}."
-        )
     if tri.step == "week":
         lines[0] += " The data were read as weekly."
     return "\n\n".join(
@@ -271,17 +260,116 @@ def _whole(value: float | None) -> int | None:
     return int(value) if value is not None and value == int(value) else None
 
 
+def _data(text: str) -> str:
+    """Return the text's fingerprint, to tell one set of data from another."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@cache
+def _opening() -> dict[str, str]:
+    """Return the date each example's text opens at, in both formats."""
+    return {
+        _data(example(name, counts)): date
+        for name, date in DATES.items()
+        for counts in (NEW, TOTAL)
+    }
+
+
+def _problem(err: triangle.InputError) -> str:
+    which = "settings" if isinstance(err, triangle.SettingError) else "data"
+    return f"**Please check the {which}.** {escape(str(err))}"
+
+
+def loaded(text: str, counts: str) -> str:
+    """Say what was read from the data, before a run."""
+    try:
+        has = triangle.look(text)
+        tri = triangle.read(text, counts == TOTAL)
+    except triangle.InputError as err:
+        return _problem(err)
+    n = len(has.places)
+    where = ""
+    if has.places != [triangle.ONE_PLACE]:
+        names = ", ".join(escape(p[:40]) for p in has.places[:10])
+        more = f" and {n - 10} more" if n > 10 else ""
+        where = f"{n} location{'s' if n > 1 else ''} ({names}{more}), "
+    said = triangle.said
+    line = (
+        f"**Data read:** {where}{'weekly' if has.step == 'week' else 'daily'}, "
+        f"reference dates {said(has.first)} to {said(has.last)}, reports to "
+        f"{said(has.cutoff)}. Counts read as "
+        + (
+            "running totals by each report date."
+            if counts == TOTAL
+            else "new reports on each report date."
+        )
+    )
+    notes = [n for n in tri.notes if "look like" in n]
+    return "\n\n".join([line, *(f"**Note.** {n}" for n in notes)])
+
+
+def sync(
+    text: str | None,
+    counts: str,
+    date: str | None,
+    places: list[str] | None,
+    delay: float | None,
+    held: str | None,
+) -> tuple[Any, ...]:
+    """Return the settings to show for the data, and what was read.
+
+    `held` is the fingerprint of the data the settings are for. Settings
+    chosen for other data are dropped, never carried over.
+    """
+    text = text or ""
+    now = _data(text)
+    kept = held == now
+    try:
+        has = triangle.look(text)
+    except triangle.InputError as err:
+        none = gr.update(choices=[], value=None)
+        return none, none, None, now, _problem(err)
+    if not kept:
+        last = has.dates[-1] if has.dates else None
+        date = _opening().get(now, last)
+        places, delay = has.places[: triangle.MAX_PLACES], None
+    several = has.places != [triangle.ONE_PLACE]
+    many = len(has.places) > triangle.MAX_PLACES
+    info = "These data have one location."
+    if many:
+        info = (
+            f"These data have {len(has.places)} locations. The model reads "
+            f"at most {triangle.MAX_PLACES}, and only those chosen are read."
+        )
+    elif several:
+        info = (
+            "The model always reads all of them together, so choosing fewer "
+            "does not change the numbers of those left."
+        )
+    return (
+        gr.update(choices=has.dates, value=date),
+        gr.update(
+            choices=has.places, value=places, info=info, interactive=several
+        ),
+        delay,
+        now,
+        loaded(text, counts),
+    )
+
+
 def run(
     text: str,
     counts: str,
     weeks: float | None,
     size: str,
     date: str | None = None,
+    places: list[str] | None = None,
     delay: float | None = None,
 ) -> Result:
-    """Return the message, plot, table and CSV of one run."""
+    """Return the message, plot, check, table and CSV of one run."""
     try:
-        tri = triangle.read(text or "", counts == TOTAL, date)
+        tri = triangle.read(text or "", counts == TOTAL, date, places)
+        shown = tri if places is None else triangle.pick(tri, places)
         ahead = _whole(weeks)
         if ahead is None or not 1 <= ahead <= model.MAX_WEEKS:
             raise triangle.SettingError(
@@ -294,21 +382,16 @@ def run(
             )
         ahead *= 1 if tri.step == "week" else 7
         table = model.forecast(tri, ahead, SIZES[size], _whole(delay))
+        table = table[table["location"].isin(shown.places)]
         return (
-            _said(tri, table),
-            chart.draw(tri, table),
-            summary(table, tri),
+            _said(shown, table),
+            chart.draw(shown, table),
+            score.verdict(shown, table),
+            summary(table, shown),
             table.to_csv(index=False, date_format="%Y-%m-%d"),
         )
     except triangle.InputError as err:
-        settings = isinstance(err, triangle.SettingError)
-        which = "settings" if settings else "data"
-        return (
-            f"**Please check the {which}.** {escape(str(err))}",
-            None,
-            None,
-            "",
-        )
+        return _problem(err), None, "", None, ""
     except Exception as err:
         # The error's text can hold the data, so only its type is logged.
         kind = (
@@ -316,74 +399,115 @@ def run(
         )
         log.error("a run failed: %s", kind)
         if kind in GPU_BUSY:
-            return GPU_BUSY[kind], None, None, ""
+            return GPU_BUSY[kind], None, "", None, ""
         return (
             "**Something went wrong** and there is no result. Please "
             f"[open an issue]({REPO}/issues) without attaching your data.",
             None,
+            "",
             None,
             "",
         )
 
 
 def submit(
-    text: str,
+    text: str | None,
     counts: str,
     weeks: float | None,
     size: str,
     date: str | None,
+    places: list[str] | None,
     delay: float | None,
-    filled: str | None,
+    held: str | None,
 ) -> tuple[Any, ...]:
-    """Return `run`'s results, the nowcast date used and the date filled in."""
-    date = nowcast_date(text, date, filled)
-    latest = triangle.latest(text or "")
-    return *run(text, counts, weeks, size, date, delay), date, latest
+    """Return `run`'s results, then the settings shown, as `sync` gives."""
+    settings = sync(text, counts, date, places, delay, held)
+    if held != settings[3]:
+        date, places = (s.get("value") for s in settings[:2])
+        delay = settings[2]
+    return *run(text or "", counts, weeks, size, date, places, delay), *settings
 
 
-def refresh(text: str, date: str | None, filled: str | None) -> tuple[Any, ...]:
-    """Return the nowcast date to show for edited data, and that filled in."""
-    return nowcast_date(text, date, filled), triangle.latest(text or "")
+def switch(
+    text: str,
+    chosen: str | None,
+    counts: str,
+    date: str | None,
+    places: list[str] | None,
+    delay: float | None,
+    held: str | None,
+) -> tuple[Any, ...]:
+    """Return the data as the counts are now said to be, and `sync`'s."""
+    new = reformat(text, chosen, counts)
+    # The same data in the other format, so its settings still hold.
+    held = _data(new) if held == _data(text) else held
+    return new, *sync(new, counts, date, places, delay, held)
 
 
 def build() -> gr.Blocks:
     """Return the page, showing the first example's run."""
-    first = next(iter(EXAMPLES.values()))
+    first = example(next(iter(EXAMPLES.values())))
+    start = sync(first, NEW, None, None, None, None)
     # On ZeroGPU a run needs a visitor's GPU time, so none is made here.
-    message, figure, table, quantiles = (
-        ("Press Run to nowcast the example.", None, None, "")
+    message, figure, check, table, quantiles = (
+        ("Press Run to nowcast the example.", None, "", None, "")
         if model.ZERO
-        else run(example(first), NEW, 2, "Tiny")
+        else run(first, NEW, 2, "Tiny", start[0]["value"])
     )
     with gr.Blocks(
         title="Nowcast a reporting triangle", analytics_enabled=False
     ) as page:
         gr.Markdown(ABOUT)
         with gr.Row():
-            with gr.Column(scale=2, min_width=320):
+            with gr.Column(min_width=320), gr.Group():
+                gr.Markdown("### Try an example", container=True)
                 chosen = gr.Dropdown(
                     list(EXAMPLES),
                     value=next(iter(EXAMPLES)),
-                    label="Start from an example",
+                    label="Example",
                 )
-                pick = gr.Button("Choose a CSV file")
-                picked = gr.Markdown()
+            with gr.Column(min_width=320), gr.Group():
+                gr.Markdown(OWN, container=True)
+                with gr.Row():
+                    upload = gr.Button("Upload a CSV file", variant="primary")
+                    template = gr.Button("Download a template")
+                picked = gr.Markdown(container=False)
                 data = gr.Textbox(
-                    example(first),
-                    label="Data (CSV), which you can edit or paste over",
-                    lines=9,
-                    max_lines=9,
+                    first,
+                    label="Or paste it here, over the data in use",
+                    lines=4,
+                    max_lines=4,
                     elem_id="csv-text",
                 )
+                with gr.Accordion("Data format and limits", open=False):
+                    gr.Markdown(DATA)
+        read = gr.Markdown(start[4], elem_id="read")
+        with gr.Row():
+            with gr.Column(scale=2, min_width=320):
+                # Any value is let through, to be checked by `run`: Gradio
+                # logs the choices, here the visitor's, on a wrong one.
+                free: dict[str, Any] = {"allow_custom_value": True}
                 counts = gr.Radio(
                     [NEW, TOTAL], value=NEW, label="What the counts are"
                 )
-                date = gr.DateTime(
-                    triangle.latest(example(first)),
-                    include_time=False,
-                    type="string",
+                date = gr.Dropdown(
+                    start[0]["choices"],
+                    value=start[0]["value"],
                     label="Nowcast date",
+                    info="Report dates with enough data before them. Type to "
+                    "search.",
                     elem_id="nowcast-date",
+                    **free,
+                )
+                places = gr.Dropdown(
+                    start[1]["choices"],
+                    value=start[1]["value"],
+                    label="Locations",
+                    info=start[1]["info"],
+                    interactive=start[1]["interactive"],
+                    multiselect=True,
+                    elem_id="locations",
+                    **free,
                 )
                 weeks = gr.Slider(
                     1,
@@ -408,11 +532,10 @@ def build() -> gr.Blocks:
                         "from the data.",
                     )
                 go_button = gr.Button("Run", variant="primary")
-                with gr.Accordion("Data format, limits and privacy"):
-                    gr.Markdown(DATA)
             with gr.Column(scale=5, min_width=480):
                 said = gr.Markdown(message)
                 plot = gr.Plot(figure, show_label=False)
+                checked = gr.Markdown(check, elem_id="checked")
                 save = gr.Button("Download quantiles (CSV)")
                 with gr.Accordion("Table", open=False):
                     shown = gr.Dataframe(
@@ -420,28 +543,43 @@ def build() -> gr.Blocks:
                     )
                 gr.Markdown(NOTES)
         out = gr.Textbox(quantiles, visible="hidden")
-        filled = gr.Textbox(triangle.latest(example(first)), visible="hidden")
-        inputs = [data, counts, weeks, size, date, delay, filled]
-        outputs = [said, plot, shown, out, date, filled]
+        blank = gr.Textbox(TEMPLATE, visible="hidden")
+        held = gr.Textbox(start[3], visible="hidden")
+        settings = [date, places, delay, held]
+        synced = [*settings, read]
+        inputs = [data, counts, weeks, size, *settings]
+        outputs = [said, plot, checked, shown, out, *synced]
         private: dict[str, Any] = {"api_visibility": "private"}
-        pick.click(
-            None,
-            [data, chosen, date, delay],
-            [data, picked, chosen, date, delay],
-            js=PICK,
+        refresh = {
+            "fn": sync,
+            "inputs": [data, counts, *settings],
+            "outputs": synced,
             **private,
-        ).then(refresh, [data, date, filled], [date, filled], **private)
-        data.blur(refresh, [data, date, filled], [date, filled], **private)
-        save.click(None, out, None, js=SAVE, **private)
+        }
+        upload.click(
+            None, [data, chosen], [data, picked, chosen], js=PICK, **private
+        ).then(**refresh)
+        data.blur(**refresh)
         chosen.input(
-            choose,
+            lambda name, counts: (example(EXAMPLES[name], counts), ""),
             [chosen, counts],
-            [data, picked, delay, date, filled],
+            [data, picked],
             **private,
         ).then(submit, inputs, outputs, **private)
-        counts.input(reformat, [data, chosen, counts], data, **private)
-        typed = TYPED.replace("DATE", str(inputs.index(date)))
-        go_button.click(submit, inputs, outputs, js=typed, **private)
+        counts.input(
+            switch,
+            [data, chosen, counts, *settings],
+            [data, *synced],
+            **private,
+        )
+        go_button.click(submit, inputs, outputs, **private)
+        for button, text, name in (
+            (save, out, "nowcast-quantiles.csv"),
+            (template, blank, "reporting-triangle-template.csv"),
+        ):
+            button.click(
+                None, text, None, js=SAVE.replace("NAME", name), **private
+            )
     page.queue(max_size=20, default_concurrency_limit=1)
     return page
 

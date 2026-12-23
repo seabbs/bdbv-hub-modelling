@@ -7,10 +7,13 @@ the person who gave the data and nowhere else.
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
+
+from nowcastfoundation.finetune import truth_delay_days
 
 COLUMNS = ("reference_date", "report_date", "count")
 
@@ -71,10 +74,16 @@ class Triangle:
         The last report date used, on or before the nowcast date.
     latest : pandas.Timestamp
         The last report date in the data.
-    later : pandas.DataFrame or None
-        If `cutoff` is before `latest`, the count of each date (rows, to
-        the last in the data) and place (columns) reported by `latest`.
-        It is for showing alone and is never given to the model.
+    final : pandas.DataFrame or None
+        The final count of each date (rows) and place (columns), None if
+        there are none to know: the count reported within `settles` days
+        of the date, which the model was trained to forecast. From the
+        first date not yet settled at `cutoff` to the last settled by
+        `latest`. It is for checking alone and is never given to the
+        model.
+    settles : int or None
+        Days by which 98% of cases are reported, over all the data
+        (`truth_delay_days`); None if the data are too short to tell.
     """
 
     step: str
@@ -85,7 +94,33 @@ class Triangle:
     notes: list[str]
     cutoff: pd.Timestamp | None = None
     latest: pd.Timestamp | None = None
-    later: pd.DataFrame | None = None
+    final: pd.DataFrame | None = None
+    settles: int | None = None
+
+
+@dataclass(frozen=True)
+class Loaded:
+    """What data hold, before a run.
+
+    Attributes
+    ----------
+    step : str
+        `day` or `week`.
+    places : list of str
+        The locations, sorted.
+    dates : list of str
+        The nowcast dates to choose from: the report dates with enough
+        history and no more than the model takes.
+    first, last, cutoff : pandas.Timestamp
+        The first and last reference dates, and the last report date.
+    """
+
+    step: str
+    places: list[str]
+    dates: list[str]
+    first: pd.Timestamp
+    last: pd.Timestamp
+    cutoff: pd.Timestamp
 
 
 def said(date: pd.Timestamp) -> str:
@@ -173,11 +208,6 @@ def _rows(table: pd.DataFrame) -> pd.DataFrame:
             raise InputError(
                 f"The location in row {_first(place == '')} is blank."
             )
-    if place.nunique() > MAX_PLACES:
-        raise InputError(
-            f"There are {place.nunique()} locations. The demo takes at most "
-            f"{MAX_PLACES} locations."
-        )
     return pd.DataFrame(
         {
             "place": place,
@@ -188,12 +218,60 @@ def _rows(table: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def latest(text: str) -> str | None:
-    """Return the data's last report date, None if they cannot be read."""
-    try:
-        return str(_rows(_table(text))["report"].max().date())
-    except InputError:
-        return None
+def _width(rows: pd.DataFrame) -> int:
+    """Return the days in a step: 7 if every date is on one weekday."""
+    days = (rows["reference"] - rows["reference"].min()).dt.days
+    return 7 if (days > 0).any() and not (days % 7).any() else 1
+
+
+def look(text: str) -> Loaded:
+    """Return what the data hold, or raise `InputError`."""
+    rows = _rows(_table(text))
+    width = _width(rows)
+    first, end = rows["reference"].min(), rows["report"].max()
+    reports = pd.DatetimeIndex(rows["report"].drop_duplicates().sort_values())
+    steps = (reports - first).days // width + 1
+    reports = reports[(steps >= MIN_STEPS) & (steps <= MAX_STEPS)]
+    return Loaded(
+        "week" if width == 7 else "day",
+        sorted(rows["place"].unique()),
+        [str(d.date()) for d in reports],
+        first,
+        rows["reference"].max(),
+        end,
+    )
+
+
+def pick(tri: Triangle, places: Sequence[str]) -> Triangle:
+    """Return the triangle of some of its places, to show."""
+    at = [i for i, p in enumerate(tri.places) if p in places]
+    if not at:
+        raise SettingError("Choose at least one location.")
+    kept = [tri.places[i] for i in at]
+    return replace(
+        tri,
+        places=kept,
+        reported=tri.reported[at],
+        partial=tri.partial[at],
+        final=None if tri.final is None else tri.final[kept],
+    )
+
+
+def _chosen(rows: pd.DataFrame, places: Sequence[str] | None) -> pd.DataFrame:
+    """Return the rows the model reads: all, or those of ten places."""
+    held = sorted(rows["place"].unique())
+    if len(held) <= MAX_PLACES:
+        return rows
+    chosen = held[:MAX_PLACES] if places is None else list(places)
+    if len(chosen) > MAX_PLACES:
+        raise SettingError(
+            f"The model reads at most {MAX_PLACES} locations. Choose "
+            f"{MAX_PLACES} or fewer of the {len(held)}."
+        )
+    rows = rows[rows["place"].isin(chosen)]
+    if rows.empty:
+        raise SettingError("Choose at least one location.")
+    return rows
 
 
 def _cutoff(
@@ -281,7 +359,10 @@ def _check_totals(rows: pd.DataFrame, cumulative: bool) -> None:
 
 
 def read(
-    text: str, cumulative: bool = False, date: str | None = None
+    text: str,
+    cumulative: bool = False,
+    date: str | None = None,
+    places: Sequence[str] | None = None,
 ) -> Triangle:
     """Read a reporting triangle from CSV text.
 
@@ -300,6 +381,10 @@ def read(
     date : str, optional
         The nowcast date, as YYYY-MM-DD: the triangle holds only what had
         been reported by then. The last report date by default.
+    places : sequence of str, optional
+        The locations to read from data with over `MAX_PLACES`, the first
+        of them by default. Data with fewer are read whole, as the model
+        reads the locations together.
 
     Returns
     -------
@@ -313,9 +398,10 @@ def read(
         If the data are not a reporting triangle or are over a limit.
     """
     rows = _rows(_table(text))
-    days = (rows["reference"] - rows["reference"].min()).dt.days
-    weekly = bool((days > 0).any()) and not (days % 7).any()
-    width, step = (7, "week") if weekly else (1, "day")
+    width = _width(rows)
+    weekly = width == 7
+    step = "week" if weekly else "day"
+    rows = _chosen(rows, places)
     cutoff, notes = _cutoff(rows, date, width)
     notes += _checked(rows, cumulative)
     if weekly and ((rows["report"] - rows["reference"]).dt.days % 7).any():
@@ -344,15 +430,15 @@ def read(
             f"The dates span {n} {step}{'s' if n > 1 else ''}. The model "
             f"needs at least {MIN_STEPS}."
         )
-    places = sorted(rows["place"].unique())
-    absent = sorted(set(everything["place"]) - set(places))
+    held = sorted(rows["place"].unique())
+    absent = sorted(set(everything["place"]) - set(held))
     if absent:
         notes.append(
             f"Nothing had been reported by {said(cutoff)} in "
             f"{', '.join(absent)}, so there is no nowcast there."
         )
-    place = rows["place"].map({p: i for i, p in enumerate(places)})
-    new = np.zeros((len(places), n, n))
+    place = rows["place"].map({p: i for i, p in enumerate(held)})
+    new = np.zeros((len(held), n, n))
     np.add.at(new, (place, rows["t"], rows["r"] - rows["t"]), rows["count"])
     total = new.cumsum(axis=2)
     t, d = np.indices((n, n))
@@ -369,25 +455,52 @@ def read(
     released[rows["r"].unique()] = True
     partial = np.where(released[t + d] & (t + d <= last), total, np.nan)
     dates = pd.date_range(first, periods=n, freq=f"{width}D")
-    later = None
-    if cutoff < end:
-        later = _later(everything, places, first, width)
+    settles = _settles(everything)
+    final = None
+    if cutoff < end and settles is not None:
+        final = _final(everything, held, first, width, cutoff, settles)
     return Triangle(
-        step, places, dates, reported, partial, notes, cutoff, end, later
+        step,
+        held,
+        dates,
+        reported,
+        partial,
+        notes,
+        cutoff,
+        end,
+        final,
+        settles,
     )
 
 
-def _later(
-    rows: pd.DataFrame, places: list[str], first: pd.Timestamp, width: int
+def _settles(rows: pd.DataFrame) -> int | None:
+    """Return the days by which 98% of cases are reported, if seen."""
+    counts = rows.rename(
+        columns={"reference": "reference_date", "report": "report_date"}
+    )
+    try:
+        return truth_delay_days(counts)
+    except ValueError:  # No case is old enough to have seen every delay.
+        return None
+
+
+def _final(
+    rows: pd.DataFrame,
+    places: list[str],
+    first: pd.Timestamp,
+    width: int,
+    cutoff: pd.Timestamp,
+    settles: int,
 ) -> pd.DataFrame:
-    """Return each date's count by the data's last report, by place."""
-    # The model forecasts weeks, not years, so later dates need no room.
-    steps = min(int(rows["r"].max()) + 1, 2 * MAX_STEPS)
+    """Return the counts reported by `settles` days after each date."""
+    wait = pd.Timedelta(days=settles)
+    dates = pd.date_range(first, rows["report"].max() - wait, freq=f"{width}D")
+    dates = dates[dates + wait > cutoff]
+    rows = rows[rows["report"] <= rows["reference"] + wait]
     wide = rows.pivot_table(
-        index="t", columns="place", values="count", aggfunc="sum"
-    ).reindex(index=range(steps), columns=places, fill_value=0.0)
-    wide.index = pd.date_range(first, periods=steps, freq=f"{width}D")
-    return wide.fillna(0.0)
+        index="reference", columns="place", values="count", aggfunc="sum"
+    )
+    return wide.reindex(index=dates, columns=places).fillna(0.0)
 
 
 def _falls(rows: pd.DataFrame) -> float | None:

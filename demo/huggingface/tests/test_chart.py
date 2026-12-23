@@ -78,7 +78,9 @@ def test_the_final_counts_are_drawn_over_the_nowcast_and_forecast(drawn):
     final = pd.DataFrame(900.0, index=dates, columns=tri.places)
     final.iloc[4] = np.nan
     figure = chart.draw(replace(tri, final=final), table)
-    (key,) = [t for t in figure.data if t.name == "Final count" and t.showlegend]
+    (key,) = [
+        t for t in figure.data if t.name == "Final count" and t.showlegend
+    ]
     # The nowcast and forecast dates that have settled, and no others.
     assert pd.Timestamp(key.x[0]) == tri.dates[-10]
     assert pd.Timestamp(key.x[-1]) == table["reference_date"].max()

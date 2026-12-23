@@ -15,8 +15,8 @@ INK, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#ffffff"
 COLOURS = {"nowcast": "#2a78d6", "forecast": "#eb6834"}
 """The first two slots of the repository's categorical palette."""
 
-LATER = "#1baf7a"
-"""Counts reported after the nowcast date, the palette's third slot."""
+FINAL = "#1baf7a"
+"""Final counts, the palette's third slot."""
 
 BANDS = ((0.05, 0.95, "90% interval", 0.18), (0.25, 0.75, "50% interval", 0.38))
 PANEL = 380
@@ -33,8 +33,7 @@ def _hover(
     counts: dict[pd.Timestamp, float],
     wide: pd.DataFrame,
     last: pd.Timestamp,
-    later: pd.Series,
-    name: str,
+    final: pd.Series,
 ) -> str:
     """Return what is known and estimated of one date."""
     lines = [f"<b>{said(date)}</b>"]
@@ -48,8 +47,8 @@ def _hover(
             f"50% interval: {q[0.25]:,.0f} to {q[0.75]:,.0f}",
             f"90% interval: {q[0.05]:,.0f} to {q[0.95]:,.0f}",
         ]
-    if date in later.index:
-        lines.append(f"{name}: {later[date]:,.0f}")
+    if date in final.index:
+        lines.append(f"Final count: {final[date]:,.0f}")
     return "<br>".join(lines)
 
 
@@ -97,7 +96,7 @@ def _place(
     settled = dates < wide.index[0]
     for mask, label, fill in (
         (settled, "Reported, settled", INK),
-        (~settled, "Reported so far, still filling in", SURFACE),
+        (~settled, "Reported by the nowcast date, still filling in", SURFACE),
     ):
         figure.add_scatter(
             x=dates[mask],
@@ -115,24 +114,23 @@ def _place(
             **key,
             **at,
         )
-    later, name = pd.Series(dtype=float), ""
-    if tri.later is not None:
-        later = tri.later[tri.places[i]]
-        later = later[later.index.isin(wide.index)]
-        name = f"Reported by {said(tri.latest)}"
+    final = pd.Series(dtype=float)
+    if tri.final is not None:
+        final = tri.final[tri.places[i]].dropna()
+        final = final[final.index.isin(wide.index)]
         figure.add_scatter(
-            x=later.index,
-            y=later,
+            x=final.index,
+            y=final,
             mode="markers",
             marker={
-                "color": LATER,
+                "color": FINAL,
                 "symbol": "diamond",
                 "size": 7,
                 "line": {"color": SURFACE, "width": 1},
             },
             hoverinfo="skip",
-            name=name,
-            legendgroup="later",
+            name="Final count",
+            legendgroup="final",
             **key,
             **at,
         )
@@ -143,12 +141,14 @@ def _place(
         y=wide[0.5].reindex(shown).fillna(pd.Series(counts, dates)),
         mode="markers",
         marker={"opacity": 0, "size": 12},
-        customdata=[_hover(d, known, wide, last, later, name) for d in shown],
+        customdata=[_hover(d, known, wide, last, final) for d in shown],
         hovertemplate="%{customdata}<extra></extra>",
         showlegend=False,
         **at,
     )
-    top = max(counts.max(), wide[0.95].max(), later.max() if name else 0, 1)
+    top = max(
+        counts.max(), wide[0.95].max(), final.max() if len(final) else 0, 1
+    )
     title = f"Count per {tri.step}"
     if tri.places != [ONE_PLACE]:
         title = f"{escape(tri.places[i][:40])}<br>{title}"

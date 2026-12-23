@@ -13,11 +13,12 @@ past every round used to train, validate or test. GERMAN_CSV is
 the hub's COVID-19_hospitalizations.csv, which `nowcastgermany fetch`
 downloads (Robert Koch Institute, CC BY 4.0).
 
-Each simulated example stops on the first date (weekly, the first
-Saturday) by which half its outbreak's cases have a reference date. The
-two outbreaks were picked for their size and reporting, not for how well
-they are forecast. The German example stops at a nowcast
-date in the benchmark's development half.
+Each example goes on past the date the page opens at (`app.DATES`), so the
+final counts are there to check against. For a simulated outbreak that is
+the first date (weekly, the first Saturday) by which half its cases have a
+reference date. The two outbreaks were picked for their size and reporting,
+not for how well they are forecast. The German example ends on the last day
+of the benchmark's development half.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ WEEKLY = f"{SEED}-0013-1"
 """One place, reported weekly over about six weeks, its days summed here."""
 
 GERMAN_AGES = ("35-59", "60-79", "80+")
-GERMAN_DATES = ("2021-08-02", "2021-12-01")
+GERMAN_DATES = ("2021-08-02", "2022-02-09")
 """The first reference date and the last report date."""
 
 SPLIT_DATE = "2022-02-10"
@@ -49,7 +50,7 @@ OUT = Path(__file__).parent / "examples"
 
 
 def simulated(folder: Path, outbreak: str, weekly: bool) -> pd.DataFrame:
-    """Return one simulated outbreak, stopped at half its cases."""
+    """Return one simulated outbreak, all its reports."""
     rows = pd.read_csv(folder / f"counts-{SEED}.csv.gz", parse_dates=DATES)
     rows = rows[rows["outbreak"] == outbreak]
     if weekly:
@@ -57,10 +58,7 @@ def simulated(folder: Path, outbreak: str, weekly: bool) -> pd.DataFrame:
             # The Saturday the week ends on.
             days = (5 - rows[column].dt.day_of_week) % 7
             rows[column] = rows[column] + pd.to_timedelta(days, unit="D")
-    rows = rows.groupby(DATES, as_index=False)["count"].sum()
-    cases = rows.groupby("reference_date")["count"].sum().cumsum()
-    stop = cases.index[cases >= cases.iloc[-1] / 2][0]
-    return rows[rows["report_date"] <= stop]
+    return rows.groupby(DATES, as_index=False)["count"].sum()
 
 
 def german(path: Path) -> pd.DataFrame:

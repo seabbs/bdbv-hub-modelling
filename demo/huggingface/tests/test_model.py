@@ -266,9 +266,7 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
     from nowcastfoundation import forecaster as fc
 
     folder = Path(model.__file__).parent / "examples"
-    tri = tr.read(
-        (folder / f"{name}.csv").read_text(), date=app.DATES[name]
-    )
+    tri = tr.read((folder / f"{name}.csv").read_text(), date=app.DATES[name])
     ahead = 3
     model.forecast(tri, ahead=ahead, size="tiny")
     ((block, _),) = seen

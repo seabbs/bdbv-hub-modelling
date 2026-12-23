@@ -35,8 +35,8 @@ EXAMPLE = app.example("simulated-daily")
 
 @pytest.mark.usefixtures("quick")
 def test_a_run_gives_a_plot_a_table_and_a_csv():
-    message, figure, table, text = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    assert "10 May 2026" in message
+    message, figure, _, table, text = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    assert "13 August 2026" in message
     assert figure.data
     # Three nowcast days and two weeks ahead.
     assert len(table) == 17
@@ -65,40 +65,119 @@ def test_an_example_of_totals_runs_as_the_same_counts_do():
 
 
 @pytest.mark.usefixtures("quick")
-def test_an_earlier_nowcast_date_shows_what_was_reported_afterwards():
-    message, figure, table, _ = app.run(
+def test_the_final_counts_are_shown_with_the_check_and_the_table():
+    _, figure, check, table, _ = app.run(
         EXAMPLE, app.NEW, 2, "Tiny", "2026-04-20"
     )
-    assert "20 April 2026" in message
-    assert "reported by 10 May 2026" in message
-    column = table["Reported by 10 May 2026"]
-    now = app.triangle.read(EXAMPLE)
-    want = now.reported[
-        0, list(now.dates.strftime("%Y-%m-%d")).index("2026-04-20")
+    assert "Final count" in {t.name for t in figure.data}
+    assert "**Nowcast.** Of 3 final counts" in check
+    assert "**Forecast.** Of 14 final counts" in check
+    assert "" not in set(table["Final count"])
+    *_, check, table, _ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
+    assert "not known yet" in check
+    assert "Final count" not in table
+
+
+AREAS = "\n".join(
+    [
+        "reference_date,report_date,count,location",
+        *(f"{r},{p}" for p in ("X", "Y") for r in EXAMPLE.splitlines()[1:]),
     ]
-    at = table["Reference date"] == "2026-04-20"
-    assert column[at].tolist() == [f"{want:,.0f}"]
-    assert "Reported by 10 May 2026" in {t.name for t in figure.data}
+)
 
 
 @pytest.mark.usefixtures("quick")
-def test_dates_past_the_last_report_have_no_later_count():
-    *_, table, _ = app.run(EXAMPLE, app.NEW, 2, "Tiny", "2026-05-05")
-    column = table["Reported by 10 May 2026"]
-    past = table["Reference date"] > "2026-05-10"
-    assert set(column[past]) == {""}
-    assert "" not in set(column[~past])
+def test_the_locations_chosen_are_those_shown(monkeypatch):
+    read = []
+    real = model.forecast
+
+    def record(tri, *rest):
+        read.append(tri.places)
+        return real(tri, *rest)
+
+    monkeypatch.setattr(model, "forecast", record)
+    _, _, _, table, text = app.run(
+        AREAS, app.NEW, 2, "Tiny", "2026-04-20", ["Y"]
+    )
+    # The model reads them all, so the numbers do not depend on the choice.
+    assert read == [["X", "Y"]]
+    assert set(table["Location"]) == {"Y"}
+    assert set(pd.read_csv(io.StringIO(text))["location"]) == {"Y"}
+    message, *_ = app.run(AREAS, app.NEW, 2, "Tiny", "2026-04-20", [])
+    assert "at least one location" in message
+
+
+def test_settings_follow_new_data_and_never_carry_over():
+    date, places, delay, held, said = app.sync(
+        EXAMPLE, app.NEW, None, None, None, None
+    )
+    # An example opens in the past, where its final counts are known.
+    assert date["value"] == "2026-05-10"
+    assert date["choices"][-1] > "2026-05-10"
+    assert places["value"] == ["All"]
+    assert not places["interactive"]
+    assert "daily" in said
+    # Kept while the data are the same.
+    date, _, delay, *_ = app.sync(
+        EXAMPLE, app.NEW, "2026-04-01", ["All"], 9, held
+    )
+    assert (date["value"], delay) == ("2026-04-01", 9)
+    # Dropped for others, whatever they were.
+    date, places, delay, new, _ = app.sync(
+        AREAS, app.NEW, "2026-04-01", ["All"], 9, held
+    )
+    assert new != held
+    assert date["value"] == date["choices"][-1]
+    assert places["value"] == ["X", "Y"]
+    assert delay is None
 
 
 @pytest.mark.usefixtures("quick")
-def test_the_nowcast_date_follows_new_data_until_it_is_chosen():
-    # The last date filled in for the old data is not a choice.
-    old = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    text = "\n".join(r for r in EXAMPLE.splitlines() if ",2026-05-10," not in r)
-    assert app.nowcast_date(text, "2026-05-10", "2026-05-10") == "2026-05-09"
-    assert app.nowcast_date(text, "", "2026-05-10") == "2026-05-09"
-    assert app.nowcast_date(text, "2026-04-01", "2026-05-10") == "2026-04-01"
-    assert "10 May 2026" in old[0]
+def test_a_run_right_after_a_paste_drops_the_old_settings():
+    old = app.sync(EXAMPLE, app.NEW, None, None, None, None)[3]
+    message, *_ = app.submit(
+        AREAS, app.NEW, 2, "Tiny", "2026-04-01", ["All"], 9, old
+    )
+    assert "1 April" not in message
+    assert "Nowcast from" in message
+
+
+def test_the_format_of_an_example_changes_without_its_settings():
+    name = next(iter(app.EXAMPLES))
+    held = app.sync(EXAMPLE, app.NEW, None, None, None, None)[3]
+    text, date, *_, said = app.switch(
+        EXAMPLE, name, app.TOTAL, "2026-04-01", ["All"], None, held
+    )
+    assert text == app.example("simulated-daily", app.TOTAL)
+    assert date["value"] == "2026-04-01"
+    assert "running totals" in said
+
+
+def test_more_locations_than_the_limit_are_offered_not_refused():
+    head, *rows = app.TEMPLATE.splitlines()
+    text = "\n".join(
+        [
+            f"{head},location",
+            *(f"{r},P{k:02d}" for k in range(12) for r in rows),
+        ]
+    )
+    _, places, *_, said = app.sync(text, app.NEW, None, None, None, None)
+    assert len(places["choices"]) == 12
+    assert len(places["value"]) == 10
+    assert "only those chosen are read" in places["info"]
+    assert "12 locations" in said
+
+
+def test_the_template_is_in_the_format_read():
+    said = app.loaded(app.TEMPLATE, app.NEW)
+    assert said.startswith("**Data read:** daily, reference dates 1 January")
+    assert "Note" not in said
+
+
+def test_data_that_cannot_be_read_empty_the_settings_and_say_why():
+    date, places, *_, said = app.sync("a,b", app.NEW, "x", ["y"], None, "z")
+    assert date["choices"] == places["choices"] == []
+    assert "Missing column" in said
 
 
 @pytest.mark.usefixtures("quick")
@@ -109,22 +188,22 @@ def test_the_nowcast_date_follows_new_data_until_it_is_chosen():
         (0, "", None, "from 1 to 4 weeks"),
         (None, "", None, "from 1 to 4 weeks"),
         (1.5, "", None, "from 1 to 4 weeks"),
-        (2, "2027-01-01", None, "10 May 2026"),
+        (2, "2027-01-01", None, "13 August 2026"),
         (2, "20/04/2026", None, "YYYY-MM-DD"),
         (2, "", 1.5, "whole number"),
     ],
 )
 def test_a_setting_the_model_cannot_take_is_said(weeks, date, delay, message):
-    said, *rest = app.run(EXAMPLE, app.NEW, weeks, "Tiny", date, delay)
+    said, *rest = app.run(EXAMPLE, app.NEW, weeks, "Tiny", date, None, delay)
     assert "Please check the settings" in said
     assert message in said
-    assert rest == [None, None, ""]
+    assert rest == [None, "", None, ""]
 
 
 def test_bad_data_gives_its_message_and_nothing_else():
     message, *rest = app.run("a,b\n1,2", app.NEW, 2, "Tiny")
     assert "Missing column" in message
-    assert rest == [None, None, ""]
+    assert rest == [None, "", None, ""]
 
 
 @pytest.mark.usefixtures("quick")
@@ -148,7 +227,7 @@ def test_a_failure_neither_shows_nor_logs_the_data(monkeypatch, caplog):
 
 
 def test_the_page_says_what_happens_to_data_and_that_it_is_a_demo():
-    text = app.ABOUT + app.DATA
+    text = app.ABOUT + app.OWN
     for words in ("not saved", "identif", "research demo"):
         assert words in text
     assert "decisions" not in text
@@ -183,10 +262,10 @@ def test_the_front_matter_matches_the_code():
     [(app.NEW, 0, None), (app.TOTAL, 0, None), (app.NEW, 28, 5)],
 )
 def test_each_example_runs_from_text_to_csv(name, counts, earlier, delay):
-    end = pd.Timestamp(app.triangle.latest(app.example(name)))
+    end = pd.Timestamp(app.DATES[name])
     date = str((end - pd.Timedelta(days=earlier)).date())
-    message, figure, table, text = app.run(
-        app.example(name, counts), counts, 2, "Tiny", date, delay
+    message, figure, _, table, text = app.run(
+        app.example(name, counts), counts, 2, "Tiny", date, None, delay
     )
     assert "Nowcast" in message
     assert figure.data
