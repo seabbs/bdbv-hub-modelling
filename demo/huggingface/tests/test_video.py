@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "video"))
 
@@ -85,6 +85,20 @@ def test_the_cards_stay_and_the_video_is_not_too_long(film):
     assert film.shown[0].seconds >= 6
     assert film.shown[-1].seconds >= 10
     assert 100 < film.frames / record.FPS < record.LONGEST == 170
+
+
+def test_the_last_card_says_what_we_are_doing():
+    assert "We are still working on it." in [t for *_, t in record.CLOSING]
+
+
+def test_the_music_is_credited_only_on_its_own_card():
+    plain, credited = record.closing(), record.closing(music.CREDIT)
+    left, top, right, bottom = ImageChops.difference(plain, credited).getbbox()
+    assert bottom - top >= 20
+    # Clear of a player's controls, and of the QR code beside it.
+    assert bottom < 0.85 * record.FRAME[1]
+    assert right < 1300
+    assert left >= 100
 
 
 def _ffmpeg(*args):

@@ -105,3 +105,21 @@ def test_the_demo_page_links_the_models_the_data_and_the_code():
         assert f"https://huggingface.co/{pin.repo})" in text
     assert "/datasets/seabbs/simulated-outbreak-reporting)" in text
     assert "https://github.com/seabbs/bdbv-hub-modelling)" in text
+
+
+def test_the_demo_page_credits_the_music_under_the_video():
+    text = (ROOT / "docs/demo.md").read_text()
+    assert (
+        '<!-- demo-video -->\n\nMusic: "Celtic Rhythm" by '
+        "[Sascha Ende](https://ende.app), licensed under "
+        "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), "
+        "shortened and faded.\n"
+    ) in text
+
+
+def test_the_cards_player_does_not_start_by_itself():
+    from nowcastfoundation import modelcard
+
+    card = "\n".join(modelcard.demo_links())
+    assert "<video controls" in card
+    assert "autoplay" not in card
