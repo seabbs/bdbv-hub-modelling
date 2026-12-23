@@ -39,6 +39,7 @@ We fine-tuned Amazon's Chronos-3 on thousands of simulated outbreaks so it could
 Give it counts by event date and report date, and it estimates what recent counts will become (a nowcast) and where they are heading (a forecast), with no model to configure.
 
 This page runs the tiny, mini and base sizes, as LoRA adapters fine-tuned in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
+The [draft paper](https://samabbott.co.uk/bdbv-hub-modelling/paper/) describes the methods.
 
 ## Limits
 

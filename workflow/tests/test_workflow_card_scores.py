@@ -35,11 +35,11 @@ def table():
     return pd.read_csv(ROOT / scores)
 
 
-def test_the_published_checkpoints_are_scored(table):
-    want = {
+def test_the_scores_are_of_published_checkpoints(table):
+    published = {
         p.hash.removeprefix("slots-") for p in checkpoints.PUBLISHED.values()
     }
-    assert set(table["hash"]) == want
+    assert set(table["hash"]) <= published
     assert set(modelcard.SCORE_COLUMNS) <= set(table)
     assert not table["relative"].isna().any()
 

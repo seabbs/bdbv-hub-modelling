@@ -60,6 +60,7 @@ from nowcastfoundation import checkpoints, hubpublish  # noqa: E402
 from nowcastfoundation.forecaster import FINETUNED_CONFIG  # noqa: E402
 from nowcastfoundation.modelcard import (  # noqa: E402
     CARD_FILE,
+    PAPER,
     PROBLEM,
     SUPPORT,
     citations,
@@ -561,6 +562,8 @@ def card(
         )
     )
     demo = "\n".join(demo_links())
+    grid_file = sim["grid_file"]
+    simulator = "packages/nowcastfoundation/src/nowcastfoundation/simulator"
     support = "\n".join(SUPPORT)
     body = f"""
 # Simulated outbreak reporting
@@ -631,6 +634,23 @@ A vector, such as a value for each place, is text separated by `;`.
 An empty value was not drawn for that outbreak or is an empty vector.
 `mixed` marks a setting that differs between independent strata, whose own
 values are in `stratum_<setting>`.
+
+## Simulate more
+
+The simulator is in our repository, so you can make more outbreaks or
+change how they are drawn.
+Clone {z["repository"]}, then simulate 50 outbreaks with seed 1 into
+`my-simulations`:
+
+```sh
+uv run python -m nowcastfoundation.simulator {grid_file} 50 1 my-simulations
+```
+
+Edit a copy of [`grid.yaml`]({z["repository"]}/blob/main/{grid_file})
+to change the transmission, places, age groups, reporting delays or
+reporting problems, and give the copy's path instead.
+The [simulator's code]({z["repository"]}/tree/main/{simulator})
+and the [draft paper]({PAPER}) describe the model.
 
 ## Cut training blocks
 

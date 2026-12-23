@@ -92,6 +92,9 @@ VIDEO: Final = f"{DEMO}/resolve/main/media/nowcast-demo.mp4"
 PAGE: Final = "https://samabbott.co.uk/bdbv-hub-modelling/demo/"
 """The site's page with the video."""
 
+PAPER: Final = "https://samabbott.co.uk/bdbv-hub-modelling/paper/"
+"""The draft paper, as the site serves it."""
+
 PROBLEM: Final = (
     "The most recent counts in an outbreak are almost always too low, "
     "because reports take time to arrive.",
@@ -454,93 +457,52 @@ def _seven_day(check: Mapping[str, Any]) -> list[str]:
     ]
 
 
-COMPARED: Final = {
-    (RANDOM_WALK, "count"): "Random walk nowcast",
-    (RANDOM_WALK, "log"): "Random walk nowcast, log",
-    (RAW, "count"): "Raw Chronos-3",
-    (RAW, "log"): "Raw Chronos-3, log",
-}
-"""The score tables' columns, by reference and scale."""
-
-
-FEW_DATES: Final = 5
-"""The card warns of scores on fewer nowcast dates than this."""
-
-
-def _part(scores: pd.DataFrame, part: str) -> list[str]:
-    """Return one part's table, a row per study and level."""
-    mine = scores[scores["part"] == part]
-    held = set(zip(mine["reference"], mine["scale"], strict=True))
-    columns = {k: v for k, v in COMPARED.items() if k in held}
-    lines = [
-        "| Data | Level | Dates | " + " | ".join(columns.values()) + " |",
-        "|---" * (3 + len(columns)) + "|",
-    ]
-    keys = ["study", "level", "origins"]
-    for (study, level, origins), rows in mine.groupby(keys, sort=False):
-        values = rows.set_index(["reference", "scale"])["relative"]
-        cells = [_number(values[k]) if k in values else "-" for k in columns]
-        lines.append(f"| {study} | {level} | {origins} | {' | '.join(cells)} |")
-    return lines
-
-
 def _worse(scores: pd.DataFrame, reference: str, part: str) -> str:
     """Return how many of a part's comparisons the model does worse in."""
     mine = scores[(scores["reference"] == reference) & (scores["part"] == part)]
     return f"{(mine['relative'] > 1).sum()} of {len(mine)}"
 
 
-def _scores(scores: pd.DataFrame | None, size: str) -> list[str]:
-    """Return the scores on real data, nowcasts and forecasts apart."""
-    lines = ["### Scores on real data", ""]
+def _results(evaluation: CardEvaluation, size: str) -> list[str]:
+    """Return the early results: the validation loss, then real data."""
+    raw = f"Chronos-3 {size} before fine-tuning"
+    lines = [
+        "Evaluation is still under way, so these are early checks. The full "
+        f"results will be in our paper ([draft]({PAPER})).",
+        "",
+    ]
+    losses = evaluation.validation_loss
+    if losses and losses.get("held_out_loss") is not None:
+        text = (
+            "- **Simulated outbreaks not used in training:** its error "
+            "(weighted quantile loss, lower is better) is "
+            f"{_number(losses['held_out_loss'])}"
+        )
+        if losses.get("held_out_loss_start") is not None:
+            text += (
+                f", against {_number(losses['held_out_loss_start'])} for {raw}"
+            )
+        lines.append(f"{text}.")
+    scores = evaluation.scores
     if scores is None or scores.empty:
-        return [*lines, "This checkpoint has no scores on real data."]
-    raw = f"raw Chronos-3 {size}"
-    result = (
-        "This model scores worse than the random walk nowcast in "
-        f"{_worse(scores, RANDOM_WALK, 'nowcast')} nowcast comparisons and "
-        f"{_worse(scores, RANDOM_WALK, 'forecast')} forecast comparisons"
+        return [*lines, "- **Real data:** not scored yet."]
+    studies = " and ".join(scores["study"].drop_duplicates())
+    text = (
+        f"- **Real data ({studies}):** it scores worse than a simple random "
+        f"walk nowcast in {_worse(scores, RANDOM_WALK, 'nowcast')} nowcast "
+        f"comparisons and {_worse(scores, RANDOM_WALK, 'forecast')} forecast "
+        "comparisons"
     )
-    compared = (scores["reference"] == RAW).any()
-    if compared:
-        result += (
+    if (scores["reference"] == RAW).any():
+        text += (
             f", and worse than {raw} in {_worse(scores, RAW, 'nowcast')} "
             f"and {_worse(scores, RAW, 'forecast')}"
         )
-    lines.append(f"{result}.")
-    if not compared:
-        lines.append(
-            f"The tables do not compare it with {raw}, whose forecasts of "
-            "these data were not to hand when they were made."
-        )
-    dates = scores.drop_duplicates(["study", "part"])
-    lines += [
-        f"Its {row.study} {row.part} scores rest on only {row.origins} "
-        "nowcast dates, so read them with care."
-        for row in dates[dates["origins"] < FEW_DATES].itertuples()
+    return [
+        *lines,
+        f"{text}. These data were used during development, so they are not "
+        "a held-out test.",
     ]
-    studies = scores.drop_duplicates("study")
-    lines += [
-        "",
-        *(
-            f"- {study}: {text}"
-            for study, text in zip(
-                studies["study"], studies["description"], strict=True
-            )
-        ),
-        "",
-        "Each value is this model's mean weighted interval score divided by "
-        "the other model's on the same forecasts, so below 1 is better.",
-        "Scores are on the counts and on log(1 + count).",
-        "The random walk nowcast corrects recent counts for reporting delays "
-        "with a chain ladder, then forecasts with a random walk.",
-        "Dates is the number of nowcast dates scored.",
-        "The model was not trained on these data, but they were used during "
-        "development, so they are not a held-out test.",
-    ]
-    for part in ("nowcast", "forecast"):
-        lines += ["", f"#### {part.capitalize()}s", "", *_part(scores, part)]
-    return lines
 
 
 def _checksums(
@@ -708,7 +670,7 @@ def model_card(
         "",
         "## Results",
         "",
-        *_scores(evaluation.scores, _size(settings)),
+        *_results(evaluation, _size(settings)),
         "",
         *_USE,
         _scored_on(evaluation.scores),

@@ -112,7 +112,7 @@ def test_the_card_reports_what_the_checkpoint_has(
         hp.build_folder(checkpoint, tmp_path / "hf", scores) / CARD_FILE
     ).read_text()
     assert "0.30" in card
-    assert "| BDBV | National | 6 | 0.90 |" in card
+    assert "**Real data (BDBV):**" in card
     # No 7-day check was run for this checkpoint.
     assert card.count(NOT_EVALUATED) == 1
 
@@ -124,8 +124,8 @@ def test_the_card_never_shows_another_checkpoint_s_scores(
     card = (
         hp.build_folder(checkpoint, tmp_path / "hf", scores) / CARD_FILE
     ).read_text()
-    assert "BDBV |" not in card
-    assert "This checkpoint has no scores on real data." in card
+    assert "BDBV" not in card.split("## Results")[1].split("## ")[0]
+    assert "**Real data:** not scored yet." in card
 
 
 def test_a_dry_run_writes_the_folder_only(

@@ -98,6 +98,9 @@ KEEP_SECONDS = 3600
 
 REPO = "https://github.com/seabbs/bdbv-hub-modelling"
 
+PAPER = "https://samabbott.co.uk/bdbv-hub-modelling/paper/"
+"""The draft paper, as the site serves it."""
+
 _LINKS = [
     f"[{name.lower()}](https://huggingface.co/{model.CHECKPOINTS[size].repo})"
     for name, size in SIZES.items()
@@ -109,7 +112,7 @@ ABOUT = f"""
 
 Estimate what recent counts will be once late reports are in, and forecast the weeks after, with a fine-tuned [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny). Research demo.
 
-Our models: {OUR_MODELS}. [Training data](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting). [Research project]({REPO}).
+Our models: {OUR_MODELS}. [Training data](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting). [Draft paper]({PAPER}). [Research project]({REPO}).
 """
 
 SUPPORT = """
@@ -165,6 +168,7 @@ Mini's 90% intervals held 88% of daily and 89% of weekly counts, and Tiny's 87% 
 For weekly data Mini's medians are often too low.
 They were below the settled count for 58% of weeks, against 46% with Tiny (49% of days with both).
 They were below the count already reported for 36% of weeks with Mini and 27% with Tiny (25% of days with both).
+Base has not been checked this way yet.
 We turn off Chronos-3's symmetric averaging, which made the medians lower.
 
 **What is estimated.**
@@ -173,8 +177,9 @@ Set the longest delay under Options to choose how far back the nowcast goes, as 
 The results of several locations need not add up to a total.
 
 **Models.**
-[Tiny](https://huggingface.co/{model.CHECKPOINTS["tiny"].repo}) and [Mini](https://huggingface.co/{model.CHECKPOINTS["mini"].repo}) are LoRA adapters of Amazon's Chronos-3, all under Apache-2.0.
+Our {OUR_MODELS} models are LoRA adapters of Amazon's Chronos-3, all under Apache-2.0.
 Chronos-3 can also be shown without fine-tuning, with the reporting delays or with complete data only.
+The [draft paper]({PAPER}) describes how we simulated the outbreaks, fine-tuned the models and evaluate them.
 The code is [on GitHub]({REPO}) under the MIT licence.
 
 **Examples.**
