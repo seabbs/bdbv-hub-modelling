@@ -741,8 +741,7 @@ def test_a_release_with_no_truth_yet_stores_its_forecasts_alone(
 def test_the_check_page_stops_where_two_models_gave_the_same_draws(
     scored, tmp_path, origins
 ):
-    # A checkpoint that loaded another model's weights gives its draws, at
-    # every release or at one. The page reads the stored scores alone.
+    # At every release or at one. The page reads the stored scores alone.
     from bdbvhub.reporting import ftcheck_report as page
     from bdbvhub.reporting import ftcheck_scores as fs
     from nowcasteval.nowcast import ReleaseForecasts
