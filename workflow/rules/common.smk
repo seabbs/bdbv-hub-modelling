@@ -801,6 +801,16 @@ def ft_check_folders(ckpt):
     ] + [f"{FTC_DIR}/forecasts/ft-{ckpt}@{key}"]
 
 
+def ft_check_scores(ckpt):
+    """The stored scores of the forecast folders of checkpoint `ckpt`'s
+    page (rule ft_check_scores), each named by its folder and the scoring
+    code's key (`scoring.ft_check_score_key`)."""
+    key = scoring.ft_check_score_key()
+    return [
+        f"{FTC_DIR}/scores/{Path(f).name}-{key}.pkl.gz" for f in ft_check_folders(ckpt)
+    ]
+
+
 # The Ebola hub rounds (rules/ebola.smk).
 
 EBOLA = config["ebola_dev"]

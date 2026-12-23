@@ -308,6 +308,36 @@ def test_each_checkpoint_has_its_own_ft_check_page(tmp_path):
     assert jobs["ft_check_forecast"] == "3"
 
 
+def test_each_check_model_is_scored_once_for_every_page(tmp_path):
+    # Two released checkpoints: the two references and each checkpoint
+    # are scored once, in jobs of their own; a page only joins them, as
+    # it runs beside the controller.
+    _hub(tmp_path)
+    for n, tag in ((250, "abcdef"), (500, "fedcba")):
+        seg = tmp_path / "runs" / "finetuned" / "train" / f"n{n}"
+        seg.mkdir(parents=True)
+        (seg / "published.json").write_text(json.dumps({"hash": tag}))
+    out = dry_run(tmp_path, "finetune", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", out.stdout, re.M))
+    assert jobs["ft_check_page"] == "2"
+    assert jobs["ft_check_scores"] == "4"
+    assert "localrule ft_check_scores" not in out.stdout
+
+
+def test_the_check_s_scoring_code_keys_its_scores_and_no_forecast():
+    import sys
+
+    sys.path.insert(0, str(ROOT / "workflow"))
+    from flowlib import scoring
+
+    page = "packages/bdbvhub/src/bdbvhub/reporting/ftcheck_"
+    assert not [f for f in scoring.ft_check_code() if f.startswith(page)]
+    scored = scoring._code([scoring.FT_CHECK_SCORE_ENTRY], ())
+    assert f"{page}scores.py" in scored
+    assert "packages/nowcasteval/src/nowcasteval/nowcast.py" in scored
+
+
 def test_ft_check_forecasts_are_keyed_by_their_code(tmp_path):
     # A forecast folder made by older code is never reused:
     # every model's folder, the fine-tuned one too, carries the code key.
@@ -416,6 +446,7 @@ def test_jobs_rank_trainer_evaluation_scoring_references_then_batches(
             # Quick jobs a released checkpoint's BDBV check waits on, which
             # at priority 0 would queue behind every CPU job.
             "hub_data",
+            "ft_check_scores",
             "ft_check_page",
         ):
             tiers["fetch"].append(priority)

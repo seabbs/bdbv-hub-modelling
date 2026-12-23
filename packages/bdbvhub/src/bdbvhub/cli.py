@@ -701,10 +701,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ftc.add_argument(
         "action",
-        choices=["forecast", "report", "unit", "skill"],
-        help="unit: the dashboard's Ebola development unit of the model "
-        "folders (bdbvhub.devunit); skill: their pairwise relative "
-        "skill with the checkpoints' (--label NAME=FOLDER) as a CSV.",
+        choices=["forecast", "score", "report", "unit", "skill"],
+        help="score: one model folder's tables for the page, in a file "
+        "(bdbvhub.reporting.ftcheck_scores); unit: the dashboard's Ebola "
+        "development unit of the model folders (bdbvhub.devunit); skill: "
+        "their pairwise relative skill with the checkpoints' "
+        "(--label NAME=FOLDER) as a CSV.",
     )
     ftc.add_argument("--data", default=data_dir)
     ftc.add_argument("--model", help="forecast: the registered model.")
@@ -715,13 +717,15 @@ def build_parser() -> argparse.ArgumentParser:
         "loads; packages/nowcastfoundation/config/finetune.toml's if empty.",
     )
     ftc.add_argument(
-        "--out", required=True, help="forecast: the folder; report: the page."
+        "--out",
+        required=True,
+        help="forecast: the folder; score: the file; report: the page.",
     )
     ftc.add_argument("--reference", default="randomwalknowcast")
     ftc.add_argument(
         "--config",
         default="packages/nowcastbdbv/config/backtest.toml",
-        help="forecast: the backtest config.",
+        help="forecast, score, report: the backtest config.",
     )
     ftc.add_argument(
         "--root",
@@ -769,7 +773,8 @@ def build_parser() -> argparse.ArgumentParser:
     ftc.add_argument(
         "parts",
         nargs="*",
-        help="report, unit, skill: the models' forecast folders.",
+        help="score, report, unit, skill: the models' forecast folders; "
+        "report also takes the files score wrote.",
     )
 
     rep = sub.add_parser("report", help="Make the docs figures and tables.")
@@ -2457,9 +2462,18 @@ def _ft_check(args: argparse.Namespace) -> int:
         table.round(4).to_csv(args.out, index=False)
         print(f"Wrote {args.out}.")
         return 0
+    if args.action == "score":
+        from bdbvhub.reporting import ftcheck_scores
+
+        (folder,) = args.parts
+        out = ftcheck_scores.store(folder, args.data, args.out, args.config)
+        print(f"Wrote {out}.")
+        return 0
     from bdbvhub.reporting import ftcheck_report
 
-    tables = ftcheck_report.skill_tables(args.parts, args.data, args.reference)
+    tables = ftcheck_report.skill_tables(
+        args.parts, args.data, args.reference, args.config
+    )
     out = ftcheck_report.write_report(
         tables,
         args.out,
