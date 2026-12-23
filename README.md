@@ -27,13 +27,6 @@ The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](http
 
 The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
 It links to the [full video](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4).
-Over the three dates the demo opens on for this outbreak, they score as below, relative to a random walk nowcast (below 1 is better).
-
-| Model | Nowcast | Forecast |
-|---|---|---|
-| Chronos-3, not fine-tuned, complete counts | 6.21 | 3.04 |
-| Chronos-3, not fine-tuned, reporting triangle | 2.76 | 2.61 |
-| Fine-tuned, reporting triangle | 1.36 | 0.71 |
 
 ## Quick links
 

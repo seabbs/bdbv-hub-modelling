@@ -245,6 +245,17 @@ def test_the_complete_counts_model_can_have_no_result(ran, monkeypatch):
     assert ran
 
 
+def test_the_introduction_links_every_model_the_page_runs():
+    for size in app.SIZES.values():
+        link = f"https://huggingface.co/{model.CHECKPOINTS[size].repo})"
+        assert link in app.ABOUT
+    readme = (Path(app.__file__).parent / "README.md").read_text()
+    head = readme.split("---")[1]
+    data = "seabbs/simulated-outbreak-reporting"
+    assert f"datasets:\n  - {data}\n" in head
+    assert f"https://huggingface.co/datasets/{data}" in app.ABOUT
+
+
 def test_the_support_line_is_the_readme_s():
     readme = (Path(app.__file__).parent / "README.md").read_text()
     assert app.SUPPORT.strip() in readme
