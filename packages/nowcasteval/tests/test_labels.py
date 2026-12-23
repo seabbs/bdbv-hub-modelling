@@ -10,7 +10,7 @@ from nowcasteval.labels import (
 )
 
 MAIN = {
-    "foundation": "Fine-tuned (reporting triangle)",
+    "foundation": "Synthetic reporting (reporting triangle)",
     "foundation_zeroshot": "Zero-shot (reporting triangle)",
     "foundation_zeroshot_complete": "Zero-shot (complete data)",
     "randomwalknowcast": "Random walk nowcast",
@@ -37,17 +37,21 @@ def test_main_models_have_distinct_colours() -> None:
 def test_checkpoints_real_data_and_hub_teams() -> None:
     assert (
         model_label("foundation@2000")
-        == "Fine-tuned (reporting triangle), 2,000 outbreaks"
+        == "Synthetic reporting (reporting triangle), 2,000 outbreaks"
     )
     assert (
         model_label("foundation_real")
-        == "Fine-tuned on real data (reporting triangle)"
+        == "Real data (reporting triangle)"
+    )
+    assert (
+        model_label("foundation_finetuned_real")
+        == "Synthetic reporting, then real data (reporting triangle)"
     )
     assert model_label("OHTJHU-someteam") == "OHTJHU-someteam"
 
 
 SUBMITTED = {
-    "foundation_submitted": ("foundation", "Fine-tuned (submitted)"),
+    "foundation_submitted": ("foundation", "Synthetic reporting (submitted)"),
     "renewal_submitted": ("renewalbvd", "Renewal model (submitted)"),
     "randomwalknowcast_submitted": (
         "randomwalknowcast",
@@ -63,10 +67,10 @@ def test_a_submitted_row_shares_its_model_s_colour_dotted(model, of) -> None:
     assert MODEL_STYLES[model] == (MODEL_STYLES[base][0], "dotted")
 
 
-def test_the_ebola_fine_tuned_model_is_the_final_checkpoint() -> None:
+def test_the_ebola_synthetic_reporting_model_is_the_final_checkpoint() -> None:
     # One id, the release backtest's fine-tuned model, named for the
     # study it is shown in.
-    assert model_label("foundation", "ebola") == "Fine-tuned (final)"
+    assert model_label("foundation", "ebola") == "Synthetic reporting (final)"
     assert model_label("foundation", "germany") == model_label("foundation")
     assert model_label("randomwalknowcast", "ebola") == "Random walk nowcast"
 
@@ -222,7 +226,7 @@ def _oklab(rgb: np.ndarray) -> np.ndarray:
 
 def test_zero_shots_meet_the_palette_validator_against_the_main_models():
     # Zero-shot (green) and Zero-shot complete data (purple) are
-    # clearly distinct from Fine-tuned (reporting triangle) and Random walk
+    # clearly distinct from Synthetic reporting (reporting triangle) and Random walk
     # nowcast:
     # the dataviz validator's thresholds, OKLab Delta E x 100 of at least 8
     # under simulated deuteranopia and protanopia and 15 under normal

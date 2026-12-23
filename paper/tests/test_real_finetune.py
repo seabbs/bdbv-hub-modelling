@@ -253,9 +253,9 @@ def test_the_table_names_each_start_of_the_real_data_training() -> None:
     # From the reference first to the most trained.
     names = (
         "Zero-shot (reporting triangle)",
-        "Fine-tuned (reporting triangle)",
-        "Fine-tuned on real data (reporting triangle)",
-        "Fine-tuned on simulations, then real data (reporting triangle)",
+        "Synthetic reporting (reporting triangle)",
+        "Real data (reporting triangle)",
+        "Synthetic reporting, then real data (reporting triangle)",
     )
     where = [text.index(f"| {name} |") for name in names]
     assert where == sorted(where)

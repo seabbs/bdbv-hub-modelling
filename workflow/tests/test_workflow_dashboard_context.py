@@ -167,7 +167,7 @@ def test_runs_and_references_take_the_shared_display_names(tmp_path):
     ctx = context.build(cfg, local)
     assert ctx.references[0].label == "Random walk nowcast"
     # A run with no label of its own is the fine-tuned model.
-    assert ctx.runs[0].label == "Fine-tuned (reporting triangle)"
+    assert ctx.runs[0].label == "Synthetic reporting (reporting triangle)"
     assert ctx.runs[0].colour == paperstyle.model_colour(context.RUN_MODEL)
     # The workflow's references are named and coloured from the paper.
     shipped = yaml.safe_load(
@@ -184,8 +184,8 @@ def test_runs_and_references_take_the_shared_display_names(tmp_path):
 
 
 def test_runs_take_the_shared_name_and_colour_whatever_their_label(tmp_path):
-    # The live run is plain "Fine-tuned (reporting triangle)", earlier
-    # runs "Fine-tuned (reporting triangle) - <grid> grid" (else their
+    # The live run is plain "Synthetic reporting (reporting triangle)", earlier
+    # runs "Synthetic reporting (reporting triangle) - <grid> grid" (else their
     # key), never a configured label such as "grid r6 (live)".
     import json
 
@@ -196,7 +196,7 @@ def test_runs_take_the_shared_name_and_colour_whatever_their_label(tmp_path):
         [runs.make_run("r6", "/x", label="grid r6 (live)", colour="#db2777")]
     )
     assert (one[0].label, one[0].colour) == (
-        "Fine-tuned (reporting triangle)",
+        "Synthetic reporting (reporting triangle)",
         blue,
     )
     old = tmp_path / "old"
@@ -212,9 +212,9 @@ def test_runs_take_the_shared_name_and_colour_whatever_their_label(tmp_path):
         ]
     )
     assert [r.label for r in several] == [
-        "Fine-tuned (reporting triangle) - r5 grid",
-        "Fine-tuned (reporting triangle) - slots",
-        "Fine-tuned (reporting triangle)",
+        "Synthetic reporting (reporting triangle) - r5 grid",
+        "Synthetic reporting (reporting triangle) - slots",
+        "Synthetic reporting (reporting triangle)",
     ]
     # The live run is drawn in the model's colour, the others in its
     # shades, so every run reads as the fine-tuned model.
@@ -277,8 +277,8 @@ def test_the_configured_live_run_is_the_model_whatever_trained_last(
     assert [r.key for r in ctx.runs] == ["nobiases", "finetuned"]
     assert ctx.runs[0].live
     assert [r.label for r in ctx.runs] == [
-        "Fine-tuned (reporting triangle), no attention biases",
-        "Fine-tuned (reporting triangle)",
+        "Synthetic reporting (reporting triangle), no attention biases",
+        "Synthetic reporting (reporting triangle)",
     ]
     from flowlib.dashboard import paperstyle
 
@@ -304,11 +304,11 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
         names=RUN_NAMES,
     )
     assert {r.key: r.label for r in got} == {
-        "finetuned": "Fine-tuned (reporting triangle)",
-        "nobiases": "Fine-tuned (reporting triangle), no attention biases",
-        "realdata": "Fine-tuned on real data (reporting triangle)",
-        "tiny": "Fine-tuned (reporting triangle), tiny",
-        "mini": "Fine-tuned (reporting triangle), mini",
+        "finetuned": "Synthetic reporting (reporting triangle)",
+        "nobiases": "Synthetic reporting (reporting triangle), no attention biases",
+        "realdata": "Real data (reporting triangle)",
+        "tiny": "Synthetic reporting (reporting triangle), tiny",
+        "mini": "Synthetic reporting (reporting triangle), mini",
     }
 
 
@@ -321,7 +321,7 @@ def test_a_run_shown_alone_keeps_its_variant_name():
         names=RUN_NAMES,
     )
     assert (
-        got[0].label == "Fine-tuned (reporting triangle), no attention biases"
+        got[0].label == "Synthetic reporting (reporting triangle), no attention biases"
     )
 
 
