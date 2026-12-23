@@ -50,7 +50,7 @@ def _selector(tmp_path):
     built, rs, refs = _two_runs(tmp_path)
     ctx = page.Context.__new__(page.Context)
     ctx.runs, ctx.references = rs, refs
-    ctx.datasets = [{"key": "germany"}]
+    ctx.datasets, ctx.view = [{"key": "germany"}], {}
     return json.loads(page.selector_data(ctx, {"germany": built}, SIZES))
 
 
@@ -185,7 +185,9 @@ def test_the_workflow_s_presets_name_its_runs():
     wf = yaml.safe_load((root / "workflow" / "config.yaml").read_text())
     presets = wf["dashboard"]["run_presets"]
     assert set(presets["All sizes"]) == {
-        k for k in ("tiny-finetuned", "mini-finetuned", "finetuned")
+        "tiny-finetuned",
+        "mini-finetuned",
+        "finetuned",
     }
     assert {r for rs in presets.values() for r in rs} == set(wf["runs"])
 
@@ -203,7 +205,7 @@ def test_the_bar_shows_the_presets_and_folds_every_other_button(tmp_path):
     # Folded, its line names what is on.
     assert not fold.startswith(" open")
     summary = fold.split("<summary", 1)[1].split("</summary>")[0]
-    assert "Mini; Base" in summary
+    assert "Base; Mini" in summary
     assert "1 reference" in summary
     for r in data["runs"] + data["refs"]:
         assert f'data-k="{r["key"]}"' in fold

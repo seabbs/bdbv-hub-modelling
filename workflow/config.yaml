@@ -457,6 +457,19 @@ dashboard:
     mini-finetuned: Mini
     realdata: Base, real data
     realdata-finetuned: Base, synthetic then real data
+  # The selector's buttons, each a set of runs in this order. Every run
+  # and reference has its own button in the fold beside them.
+  run_presets:
+    All sizes: [tiny-finetuned, mini-finetuned, finetuned]
+    Base and its variants: [finetuned, nobiases, realdata, realdata-finetuned]
+    Trained on real data: [realdata, realdata-finetuned]
+    All runs:
+      - tiny-finetuned
+      - mini-finetuned
+      - finetuned
+      - nobiases
+      - realdata
+      - realdata-finetuned
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each

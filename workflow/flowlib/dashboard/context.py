@@ -188,6 +188,7 @@ def build(
             "studies": studies,
             "levels": dash.get("levels") or [],
             "defaults": dash.get("score_defaults") or {},
+            "presets": dash.get("run_presets") or {},
         },
         excluded=excluded,
         shards=partial.shard_counts(config, local),
