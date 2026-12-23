@@ -416,6 +416,20 @@ def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
     assert "No GPU time left" in run()["status"]
 
 
+@pytest.mark.usefixtures("ran")
+def test_a_call_zerogpu_drops_twice_is_said_to_be_that(monkeypatch):
+    class ZeroGPUTaskException(Exception):  # noqa: N818
+        pass
+
+    def drop(*_, **__):
+        raise ZeroGPUTaskException("worker")
+
+    monkeypatch.setattr(model, "forecast", drop)
+    status = run()["status"]
+    assert "The GPU was not available. Please press Run again." in status
+    assert "issue" not in status
+
+
 def test_the_page_says_what_happens_to_data_and_that_it_is_a_demo():
     text = app.ABOUT + app.OWN_DATA
     for words in ("not saved", "identif", "Research demo"):

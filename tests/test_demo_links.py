@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from nowcastfoundation.modelcard import DEMO, PITCH, SUPPORT, VIDEO
+DEMO = "https://huggingface.co/spaces/seabbs/chronos-3-nowcast"
+VIDEO = f"{DEMO}/resolve/main/media/nowcast-demo.mp4"
+PITCH = "Surveillance expertise, built into a forecasting model"
 
 ROOT = Path(__file__).parents[1]
 LOOP = "assets/demo/nowcast-demo-loop.gif"
@@ -34,7 +36,10 @@ def test_the_paper_says_which_sizes_the_demo_runs():
 
 @pytest.mark.parametrize("path", ["README.md", "demo/huggingface/README.md"])
 def test_each_readme_ends_with_the_support_line(path):
-    assert (ROOT / path).read_text().endswith(f"## Support\n\n{SUPPORT}\n")
+    page = (ROOT / "demo/huggingface/app.py").read_text()
+    support = page.partition('SUPPORT = """\n')[2].partition('\n"""')[0]
+    assert "contact@samabbott.co.uk" in support
+    assert (ROOT / path).read_text().endswith(f"## Support\n\n{support}\n")
 
 
 def test_the_pitch_is_the_same_everywhere():
@@ -56,3 +61,12 @@ def test_the_readme_loop_links_the_video_and_is_small():
 
 def test_the_space_readme_links_the_video():
     assert VIDEO in (ROOT / "demo/huggingface/README.md").read_text()
+
+
+def test_the_readme_says_what_the_animation_shows_and_the_wider_scores():
+    above = (ROOT / "README.md").read_text().partition("## Quick links")[0]
+    caption = above.partition(LOOP)[2]
+    assert "one simulated outbreak" in caption
+    assert "one nowcast date" in caption
+    for score in ("1.36", "0.71", "2.76", "2.61"):
+        assert score in caption

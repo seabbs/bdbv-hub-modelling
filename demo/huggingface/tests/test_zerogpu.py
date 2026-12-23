@@ -126,3 +126,81 @@ print("98% (62 of 63)" in text, "computed earlier" in text)
 """
     )
     assert run(code, SPACES_ZERO_GPU="true") == "True True"
+
+
+class ZeroGPUTaskException(Exception):  # noqa: N818
+    """As `spaces` raises when it drops a call."""
+
+
+class ZeroGPUQuotaExceeded(Exception):  # noqa: N818
+    """As `spaces` raises for a visitor with no time left."""
+
+
+class ZeroGPUQueueTimeout(Exception):  # noqa: N818
+    """As `spaces` raises when no GPU comes free."""
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """Give `_quantiles` a list of outcomes; record its calls and pauses."""
+    import model
+
+    made = {"calls": [], "pauses": []}
+
+    def outcomes(*results):
+        left = list(results)
+
+        def quantiles(*given):
+            made["calls"].append(given)
+            out = left.pop(0)
+            if isinstance(out, Exception):
+                raise out
+            return out
+
+        monkeypatch.setattr(model, "_quantiles", quantiles)
+        return made
+
+    monkeypatch.setattr(model.time, "sleep", made["pauses"].append)
+    return outcomes
+
+
+def test_a_call_zerogpu_drops_is_asked_for_once_more(calls):
+    import model
+
+    made = calls(ZeroGPUTaskException(), ["quantiles"])
+    assert model._asked("tiny", [1], [2], True) == ["quantiles"]
+    assert made["calls"] == [("tiny", [1], [2], True)] * 2
+    assert made["pauses"] == [model.RETRY_AFTER]
+
+
+def test_a_call_dropped_twice_is_not_asked_for_again(calls):
+    import model
+
+    made = calls(ZeroGPUTaskException(), ZeroGPUTaskException(), ["late"])
+    with pytest.raises(ZeroGPUTaskException):
+        model._asked("tiny")
+    assert len(made["calls"]) == 2
+
+
+@pytest.mark.parametrize(
+    "error", [ZeroGPUQuotaExceeded, ZeroGPUQueueTimeout, RuntimeError]
+)
+def test_no_other_error_is_tried_again(calls, error):
+    import model
+
+    made = calls(error(), ["late"])
+    with pytest.raises(error):
+        model._asked("tiny")
+    assert len(made["calls"]) == 1
+    assert not made["pauses"]
+
+
+def test_the_model_s_own_error_is_not_tried_again(calls):
+    from test_model import simulated
+
+    import model
+
+    made = calls("RuntimeError", ["late"])
+    with pytest.raises(model.RunError):
+        model.forecast([simulated()], 1, "tiny")
+    assert len(made["calls"]) == 1
