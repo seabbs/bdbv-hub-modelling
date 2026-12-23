@@ -1522,6 +1522,10 @@ def paper_results(host: str, root: str, ran: str, base: Path) -> Any:
     if got.returncode or stage not in (got.stdout or ""):
         return got
     base.mkdir(parents=True, exist_ok=True)
+    # The files keep the host's times, which may be before the last render.
+    mark = CHECKOUT / paperstage.PUBLISHED_FROM
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text("")
     return subprocess.run(paperstage.rsync_outputs(host, ran, base))
 
 

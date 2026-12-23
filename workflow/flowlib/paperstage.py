@@ -57,11 +57,18 @@ KEPT = (
     "/paper/build/",
     "/results/germany/",
     "/output/endpoints/paper-*/",
+    "/output/paper/synthetic-dev.csv.gz",
+    "/results/forecasts.csv.gz",
 )
 """What the stage writes in its checkout, not under ROOT."""
 
 HELD_OUT = ("held-out/", "/paper/results/paper/")
 """Held-out results, never copied."""
+
+
+PUBLISHED_FROM = "output/paper-published-from"
+"""The record of the results paper/build/ holds (`paper_run`), empty for
+the next render to publish them again."""
 
 
 def refusal(jobs: Iterable[str]) -> str:
