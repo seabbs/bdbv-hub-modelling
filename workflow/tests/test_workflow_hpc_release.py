@@ -150,8 +150,9 @@ def test_results_bring_the_run_and_its_staged_copies_home(
     )
     _checkpoint(home, "tiny", 100, "a", tag="slots-a")
     assert hpc.main(["results", "--run", "tiny"]) == 0
-    (ssh,) = _of(calls, "ssh")
-    assert "/r" in ssh[2]
+    hashes, record = _of(calls, "ssh")
+    assert "/r" in hashes[2]
+    assert hpc.controllerstate.RECORD in record[2]
     copy, stamps, staged = _of(calls, "rsync")
     assert copy[-2:] == ["h:/r/", f"{home}/"]
     assert "--include=/runs/tiny/**" in copy
