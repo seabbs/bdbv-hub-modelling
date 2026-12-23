@@ -116,8 +116,8 @@ def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
     trained = [found[name] for name in cfg["train_runs"]]
     assert [r.name for r in trained] == [
         "update-size-lora-r8",
-        "update-size-lora-r32",
         "update-size-lora-r8-ff",
+        "update-size-lora-r32",
         "update-size-all",
     ]
     differ = {
