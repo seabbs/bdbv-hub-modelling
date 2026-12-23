@@ -237,6 +237,45 @@ def test_the_whole_plot_is_on_screen_at_opening(server, browser, size, name):
     page.page.close()
 
 
+FRAME = """
+<!doctype html><body style="margin:0"><iframe src="URL"
+  style="border:0;width:100%;height:600px"></iframe>
+"""
+
+
+@pytest.mark.parametrize("name", ["daily", "many"])
+def test_the_page_keeps_its_size_in_a_frame_that_grows(
+    server, browser, files, name
+):
+    # As on huggingface.co, whose frame is made as tall as what it holds.
+    # The app is the one served, with the styles that it passes to launch().
+    outer = browser.new_page(viewport={"width": 1440, "height": 900})
+    outer.set_default_timeout(60_000)
+    outer.set_content(FRAME.replace("URL", server[0]))
+    inner = outer.frame_locator("iframe")
+    inner.locator("#plot .main-svg").first.wait_for()
+    if name == "many":
+        with outer.expect_file_chooser() as chooser:
+            inner.get_by_role("button", name="Use your own data").click()
+            inner.get_by_role("button", name="Upload a CSV").click()
+        chooser.value.set_files(files / "many.csv")
+        inner.locator("#read", has_text="22 locations").wait_for()
+        inner.get_by_role("button", name="Select all").click()
+        inner.get_by_role("button", name="Use your own data").click()
+        inner.locator(".rows-4").wait_for()
+    seen = []
+    for _ in range(12):
+        tall = inner.locator("html").evaluate("e => e.scrollHeight")
+        outer.locator("iframe").evaluate(
+            "(e, tall) => { e.style.height = tall + 'px'; }", tall
+        )
+        time.sleep(0.3)
+        seen.append(inner.locator("#plot").bounding_box()["height"])
+    assert seen[-1] == seen[-4]
+    assert 250 <= seen[-1] <= 700
+    outer.close()
+
+
 def test_a_phone_shows_the_controls_then_the_plot_uncut(server, browser):
     page = Page(browser, server[0], (390, 844))
     page.example("by age")
