@@ -189,12 +189,17 @@ def as_saved(model: Any, saved: Path) -> Any:
 
 
 def lora(saved: Path) -> dict[str, Any]:
-    """Return an adapter's LoRA rank and alpha and the layers it trains."""
+    """Return an adapter's LoRA rank and alpha and the layers it trains.
+
+    `moved` is whether every layer's update left zero, where it starts
+    (its B).
+    """
     from safetensors import safe_open
 
     config = json.loads((saved / "adapter_config.json").read_text())
     with safe_open(str(saved / "adapter_model.safetensors"), "pt") as f:
         names = list(f.keys())
+        ends = [f.get_tensor(k) for k in names if ".lora_B" in k]
     layers = {
         ".".join(k.split(".lora_A")[0].split(".")[-2:])
         for k in names
@@ -204,6 +209,7 @@ def lora(saved: Path) -> dict[str, Any]:
         "rank": config["r"],
         "alpha": config["lora_alpha"],
         "layers": sorted(layers),
+        "moved": all(bool((b != 0).any()) for b in ends) and bool(ends),
     }
 
 
@@ -222,10 +228,14 @@ def reload(run: Path, n: int, device: str) -> dict[str, Any]:
     start = forecasts(_base(device, "tiny"), run, device)
     found = moved(saved)
     gap, change = apart(want, got), apart(start, got)
+    adapters = lora(saved)
     return {
         **found,
-        "ok": found["ok"] and gap < CLOSE and change > gap,
-        "lora": lora(saved),
+        "ok": found["ok"]
+        and adapters["moved"]
+        and gap < CLOSE
+        and change > gap,
+        "lora": adapters,
         "state_step": None if state is None else state.get("step"),
         "checkpoint_from_state": gap,
         "checkpoint_from_base_model": change,

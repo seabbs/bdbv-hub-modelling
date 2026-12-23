@@ -159,7 +159,14 @@ def test_a_checkpoint_s_lora_is_rebuilt_as_it_was_saved(tmp_path, check):
         "rank": 3,
         "alpha": 6,
         "layers": ["mlp.wi", "mlp.wo"],
+        "moved": False,
     }
+    # B starts at zero, so an adapter moved once every B has left it.
+    for name, p in saved.named_parameters():
+        if "lora_B" in name:
+            p.data.fill_(0.1)
+    saved.save_pretrained(tmp_path / "ad")
+    assert check["lora"](tmp_path / "ad")["moved"]
 
 
 def test_the_check_s_parts_end_within_its_time_limit():
