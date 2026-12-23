@@ -116,7 +116,9 @@ from flowlib import (  # noqa: E402
     controllerstate,
     doctor,
     localconfig,
+    machine,
     markers,
+    paperstage,
 )
 from flowlib.dashboard import publish, serve, site  # noqa: E402
 
@@ -350,6 +352,10 @@ def submit(
         (ONCE, "1" if once else ""),
     )
     env = "".join(f"{k}={shlex.quote(v)} " for k, v in given if v)
+    if paperstage.PAPER in target.split() and paperstage.send_rounds(
+        CHECKOUT, host, path
+    ):
+        ready += f" && {paperstage.place_command(path)}"
     command = (
         f"{ready} && {env}"
         f"python3 workflow/scripts/hpc.py login-submit {shlex.quote(target)}"
@@ -712,6 +718,8 @@ def recorded(target: str) -> int:
 
     `flowlib.controllerstate` reads the record. A controller that is
     killed leaves it `running`, which says it stopped once it is gone.
+    `target` may name several, each run to its end before the next
+    (`run_stages`); the record has the one it is at and those done.
     """
     cfg = localconfig.read()
     commit = os.environ.get("BDBV_CODE_COMMIT", "")
@@ -729,15 +737,46 @@ def recorded(target: str) -> int:
     stop = None if slurm(cfg) else CHECKOUT / STOP_FILE
     if stop is not None:
         stop.unlink(missing_ok=True)
-    controllerstate.write(cfg["ROOT"], "running", **about)
     try:
-        code = controller(target, stop=stop)
+        code = run_stages(cfg, target, about, stop)
     except Exception:
         controllerstate.write(cfg["ROOT"], "failed", **about)
         raise
     state = {0: "finished", STOPPED: "stopped"}.get(code, "failed")
     controllerstate.write(cfg["ROOT"], state, code=code, **about)
     return code
+
+
+def run_stages(
+    cfg: Mapping[str, str],
+    target: str,
+    about: dict[str, Any],
+    stop: Path | None = None,
+) -> int:
+    """Run each of `target`'s targets to its end; stop at one that fails.
+
+    Records in `about`, and under ROOT, the `stage` it is at and those
+    `done`. The paper stage (`flowlib.paperstage`) runs only where its
+    plan trains and scores nothing.
+    """
+    about["done"] = []
+    for one in target.split():
+        about["stage"] = one
+        controllerstate.write(cfg["ROOT"], "running", **about)
+        if one == paperstage.PAPER:
+            os.environ.update(paperstage.environment(machine.hf_home(cfg)))
+            plan = subprocess.run(
+                ["task", f"workflow:{one}", "--", "-n", "--quiet", "rules"],
+                cwd=CHECKOUT, capture_output=True, text=True,
+            )  # fmt: skip
+            why = paperstage.refusal(planned_jobs(plan.stdout))
+            if plan.returncode or why:
+                print(why or plan.stdout + plan.stderr, file=sys.stderr)
+                return plan.returncode or 1
+        if code := controller(one, stop=stop):
+            return code
+        about["done"].append(one)
+    return 0
 
 
 def state_shell() -> str:
@@ -910,7 +949,8 @@ def login_submit(target: str) -> int:
     starts instead (`start_coordinator`).
     """
     if not slurm(localconfig.read()):
-        return start_coordinator(localconfig.read(), target)
+        # A coordinator has no end for the paper stage to follow.
+        return start_coordinator(localconfig.read(), target.split()[0])
     os.environ.update(OFFLINE)
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
     cfg = localconfig.read()
@@ -935,6 +975,8 @@ def login_submit(target: str) -> int:
         print(f"not submitted: {why}", file=sys.stderr)
         return 1
     subprocess.run(["task", "workflow:fetch"], cwd=CHECKOUT, check=True)
+    if paperstage.PAPER in target.split():
+        paperstage.fetch(CHECKOUT, machine.hf_home(cfg))
     state = codestate.of(CHECKOUT, doctor.grid_file())
     if state is None:
         raise SystemExit("git must run here, where the run is submitted")
@@ -1192,6 +1234,8 @@ def results(run: str = "", checkout: str = "") -> int:
     done = subprocess.run(rsync_results(host, root, here, run))
     if not done.returncode:
         done = subprocess.run(rsync_stamps(host, root, here, run))
+    if not done.returncode and not run:
+        done = paper_results(host, path, root)
     if done.returncode or not (tags := staged_tags(here, run)):
         return done.returncode
     staged = CHECKOUT / ENDPOINTS
@@ -1199,6 +1243,29 @@ def results(run: str = "", checkout: str = "") -> int:
     return subprocess.run(
         rsync_staged(host, checkout or path, tags, staged)
     ).returncode
+
+
+def paper_results(host: str, path: str, root: str) -> Any:
+    """Bring home what the paper stage of the run under `root` made.
+
+    From the checkout its controller recorded, where it reached that
+    stage (`paperstage.rsync_outputs`).
+    """
+    record = f"{root}/{controllerstate.RECORD}"
+    got = subprocess.run(
+        on_cluster(host, path, f"cat {shlex.quote(record)} 2>/dev/null || :"),
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    text = got.stdout or ""
+    try:
+        found = json.loads(text[text.index("{") :])
+    except ValueError:
+        return got
+    if found.get("stage") != paperstage.PAPER or not found.get("checkout"):
+        return got
+    return subprocess.run(
+        paperstage.rsync_outputs(host, found["checkout"], CHECKOUT)
+    )
 
 
 def release_command(run: str, ck: str = "", **flags: bool) -> list[str]:
@@ -1438,6 +1505,26 @@ FAMILY_SED = r"sed -E 's/simulate_part_[0-9]+/simulate_part/'"
 """Names the jobs of every `PART_RULE` `simulate_part`, to count them."""
 
 
+def stage_shell() -> str:
+    """Return the shell saying which stage the run is at, or failed in."""
+    script = "\n".join(
+        [
+            "from __future__ import annotations",
+            "import json, pathlib, sys",
+            "from collections.abc import Mapping",
+            "from typing import Any",
+            inspect.getsource(paperstage.told),
+            "p = pathlib.Path(sys.argv[1]).expanduser() / sys.argv[2]",
+            "line = told(json.loads(p.read_text())) if p.is_file() else ''",
+            "print(line, end='\\n' if line else '')",
+        ]
+    )
+    return (
+        f"python3 -c {shlex.quote(script)} {ROOT_OF_HERE} "
+        f"{controllerstate.RECORD}"
+    )
+
+
 def status_command() -> str:
     """Return the shell summarising this ROOT's controllers, jobs and runs."""
     return (
@@ -1448,6 +1535,7 @@ def status_command() -> str:
         f'awk \'$1 == "ours" && $3 !~ /^{JOB_PREFIX}-controller/ '
         f"{{print $3, $4}}' | {FAMILY_SED} | sort | uniq -c; "
         f"{SAY_UNKNOWN}; "
+        f"{stage_shell()}; "
         "python3 workflow/scripts/hpc.py runs"
     )
 
@@ -1734,8 +1822,11 @@ def train(o: argparse.Namespace) -> int:
     names moved aside first.
     """
     cfg = localconfig.read()
-    target = o.target or "finetune"
     runs = o.runs or o.run
+    # The paper reads every run, so some, or a variant's, have no paper
+    # stage; nor has a run in the foreground here.
+    alone = runs or o.variant or not (where(cfg) or slurm(cfg))
+    target = o.target or ("finetune" if alone else paperstage.DEFAULT)
     if where(cfg) is not None:
         return submit(
             target,
@@ -1762,12 +1853,15 @@ def train(o: argparse.Namespace) -> int:
     if o.fresh:
         root = Path(cfg["ROOT"]).expanduser()
         print(start_afresh(root, fresh_runs(o.fresh)))
-    command = [
-        "task",
-        f"workflow:{target}",
-        *(f"{k}={v}" for k, v in given if v),
-    ]
-    return subprocess.run(command, cwd=CHECKOUT).returncode
+    for one in target.split():
+        command = [
+            "task",
+            f"workflow:{one}",
+            *(f"{k}={v}" for k, v in given if v),
+        ]
+        if code := subprocess.run(command, cwd=CHECKOUT).returncode:
+            return code
+    return 0
 
 
 def clean_where(yes: bool) -> int:
@@ -1796,7 +1890,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run one subcommand."""
     args = list(sys.argv[1:] if argv is None else argv)
     what, rest = (args[0], args[1:]) if args else ("", [])
-    target = rest[0] if rest else "finetune"
+    target = " ".join(rest) or "finetune"
     if what == "login-submit":
         if os.environ.pop(ONCE, ""):
             return submit_once(target)

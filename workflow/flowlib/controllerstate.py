@@ -209,7 +209,9 @@ def stage(
     if found.get("coordinator"):
         return "coordinator"
     state = record.get("state")
-    if state == "finished":
+    # Training that ended stays finished, whatever became of the paper stage.
+    trained = "finetune" in (record.get("done") or ())
+    if state == "finished" or trained:
         return "finished" if covers(record, runs, variant, every) else "other"
     if state == "failed":
         return "failed"

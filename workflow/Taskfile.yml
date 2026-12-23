@@ -366,6 +366,22 @@ tasks:
         vars: {WF_TARGET: "hub_data germany_triangle"}
 
 
+  fetch-paper:
+    dir: ..
+    desc: Fetch the data the development paper reads and the weights of the models it compares with, where there is internet; the hub rounds' releases need gh, so `train` fetches those on the laptop
+    cmds:
+      - task: wf
+        vars: {WF_TARGET: "germany_fetch ebola_data ebola_hub mantis_weights --keep-going"}
+
+
+  paper-development:
+    dir: ..
+    desc: "Make the development paper's results and its stored inputs from finished runs (targets paper_inputs and development), with no held-out data, upload or render; `task workflow:train` runs it once training and scoring end, and TARGET=paper-development there runs it alone"
+    cmds:
+      - task: wf
+        vars: {WF_TARGET: "paper_inputs development"}
+
+
   # Starting and watching a run (workflow/README.md, "Where the run
   # lives"): each acts where the run lives, the host CLUSTER names in
   # config/local.env or this machine, and that host's COMPUTE picks how.
@@ -373,7 +389,7 @@ tasks:
   train:
     dir: ..
     aliases: [submit]
-    desc: "Train every run of train_runs, in its order, where the run lives: on the host CLUSTER names, its checkout brought to this pushed commit, then the doctor, the data fetched and the run started (on Slurm the controller of TARGET, finetune by default, on two GPUs, SHARE=normal for one; elsewhere its coordinator); on this machine, the submit on Slurm, else TARGET's task. PARALLEL_RUNS=<n>, REF=, VARIANT=, FRESH=<run>[,<run>] trains those runs from step 0 (their training and checkpoints moved aside). One run: task workflow:<run>"
+    desc: "Train every run of train_runs, in its order, where the run lives: on the host CLUSTER names, its checkout brought to this pushed commit, then the doctor, the data fetched and the run started (on Slurm the controller of TARGET: by default finetune, then paper-development, the development paper's results, or finetune alone with RUNS= or VARIANT=; on two GPUs, SHARE=normal for one; elsewhere its coordinator); on this machine, the submit on Slurm, else TARGET's task. PARALLEL_RUNS=<n>, REF=, VARIANT=, FRESH=<run>[,<run>] trains those runs from step 0 (their training and checkpoints moved aside). One run: task workflow:<run>"
     cmds:
       - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py train --run "{{.RUN}}" --runs "{{.RUNS}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"'
 
@@ -435,7 +451,7 @@ tasks:
 
   results:
     dir: ..
-    desc: "Bring the run home from the host CLUSTER names: copy what it keeps (checkpoints, scores, reports and the rounds' simulations but the test round's) into this machine's ROOT with their times, as that host lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; with the run here, says where it keeps them"
+    desc: "Bring the run home from the host CLUSTER names: copy what it keeps (checkpoints, scores, reports and the rounds' simulations but the test round's) into this machine's ROOT with their times, as that host lays it out, with its checkpoints' staged copies and what its paper stage made, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; with the run here, says where it keeps them"
     cmds:
       - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py results --run "{{.RUN}}"'
 

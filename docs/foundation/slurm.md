@@ -25,7 +25,7 @@ Each step has its own task too:
 ```sh
 task workflow:tiny-finetuned            # start tiny: bring the checkout to this commit, run the doctor, submit on two GPUs
 task workflow:finetuned                 # start base the same way
-task workflow:train                     # start every run of train_runs, one after another in its order
+task workflow:train                     # start every run of train_runs, one after another in its order, then the development paper's results
 task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
 task workflow:dashboard                 # copy the dashboard's snapshot every 5 minutes and serve it here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
@@ -40,6 +40,9 @@ The same tasks act on a run on this machine, or on any host `CLUSTER` names, wha
 Each run of `runs` in `workflow/config.yaml` starts by its name; any other name is an error.
 `task workflow:train` trains `train_runs` in its order: tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases, realdata and realdata-finetuned.
 With one trainer GPU each run waits for the one before it to save its last checkpoint; the scoring GPU scores each run's checkpoints as they land, so tiny is scored while mini trains.
+The development paper's results follow once every run is scored (workflow/README.md, "The paper stage").
+If that stage fails, training stays finished, and `task workflow:train TARGET=paper-development` runs it again alone.
+Give it the same `REF=`, so it finds the files it has already made.
 
 ## 1. Once, on the laptop
 
