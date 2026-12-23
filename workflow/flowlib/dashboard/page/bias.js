@@ -1,12 +1,13 @@
 // The attention bias section: one even grid of equal panels (PW x PH, as
 // page.BIAS_PANEL and the learning rate's card), by relation in the
 // trainer's order. The first row is each relation's bias over training
-// (each layer's mean over heads, shallow light to deep dark in the
-// relation's hue, for every selected run at once, each run in its own
-// line style; a run whose layers are hidden in the tabs is its mean over
-// layers and heads, muted) then the learning rate; the second is each
-// relation's latest layer x head matrix then the mean by layer, of the
-// first run whose layers are shown. Scales are shared along a row; one
+// (each head's value, or each layer's mean over heads for a run with a
+// value per layer, light to dark in the relation's hue, for every
+// selected run at once, each run in its own line style; a run whose
+// lines are hidden in the tabs is its mean over layers and heads, muted)
+// then the learning rate; the second is each relation's latest layer x
+// head matrix (one row for a value a head) then its values by head or
+// mean by layer, of the first run whose lines are shown. Scales are shared along a row; one
 // legend and the keys sit above the grid.
 var PW=320,PH=180;
 // biasLayout: the grid's columns and its panels in order, [kind, relation].
@@ -33,20 +34,27 @@ function biasPlan(D,on,lrRun){
  return {runs:sel(D.runs),notes:notes,lr:lr}}
 // Each selected run's line style, by its place among them.
 var BSTY=["","6 3","2 3","8 3 2 3"];
+// biasTraces: a run's values of a relation over training and what each
+// is of: its heads, where it has a value a head, else its layers.
+function biasTraces(r,key){var h=(r.heads||{})[key]||[];return h.length?{by:"head",pts:h}:{by:"layer",pts:(r.layers||{})[key]||[]}}
+// biasProfile: a latest matrix as one value a head, where it has one row,
+// else each layer's mean over heads.
+function biasProfile(m){return m.length===1?{by:"head",values:m[0].slice()}:{by:"layer",values:m.map(function(r){return r.reduce(function(a,b){return a+b},0)/r.length})}}
 // biasLines: one relation's lines over training. Each run gives a line a
-// layer in its own style, or, with its layers hidden (off[key]) or none
-// saved, its mean over layers and heads (muted when hidden).
+// head or a layer (biasTraces) in its own style, or, with its lines
+// hidden (off[key]) or none saved, its mean over layers and heads (muted
+// when hidden).
 function biasLines(runs,key,off){var out=[];
- runs.forEach(function(r,ri){var dash=BSTY[ri%BSTY.length],ls=(r.layers||{})[key]||[],n=0,lead=runs.length>1?r.label+", ":"",hide=!!(off||{})[r.key];
+ runs.forEach(function(r,ri){var dash=BSTY[ri%BSTY.length],t=biasTraces(r,key),ls=t.pts,n=0,lead=runs.length>1?r.label+", ":"",hide=!!(off||{})[r.key];
   ls.forEach(function(p){n=Math.max(n,p[1].length)});
   if(hide||!n){out.push({run:r.key,pts:((r.pts||{})[key]||[]).map(function(p){return [p[0],p[1]]}),layer:null,n:0,dash:dash,muted:hide,label:lead+"mean"});return}
-  for(var i=0;i<n;i++)out.push({run:r.key,pts:ls.filter(function(p){return p[1].length>i}).map(function(p){return [p[0],p[1][i]]}),layer:i,n:n,dash:dash,muted:false,label:lead+"layer "+i})});
+  for(var i=0;i<n;i++)out.push({run:r.key,pts:ls.filter(function(p){return p[1].length>i}).map(function(p){return [p[0],p[1][i]]}),layer:i,n:n,dash:dash,muted:false,label:lead+t.by+" "+i})});
  return out}
-if(typeof module!=="undefined")module.exports={biasLayout:biasLayout,layerShade:layerShade,biasPlan:biasPlan,biasLines:biasLines};
+if(typeof module!=="undefined")module.exports={biasLayout:biasLayout,layerShade:layerShade,biasPlan:biasPlan,biasLines:biasLines,biasProfile:biasProfile};
 else (function(){
 var D=JSON.parse(document.getElementById("bdata").textContent);
 var $=function(i){return document.getElementById(i)};
-// off: the runs whose layers are hidden (the tabs above the grid).
+// off: the runs whose lines are hidden (the tabs above the grid).
 var off={},shape="";
 function fmt(v){return String(+(+v).toPrecision(3))}
 function nice(lo,hi,n){var st=(hi-lo)/(n||4),m=Math.pow(10,Math.floor(Math.log10(st))),k=[1,2,2.5,5,10].find(function(x){return x*m>=st})*m,o=[];
@@ -79,19 +87,19 @@ function hover(card,hits){var svg=card.querySelector("svg"),sub=card.querySelect
   dot.setAttribute("cx",best.x.toFixed(1));dot.setAttribute("cy",best.y.toFixed(1));dot.style.fill=best.c;dot.style.display="";sub.textContent=best.t};
  svg.onmouseleave=function(){dot.style.display="none";sub.textContent=sub.dataset.d}}
 function heat(rows,k,amp){var nr=rows.length,nc=rows[0].length,L=40,T=6,B=30,side=Math.min(PH-T-B,PW-L-8),cw=side/Math.max(nr,nc),x0=L+(PW-L-8-nc*cw)/2,s=svgOpen();
- rows.forEach(function(r,i){r.forEach(function(v,j){s+='<rect x="'+(x0+j*cw).toFixed(1)+'" y="'+(T+i*cw).toFixed(1)+'" width="'+(cw-0.6).toFixed(1)+'" height="'+(cw-0.6).toFixed(1)+'" '+fill(v,amp)+'><title>'+k.label+', layer '+i+(nc>1?' head '+j:', every head')+': '+fmt(v)+'</title></rect>'})});
- [0,nr-1].forEach(function(i){s+='<text x="'+(x0-4)+'" y="'+(T+i*cw+cw*0.8).toFixed(1)+'" text-anchor=end class=ax>'+i+'</text>'});
+ rows.forEach(function(r,i){r.forEach(function(v,j){s+='<rect x="'+(x0+j*cw).toFixed(1)+'" y="'+(T+i*cw).toFixed(1)+'" width="'+(cw-0.6).toFixed(1)+'" height="'+(cw-0.6).toFixed(1)+'" '+fill(v,amp)+'><title>'+k.label+(nr>1?', layer '+i:', every layer')+(nc>1?' head '+j:', every head')+': '+fmt(v)+'</title></rect>'})});
+ (nr>1?[0,nr-1]:[]).forEach(function(i){s+='<text x="'+(x0-4)+'" y="'+(T+i*cw+cw*0.8).toFixed(1)+'" text-anchor=end class=ax>'+i+'</text>'});
  (nc>1?[0,nc-1]:[]).forEach(function(j){s+='<text x="'+(x0+j*cw+cw/2).toFixed(1)+'" y="'+(T+nr*cw+12).toFixed(1)+'" text-anchor=middle class=ax>'+j+'</text>'});
- s+='<text x="'+(x0-4)+'" y="'+(T+nr*cw/2+3)+'" text-anchor=end class=ax>layer</text><text x="'+(x0+nc*cw/2)+'" y="'+(PH-3)+'" text-anchor=middle class=ax>'+(nc>1?"head":"shared by heads")+'</text>';
+ s+='<text x="'+(x0-4)+'" y="'+(T+nr*cw/2+3)+'" text-anchor=end class=ax>'+(nr>1?"layer":"all")+'</text><text x="'+(x0+nc*cw/2)+'" y="'+(PH-3)+'" text-anchor=middle class=ax>'+(nc>1?"head":"shared by heads")+'</text>';
  return s+'</svg>'}
-function layers(lat,keys,lim){var n=0;keys.forEach(function(k){n=Math.max(n,lat[k.key].length)});
- var f=frame(40,8,6,30,lim.lo,lim.hi,0,Math.max(n-1,1),"layer"),s=svgOpen()+f.s;
- keys.forEach(function(k){var m=lat[k.key].map(function(r){return r.reduce(function(a,b){return a+b},0)/r.length}),c=D.col[k.key];
+function profile(lat,keys,lim){var n=0,by="layer";keys.forEach(function(k){var p=biasProfile(lat[k.key]);n=Math.max(n,p.values.length);by=p.by});
+ var f=frame(40,8,6,30,lim.lo,lim.hi,0,Math.max(n-1,1),by),s=svgOpen()+f.s;
+ keys.forEach(function(k){var m=biasProfile(lat[k.key]).values,c=D.col[k.key];
   s+='<polyline points="'+m.map(function(v,i){return f.sx(i).toFixed(1)+","+f.sy(v).toFixed(1)}).join(" ")+'" fill=none stroke="'+c+'" stroke-width=2 />';
-  m.forEach(function(v,i){s+='<circle cx="'+f.sx(i).toFixed(1)+'" cy="'+f.sy(v).toFixed(1)+'" r=2.5 fill="'+c+'"><title>'+k.label+', layer '+i+': mean '+fmt(v)+'</title></circle>'})});
+  m.forEach(function(v,i){s+='<circle cx="'+f.sx(i).toFixed(1)+'" cy="'+f.sy(v).toFixed(1)+'" r=2.5 fill="'+c+'"><title>'+k.label+', '+by+' '+i+(by==="layer"?': mean ':': ')+fmt(v)+'</title></circle>'})});
  return s+'</svg>'}
 function card(id,title,sub,info){return '<div class="card bpanel" id="'+id+'"><h3>'+title+(info?ftInfo(info):"")+'</h3><div class="leg bsub">'+sub+'</div><div class=bplot></div></div>'}
-// The first selected run whose layers are shown (else the first
+// The first selected run whose lines are shown (else the first
 // selected): its matrices and learning rate are drawn.
 function lead(runs){return runs.find(function(r){return !off[r.key]})||runs[0]||null}
 // The learning rate's card shown: the lead run's, else the first
@@ -116,19 +124,19 @@ function draw(){
  // Shared scales: one for the bias over training, one for the matrices.
  var ys=[],x1=1,flat=[];
  runs.forEach(function(r){pairs.forEach(function(k){(r.pts[k.key]||[]).forEach(function(p){ys.push(p[1]);x1=Math.max(x1,p[0])})})});
- var nl=0;runs.forEach(function(r){if(off[r.key])return;pairs.forEach(function(k){((r.layers||{})[k.key]||[]).forEach(function(p){p[1].forEach(function(v){ys.push(v)});x1=Math.max(x1,p[0]);nl=Math.max(nl,p[1].length)})})});
+ var nl={layer:0,head:0};runs.forEach(function(r){if(off[r.key])return;pairs.forEach(function(k){var t=biasTraces(r,k.key);t.pts.forEach(function(p){p[1].forEach(function(v){ys.push(v)});x1=Math.max(x1,p[0]);nl[t.by]=Math.max(nl[t.by],p[1].length)})})});
  keys.forEach(function(k){lat[k.key].forEach(function(r){r.forEach(function(v){flat.push(v)})})});
  var lo=ys.length?Math.min.apply(null,ys):-1,hi=ys.length?Math.max.apply(null,ys):1,pad=(hi-lo)*0.08||0.1;
  var lim={lo:Math.min(lo-pad,0),hi:Math.max(hi+pad,0),x1:x1};
  var amp=flat.length?Math.max.apply(null,flat.map(Math.abs))||1:1;
- var means=[];keys.forEach(function(k){lat[k.key].forEach(function(r){means.push(r.reduce(function(a,b){return a+b},0)/r.length)})});
+ var means=[];keys.forEach(function(k){means=means.concat(biasProfile(lat[k.key]).values)});
  var mlo=means.length?Math.min.apply(null,means):-1,mhi=means.length?Math.max.apply(null,means):1,mp=(mhi-mlo)*0.1||0.1;
  // The legend: relations, runs' line styles, the matrices' run and key.
- // Each run's line style; with several, a tab each shows or hides its layers.
- var tabs=runs.length>1?'<span class=lg><span class=mut>layers of</span>'+runs.map(function(r,ri){return '<button class="tog'+(off[r.key]?"":" on")+'" data-b="'+r.key+'" title="show or hide '+r.label+'\'s layers" style="border-left:4px solid '+r.color+'">'+sw("var(--fg)",BSTY[ri%BSTY.length])+r.label+'</button>'}).join("")+'</span>':"";
+ // Each run's line style; with several, a tab each shows or hides its lines.
+ var tabs=runs.length>1?'<span class=lg><span class=mut>lines of</span>'+runs.map(function(r,ri){return '<button class="tog'+(off[r.key]?"":" on")+'" data-b="'+r.key+'" title="show or hide '+r.label+'\'s lines" style="border-left:4px solid '+r.color+'">'+sw("var(--fg)",BSTY[ri%BSTY.length])+r.label+'</button>'}).join("")+'</span>':"";
  var key='<span class=lg><span class=mut>matrix</span><svg width=120 height=10 viewBox="0 0 120 10">'+[0,1,2,3,4,5,6,7,8,9,10,11].map(function(i){var v=(i-5.5)/5.5*amp;return '<rect x="'+(i*10)+'" y=0 width=9.4 height=10 '+fill(v,amp)+' />'}).join("")+'</svg><span class=mut>'+fmt(-amp)+' to '+fmt(amp)+'</span></span>';
  head.innerHTML='<div class=leg2>'+pairs.map(function(k){return '<span><i class=sw2 style="background:'+D.col[k.key]+'"></i>'+k.label+'</span>'}).join("")+
-  (nl>1?'<span class=lg><span class=mut>layer 0</span><svg width=72 height=8 viewBox="0 0 72 8">'+[0,1,2,3,4,5].map(function(i){return '<rect x="'+(i*12)+'" y=0 width=11 height=8 style="fill:'+layerShade("var(--fg)",i,6)+'" />'}).join("")+'</svg><span class=mut>'+(nl-1)+' (shallow to deep, in each relation\'s hue)</span></span>':"")+
+  ["layer","head"].map(function(by){return nl[by]>1?'<span class=lg><span class=mut>'+by+' 0</span><svg width=72 height=8 viewBox="0 0 72 8">'+[0,1,2,3,4,5].map(function(i){return '<rect x="'+(i*12)+'" y=0 width=11 height=8 style="fill:'+layerShade("var(--fg)",i,6)+'" />'}).join("")+'</svg><span class=mut>'+(nl[by]-1)+(by==="layer"?" (shallow to deep, in each relation\'s hue)":" (in each relation\'s hue)")+'</span></span>':""}).join("")+
   (keys.length?key:"")+tabs+miss+'</div>';
  var tb=head.querySelector(".lg button")?head:null;if(tb)tb.onclick=function(e){var b=e.target.closest("button[data-b]");if(b){off[b.dataset.b]=!off[b.dataset.b];draw()}};
  // The panels are built once per layout and redrawn in place, so a card
@@ -138,19 +146,21 @@ function draw(){
  if(sig!==shape){shape=sig;[].forEach.call(grid.querySelectorAll(".bpanel"),function(c){c.remove()});
   var t=document.createElement("template");
   t.innerHTML=lay.panels.map(function(p){var k=D.pairs.find(function(x){return x.key===p[1]})||{};
-   if(p[0]==="line")return card("bl-"+p[1],k.label,"each layer, mean over heads",p[1]===pairs[0].key?"biasline":"");
+   if(p[0]==="line")return card("bl-"+p[1],k.label,"over training",p[1]===pairs[0].key?"biasline":"");
    if(p[0]==="heat")return card("bh-"+p[1],k.label,"latest, by layer and head",p[1]===pairs[0].key?"biasheat":"");
-   if(p[0]==="layers")return card("bm","Mean by layer","latest, each relation","relations");
+   if(p[0]==="layers")return card("bm","Latest by head or layer","each relation","relations");
    if(p[0]==="gap")return '<div class=bpanel></div>';
    return '<div id=lrslot></div>'}).join("");
   grid.insertBefore(t.content,grid.firstChild);
   var slot=$("lrslot");if(slot){if(lr)slot.replaceWith(lr);else slot.remove()}}
  pairs.forEach(function(k){var c=$("bl-"+k.key);if(c){var g=line(runs,k,lim),b=c.querySelector(".bsub");
-   b.dataset.d=runs.some(function(r){return !off[r.key]&&((r.layers||{})[k.key]||[]).length})?"each layer, mean over heads":"mean over layers and heads";
+   var by=runs.filter(function(r){return !off[r.key]}).map(function(r){return biasTraces(r,k.key)}).filter(function(t){return t.pts.length}).map(function(t){return t.by});
+   b.dataset.d=[["head","each head"],["layer","each layer, mean over heads"]].filter(function(x){return by.indexOf(x[0])>=0}).map(function(x){return x[1]}).join("; ")||"mean over layers and heads";
    b.textContent=b.dataset.d;c.querySelector(".bplot").innerHTML=g.svg;hover(c,g.hits)}
   var h=$("bh-"+k.key);if(h)h.querySelector(".bplot").innerHTML=lat[k.key]?heat(lat[k.key],k,amp):'<p class=mut>no matrix saved</p>';
   if(h)h.querySelector(".bsub").textContent=lat[k.key]?run.label+" at "+Math.round(lat.n)+" simulations":"no matrix saved"});
- var m=$("bm");if(m)m.querySelector(".bplot").innerHTML=keys.length?layers(lat,keys,{lo:Math.min(mlo-mp,0),hi:Math.max(mhi+mp,0)}):'<p class=mut>no matrix saved</p>'}
+ var m=$("bm");if(m)m.querySelector(".bsub").textContent=keys.length?(biasProfile(lat[keys[0].key]).by==="head"?"by head, every layer the same":"mean by layer"):"no matrix saved";
+ if(m)m.querySelector(".bplot").innerHTML=keys.length?profile(lat,keys,{lo:Math.min(mlo-mp,0),hi:Math.max(mhi+mp,0)}):'<p class=mut>no matrix saved</p>'}
 window.addEventListener("ftsel",draw);
 // New data from the server (live.js): redraw with the same state.
 window.addEventListener("ftdata",function(e){if(e.detail!=="bias")return;D=JSON.parse($("bdata").textContent);draw()});
