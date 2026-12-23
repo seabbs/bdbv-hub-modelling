@@ -347,8 +347,8 @@ SETTINGS = (
 RENEWALS = ("Pooled zones", "With BVDOutbreakSize", "Each zone alone")
 
 # Panel C: what each model is given, a name, a note and a small block of
-# seven days with the latest data on day 6, as in Figure 1B: the latest
-# counts taken as complete; the complete days then the median of the
+# seven days with the latest data on day 6, as in Figure 1B: the counts to
+# the last complete day; the complete days then the median of the
 # baseline nowcast, from the last complete day (day 3) to the latest
 # data, given as complete counts; and the target with its lag series,
 # reported so far up to the ragged edge.
@@ -357,8 +357,8 @@ CC, NC, RT = range(3)
 INPUTS = (
     (
         "Complete counts",
-        ["latest counts", "as complete"],
-        [["final" if c <= _LATEST else "future" for c in range(1, _COLS + 1)]],
+        ["counts to last", "complete date"],
+        [["final" if c <= _LAST else "future" for c in range(1, _COLS + 1)]],
     ),
     (
         "Baseline nowcast",
