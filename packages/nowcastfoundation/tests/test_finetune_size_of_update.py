@@ -76,6 +76,33 @@ def test_a_run_that_names_no_size_trains_as_before():
     assert config.target_modules == adapter.LORA_TARGETS
 
 
+@pytest.mark.parametrize("bias", [False, True])
+def test_a_run_that_names_no_size_trains_bit_for_bit_as_before(bias):
+    # Against LoRA of rank 8 and alpha 16 written out.
+    from peft import LoraConfig, get_peft_model
+
+    def trained_from(config):
+        model = tiny_model(aggregation=True)
+        fs.attach_attention(model, bias)
+        torch.manual_seed(1)
+        model = get_peft_model(model, config)
+        train(model)
+        return trained(model)
+
+    want = trained_from(
+        LoraConfig(
+            r=8,
+            lora_alpha=16,
+            target_modules=adapter.LORA_TARGETS,
+            modules_to_save=[series_bias.BIAS_MODULE] if bias else None,
+        )
+    )
+    got = trained_from(adapter.lora_config(bias, update=size_of()))
+    assert got.keys() == want.keys()
+    for name, p in want.items():
+        assert torch.equal(got[name], p), name
+
+
 def test_a_run_takes_its_rank_and_alpha():
     update = size_of(*ARMS["rank"])
     assert adapter.lora_settings(True, update)["r"] == 32
@@ -163,6 +190,25 @@ def test_a_run_does_not_resume_at_another_size():
     with pytest.raises(ValueError, match="lora"):
         fs.check_recipe(saved, want, "state")
     fs.check_recipe({"recipe": {"batch_size": 256}}, want, "state")
+
+
+def test_only_the_text_layers_the_loss_does_not_reach_stay_frozen():
+    from torch import nn
+
+    model = nn.ModuleDict(
+        {
+            "encoder": nn.Linear(2, 2),
+            "aggregation_head": nn.Linear(2, 2),
+            "text": nn.ModuleDict(
+                {
+                    "projector": nn.Linear(2, 2),
+                    "sentinel": nn.Embedding(1, 2),
+                    "tags": nn.Embedding(1, 2),
+                }
+            ),
+        }
+    )
+    assert list(adapter._whole_modules(model)) == ["encoder", "text.sentinel"]
 
 
 def test_training_all_takes_no_lora_size():

@@ -3115,6 +3115,9 @@ def build_parser() -> argparse.ArgumentParser:
     # head's own loss over the forecast's weeks (`HEAD_LOSS`); off, the
     # head stays frozen, as released.
     parser.add_argument("--head-loss", action="store_true")
+    # What trains: LoRA's rank, alpha and layers, or every weight
+    # (`adapter.Update`).
+    adapter.add_update_options(parser)
     # Start from a saved adapter's LoRA and series bias weights rather
     # than a fresh adapter (`start_from`), with a fresh optimiser and the
     # run's own learning rate schedule.
@@ -3350,6 +3353,7 @@ def _main(root: Path | None = None) -> None:
 
     parser = build_parser()
     args = parser.parse_args()
+    update = adapter.Update.of(args)
     check_cuda(torch_device(args.device), torch.cuda.is_available)
     CHUNK = args.chunk
     SIZE = args.size
@@ -3518,7 +3522,10 @@ def _main(root: Path | None = None) -> None:
     )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
-        pretrained, adapter.lora_config(args.series_bias, head=args.head_loss)
+        pretrained,
+        adapter.lora_config(
+            args.series_bias, args.head_loss, update, pretrained
+        ),
     )
     if args.init_adapter is not None:
         start_from(model, args.init_adapter)
@@ -3562,15 +3569,7 @@ def _main(root: Path | None = None) -> None:
             f"{k} of each simulation's draws x {ft.CUTS} cut-off slots, "
             "each with a source drawn at its share, seeded by the simulation"
         ),
-        "lora": {
-            "r": 8,
-            "alpha": 16,
-            **(
-                {"modules_to_save": [series_bias.BIAS_MODULE]}
-                if args.series_bias
-                else {}
-            ),
-        },
+        "lora": adapter.lora_settings(args.series_bias, update),
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         **place_scale.settings(args.scale),
         **init_settings(args.init_adapter),
@@ -3610,6 +3609,7 @@ def _main(root: Path | None = None) -> None:
         "bias_lr": args.bias_lr,
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
+        "lora": update.recipe(),
     }
     check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.

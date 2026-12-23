@@ -548,3 +548,35 @@ parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["6ee385ec1f3
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_checkpoint_sources.py::test_the_config_picks_the_source"
 parts = { "nowcastfoundation.forecaster:finetuned_checkpoint" = ["8091467102cf43ee", "990c0c43cfbf3e0e"] }
+
+# What a run trains is an option (`adapter.Update`): LoRA's rank, alpha and
+# layers, or every weight. A run that names none trains LoRA of rank 8 and
+# alpha 16 with the settings and hash it had.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_size_of_update.py::test_a_run_that_names_no_size_trains_bit_for_bit_as_before"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.adapter:FEED_FORWARD" = ["", "b324204de6948e21"]
+"nowcastfoundation.finetune.adapter:FROZEN" = ["", "4240fc9ccf36227e"]
+"nowcastfoundation.finetune.adapter:Update" = ["", "fe0f7e862113bcff"]
+"nowcastfoundation.finetune.adapter:__all__" = ["1cc670cbe013a75f", "01f31180589fa29a"]
+"nowcastfoundation.finetune.adapter:_whole_modules" = ["", "5920577c131bb5f7"]
+"nowcastfoundation.finetune.adapter:add_update_options" = ["", "2549d0cd625857f7"]
+"nowcastfoundation.finetune.adapter:lora_config" = ["9eea509514e23ba8", "e4f523364497598b"]
+"nowcastfoundation.finetune.adapter:lora_settings" = ["", "8b32e6d662ff74a5"]
+
+# The same, in the simulation trainer.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_size_of_update.py::test_a_run_that_names_no_size_trains_bit_for_bit_as_before"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.stream:_main" = ["6c6e529b7c9f7d3f", "77852e3a6b96c195"]
+"nowcastfoundation.finetune.stream:build_parser" = ["02802c4ee2f0219b", "a87d768b8fd89d48"]
+
+# The same, in the real-data trainer.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_size_of_update.py::test_a_run_that_names_no_size_trains_bit_for_bit_as_before"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.realdata:build_parser" = ["0f838c67e5b618c9", "807c65f880e1ba56"]
+"nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "eb6f595b68b0e37a"]

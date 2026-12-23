@@ -316,6 +316,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
+    # What trains: LoRA's rank, alpha and layers, or every weight
+    # (`adapter.Update`).
+    adapter.add_update_options(parser)
     parser.add_argument("--batch-size", type=ft.batch_size_arg, default=256)
     # Where `auto`'s timed batch is cached (`batchtune`).
     parser.add_argument("--batch-cache", type=Path, default=None)
@@ -387,6 +390,7 @@ def main() -> None:
     from peft import get_peft_model
 
     args = build_parser().parse_args()
+    update = adapter.Update.of(args)
     prefixes = sorted(args.prefixes)
     try:
         check_until(args.until, prefixes)
@@ -420,7 +424,10 @@ def main() -> None:
     pretrained = adapter.load_base(device, args.size)
     fs.attach_attention(pretrained, args.series_bias)
     place_scale.apply(pretrained, args.scale)
-    model = get_peft_model(pretrained, adapter.lora_config(args.series_bias))
+    model = get_peft_model(
+        pretrained,
+        adapter.lora_config(args.series_bias, update=update, model=pretrained),
+    )
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     # Its batch, timed on this card where auto as the simulation
@@ -480,15 +487,7 @@ def main() -> None:
         "validation_dates": {"germany": args.validation_dates},
         "validation_span": {"germany": list(span) if span else None},
         "masked_targets": {"germany": masked},
-        "lora": {
-            "r": 8,
-            "alpha": 16,
-            **(
-                {"modules_to_save": [series_bias.BIAS_MODULE]}
-                if args.series_bias
-                else {}
-            ),
-        },
+        "lora": adapter.lora_settings(args.series_bias, update),
         **fs.bias_settings(args.series_bias, args.bias_lr),
         **place_scale.settings(args.scale),
         **fs.precision_settings(precision),

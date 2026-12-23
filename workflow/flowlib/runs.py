@@ -312,6 +312,7 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             f"--batch-size {f['batch_size']}",
             option("--series-from", settings),
             option("--max-passes", f.get("max_passes")),
+            update_option(f),
             f"--validation-dates {dates}",
             precision_option(f),
             ""
@@ -359,9 +360,29 @@ def trainer_options(run: Run) -> str:
                 real_training_blocks(run) if f["real_training"] else None,
             ),
             model_option(f),
+            update_option(f),
             ""
             if f.get("worst_block_check", True)
             else "--no-worst-block-check",
+        )
+        if a
+    )
+
+
+def update_option(f: Mapping[str, Any]) -> str:
+    """Return what a run trains besides its biases, only where set.
+
+    LoRA's rank and alpha (`lora_rank`, `lora_alpha`), LoRA on the
+    feed-forward layers too (`lora_feed_forward`), or every weight and no
+    LoRA (`train_all`).
+    """
+    return " ".join(
+        a
+        for a in (
+            option("--lora-rank", f.get("lora_rank")),
+            option("--lora-alpha", f.get("lora_alpha")),
+            "--lora-feed-forward" if f.get("lora_feed_forward") else "",
+            "--train-all" if f.get("train_all") else "",
         )
         if a
     )

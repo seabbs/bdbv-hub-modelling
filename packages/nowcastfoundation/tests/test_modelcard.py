@@ -102,6 +102,15 @@ def test_the_card_describes_the_checkpoint() -> None:
         assert text in card, text
 
 
+def test_the_card_says_what_the_run_trained() -> None:
+    lora = {"r": 8, "alpha": 16, "feed_forward": True}
+    card = _card(settings=SETTINGS | {"lora": lora})
+    assert "rank 8, alpha 16, on the feed-forward layers too." in card
+    card = _card(settings=SETTINGS | {"lora": {"all_weights": True}})
+    assert "Every weight trained, with no LoRA." in card
+    assert "rank None" not in card
+
+
 def test_the_card_has_one_target_row_a_place() -> None:
     card = _card()
     assert "a target row per place" in card
