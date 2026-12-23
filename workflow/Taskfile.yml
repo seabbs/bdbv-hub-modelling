@@ -32,9 +32,18 @@ tasks:
         {{.CLI_ARGS}}
 
 
+  # From training to the paper (workflow/README.md, "From training to the
+  # paper"). It reads no held-out data and uploads nothing.
   all:
     dir: ..
-    desc: Run every workflow target that writes nothing outside this machine (simulate, finetune, score)
+    desc: "Go from training to the development paper in one command, wherever the run lives: start the run if it has not started, serve the dashboard and wait for its end, bring the results home, then build the paper. Interrupted, call it again to pick up from there. A finished run is not trained again and a failed or stopped one is reported, not restarted, unless RESTART=1. RUNS=, REF=, VARIANT=, SHARE= and PARALLEL_RUNS= as for train"
+    cmds:
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/run_all.py --run "{{.RUN}}" --runs "{{.RUNS}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"{{if eq (.RESTART | default "0") "1"}} --restart{{end}}'
+
+
+  this-machine:
+    dir: ..
+    desc: Run this machine's own targets here, once (TARGETS in config/local.env; simulate, finetune and score by default), with no paper; for a machine that does a share of the work
     cmds:
       - task: wf
         vars: {WF_TARGET: all}
