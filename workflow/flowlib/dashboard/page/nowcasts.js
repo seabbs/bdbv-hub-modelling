@@ -174,6 +174,10 @@ function plots(){
   if(ms_.length)$("gplot").insertAdjacentHTML("beforeend",'<p class=mut>No forecast in the horizon shown'+(HZR()?' ('+HZR()[0]+')':'')+' for some nowcast dates: '+ms_.join(", ")+'</p>');
   // The score card compares every ticked model, in either view.
   wisChart(all[0],ticked(),ds)}).catch(function(e){if(me===DRAWN)$("gplot").innerHTML='<p class=mut>Could not load the nowcasts ('+(e&&e.message||e)+'); they are fetched again on the next change or update.</p>'})}
+// A row's name in a width: the usual layout is dropped where the whole
+// name would be cut off.
+function fitLabel(t,w,size){return size(t)<=w?t:t.replace(" (reporting triangle)","")}
+function textSize(t){var c=textSize.c=textSize.c||document.createElement("canvas").getContext("2d");c.font="11px "+getComputedStyle(document.body).fontFamily;return c.measureText(t).width}
 // Score panels a row: three on a wide card, two on a medium one, else one.
 function scoreCols(w){return w>=1084?3:w>=544?2:1}
 // Round axis ticks from 0 to `top`: steps of 1, 2, 2.5 or 5 times a
@@ -227,7 +231,7 @@ function wisChart(d,eff,ds){
  function shortLab(id){var m=C.meta.find(function(x){return x.id==id});if(!m)return id;var r=RUNS.find(function(r){return r.key==m.run});return (r?r.label+" n"+m.n:m.label)+(m.note?" *":"")}
  // Each row's swatch is its plot line (colour and dash); the text stays in text colour.
  var rk={};eff.forEach(function(e){rk[e.id]=e.run=="ref"?0:e.rank});
- function lab(id,y){return '<line x1="0" x2="22" y1="'+(y+5)+'" y2="'+(y+5)+'" stroke="'+colour(id)+'" stroke-width="2.2"'+lineDash(id,rk[id]||0)+' /><text x="28" y="'+(y+9)+'" class=ax>'+shortLab(id)+'</text>'}
+ function lab(id,y){var t=fitLabel(shortLab(id),W-28,textSize);return '<line x1="0" x2="22" y1="'+(y+5)+'" y2="'+(y+5)+'" stroke="'+colour(id)+'" stroke-width="2.2"'+lineDash(id,rk[id]||0)+' /><text x="28" y="'+(y+9)+'" class=ax'+(textSize(t)>W-28?' textLength="'+(W-28)+'" lengthAdjust="spacingAndGlyphs"':'')+'>'+t+'<title>'+shortLab(id)+'</title></text>'}
  // Two panels a row (.gscores), one on a narrow card: each takes its share.
  var CW=$("gwis").clientWidth,NC=scoreCols(CW),W=Math.max(200,Math.floor((CW-16*(NC-1))/NC)),RH=30;
  function rows(title,body,H,k,after){return '<div class=gsc><h3>'+title+ftInfo(k)+'</h3><svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'">'+body+'</svg>'+(after||'')+'</div>'}

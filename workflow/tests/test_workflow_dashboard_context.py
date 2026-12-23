@@ -305,7 +305,9 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
     )
     assert {r.key: r.label for r in got} == {
         "finetuned": "Synthetic reporting (reporting triangle)",
-        "nobiases": "Synthetic reporting (reporting triangle), no attention biases",
+        "nobiases": (
+            "Synthetic reporting (reporting triangle), no attention biases"
+        ),
         "realdata": "Real data (reporting triangle)",
         "tiny": "Synthetic reporting (reporting triangle), tiny",
         "mini": "Synthetic reporting (reporting triangle), mini",
@@ -320,8 +322,8 @@ def test_a_run_shown_alone_keeps_its_variant_name():
         main="finetuned",
         names=RUN_NAMES,
     )
-    assert (
-        got[0].label == "Synthetic reporting (reporting triangle), no attention biases"
+    assert got[0].label == (
+        "Synthetic reporting (reporting triangle), no attention biases"
     )
 
 

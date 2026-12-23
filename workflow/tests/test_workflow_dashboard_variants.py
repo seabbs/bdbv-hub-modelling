@@ -249,3 +249,26 @@ def test_the_score_bars_star_and_explain_a_noted_series():
     # Every row's label and the chart itself use them.
     assert "(m.note?" in js
     assert "scoreNotes(C.meta,sel)" in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_score_bar_s_long_name_drops_its_layout_where_it_would_be_cut():
+    js = (CONFIG.parent / "flowlib/dashboard/page/nowcasts.js").read_text()
+    found = re.search(r"^function fitLabel.*$", js, re.M)
+    assert found
+    script = found[0] + (
+        "var n=function(t){return t.length};"
+        'var a="Real data (reporting triangle) n1000 *";'
+        "console.log(fitLabel(a,60,n));console.log(fitLabel(a,20,n));"
+        'console.log(fitLabel("Synthetic reporting (mini) n800",20,n))'
+    )
+    out = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    assert out == [
+        "Real data (reporting triangle) n1000 *",
+        "Real data n1000 *",
+        "Synthetic reporting (mini) n800",
+    ]
+    # The whole name stays on hover.
+    assert "<title>'+shortLab(id)+'</title>" in js
