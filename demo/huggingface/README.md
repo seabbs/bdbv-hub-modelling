@@ -35,7 +35,7 @@ Give it counts by event date and report date, and it estimates what recent count
 This page runs the tiny and mini sizes, as LoRA adapters fine-tuned in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
 
 <video controls width="100%">
-  <source src="https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/nowcast-demo-story.mp4" type="video/mp4">
+  <source src="https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4" type="video/mp4">
 </video>
 
 The video shows the tiny model beside Chronos-3 before fine-tuning.

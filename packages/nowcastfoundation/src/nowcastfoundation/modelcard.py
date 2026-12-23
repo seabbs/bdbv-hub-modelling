@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final
 
 import pandas as pd
 import yaml
@@ -23,18 +23,11 @@ from .backends.chronos3 import MODELS, SIZE
 
 __all__ = [
     "CARD_FILE",
-    "DEMO",
-    "DEMO_SCORES",
     "EXAMPLE",
     "LICENSE",
     "NOT_EVALUATED",
-    "OPENING",
-    "PITCH",
     "SCORE_COLUMNS",
-    "SUPPORT",
-    "VIDEO",
     "CardEvaluation",
-    "DemoScore",
     "base_model",
     "citation_bibtex",
     "model_card",
@@ -70,71 +63,6 @@ TAGS: Final = (
 
 REPOSITORY: Final = "https://github.com/seabbs/bdbv-hub-modelling"
 """The code that trained and evaluates the checkpoint."""
-
-DEMO: Final = "https://huggingface.co/spaces/seabbs/chronos-3-nowcast"
-"""The demo of the tiny and mini models (demo/huggingface/)."""
-
-VIDEO: Final = f"{DEMO}/resolve/main/nowcast-demo-story.mp4"
-"""The demo's video, kept in the Space's own repository."""
-
-PITCH: Final = "Surveillance expertise, built into a forecasting model"
-"""What the models are for, in one line: the cards, READMEs and site."""
-
-OPENING: Final = (
-    "The most recent counts in an outbreak are almost always too low, because "
-    "reports take time to arrive. Correcting for this usually takes a "
-    "specialist model and someone who knows how to set it up.",
-    "We simulated thousands of outbreaks using established epidemiological "
-    "models, and fine-tuned Amazon's Chronos-3 on them so it could learn how "
-    "surveillance data behave. Give it counts by event date and report date, "
-    "and it estimates what recent counts will become (a nowcast) and where "
-    "they are heading (a forecast), with no model to configure.",
-)
-"""The paragraphs each model card opens with, after `PITCH`."""
-
-SUPPORT: Final = (
-    "**Support this project.** This work is limited by compute and capacity. "
-    "We would like to hear from organisations with either, especially those "
-    "training foundation models, who want to collaborate on work of this "
-    "kind. Get in touch: "
-    "[contact@samabbott.co.uk](mailto:contact@samabbott.co.uk)."
-)
-"""The line each card and README ends with."""
-
-
-class DemoScore(NamedTuple):
-    """A model's scores on one of the demo's examples.
-
-    Each is its total weighted interval score, on the log scale, over the
-    other model's for the same counts: the random walk nowcast's, and
-    Chronos-3's before fine-tuning.
-    """
-
-    example: str
-    nowcast: float
-    forecast: float
-    nowcast_before: float
-    forecast_before: float
-
-
-DEMO_SCORES: Final[Mapping[str, tuple[DemoScore, ...]]] = {
-    "e6100d40e726": (
-        DemoScore("Simulated outbreak, daily", 1.36, 0.71, 0.49, 0.27),
-        DemoScore("Simulated outbreak, weekly", 1.11, 0.86, 0.40, 0.37),
-        DemoScore("Simulated outbreak, six places", 0.97, 0.62, 0.39, 0.38),
-        DemoScore("German hospitalisations, by age", 1.48, 0.93, 0.25, 0.28),
-        DemoScore("German hospitalisations, by state", 1.47, 0.87, 0.18, 0.42),
-    ),
-    "7a2ba4b6d801": (
-        DemoScore("Simulated outbreak, daily", 1.27, 0.91, 0.40, 0.31),
-        DemoScore("Simulated outbreak, weekly", 1.22, 1.04, 0.53, 0.57),
-        DemoScore("Simulated outbreak, six places", 1.03, 0.69, 0.39, 0.41),
-        DemoScore("German hospitalisations, by age", 1.30, 0.96, 0.26, 0.31),
-        DemoScore("German hospitalisations, by state", 1.33, 0.80, 0.18, 0.39),
-    ),
-}
-"""Each published model's scores in the demo, by settings hash: its
-examples at the three dates each opens on, with every location."""
 
 SITE: Final = (
     "https://samabbott.co.uk/bdbv-hub-modelling/methods/finetuned-chronos/"
@@ -361,43 +289,6 @@ def _number(value: Any) -> str:
     return f"{float(value):.2f}"
 
 
-def _demo_scores(settings: Mapping[str, Any]) -> list[str]:
-    """Return the lines on the model's scores in the demo, if it has any."""
-    scores = DEMO_SCORES.get(str(settings.get("hash")))
-    if not scores:
-        return []
-    n = len(scores)
-    ahead = sum(s.forecast < 1 for s in scores)
-    now = sum(s.nowcast < 1 for s in scores)
-    lines = [
-        "Against a random walk nowcast, a simple standard method, this "
-        f"model's forecasts score better on {ahead} of the {n} demo examples "
-        f"and its nowcasts on {now or 'none'}.",
-        "Its nowcasts and forecasts both score better than Chronos-3's "
-        "before fine-tuning on all of them.",
-        "This is a small check on three dates an example, not an overall "
-        "measure of the model.",
-        "",
-        "| Demo example | Nowcast, against random walk nowcast | Forecast, "
-        "against random walk nowcast | Nowcast, against Chronos-3 before "
-        "fine-tuning | Forecast, against Chronos-3 before fine-tuning |",
-        "|---|---|---|---|---|",
-    ]
-    lines += [
-        f"| {s.example} | "
-        + " | ".join(_number(value) for value in s[1:])
-        + " |"
-        for s in scores
-    ]
-    return [
-        *lines,
-        "",
-        "Each number is a ratio of weighted interval scores on the log scale: "
-        "below 1 is better than the other model.",
-        "",
-    ]
-
-
 def _validation_loss(losses: Mapping[str, Any]) -> list[str]:
     """Return the validation loss section."""
     lines = ["### Validation loss", ""]
@@ -527,8 +418,6 @@ def _use(settings: Mapping[str, Any]) -> list[str]:
         "It runs on the CPU unless `device` or the environment variable "
         "`DEVICE` names `cuda` or `mps`.",
         f"The [project's site]({SITE}) describes the triangle and the output.",
-        f"A [demo]({DEMO}) runs the tiny and mini models on example data or "
-        "your own.",
     ]
 
 
@@ -595,40 +484,13 @@ def model_card(
     lines = [
         "# Chronos-3 fine-tuned for infectious disease reporting delays",
         "",
-        f"**{PITCH}**",
-        "",
-        *(line for text in OPENING for line in (text, "")),
-        "This is a research model, a LoRA adapter of "
-        f"{base_model(settings)}, trained on simulated outbreaks only.",
-        "",
-        '<video controls width="100%">',
-        f'  <source src="{VIDEO}" type="video/mp4">',
-        "</video>",
-        "",
-        "The video shows the tiny model in the "
-        f"[online demo]({DEMO}), beside Chronos-3 before fine-tuning.",
+        "This model nowcasts and forecasts infectious disease counts that "
+        "are subject to reporting delays.",
+        f"It is a LoRA adapter of {base_model(settings)}, fine-tuned on "
+        "simulated outbreaks to predict from reporting triangles "
+        f"(settings hash `{settings.get('hash')}`).",
         "",
         *_use(settings),
-        "",
-        "## Results",
-        "",
-        *_demo_scores(settings),
-        *_scores(evaluation.scores),
-        "",
-        *_USE,
-        "",
-        "## Licence",
-        "",
-        f"The adapter is released under the {BASE_LICENSE} licence, as "
-        f"{base_model(settings)} is.",
-        f"The code that trained it ({REPOSITORY}) is under the MIT licence.",
-    ]
-    if citation:
-        lines += ["", "## Citation", "", "```bibtex", citation, "```"]
-    lines += [
-        "",
-        "<details>",
-        "<summary>Training, settings and files</summary>",
         "",
         *_adapter(settings),
         "",
@@ -636,13 +498,23 @@ def model_card(
         "",
         *_layout(settings),
         "",
-        "## Checks in training",
+        "## Evaluation",
         "",
         *_validation_loss(evaluation.validation_loss),
         "",
         *_seven_day(evaluation.seven_day),
         "",
+        *_scores(evaluation.scores),
+        "",
+        *_USE,
+        "",
         *_checksums(settings, sha256),
+        "",
+        "## Licence",
+        "",
+        f"The adapter is released under the {BASE_LICENSE} licence, as "
+        f"{base_model(settings)} is.",
+        f"The code that trained it ({REPOSITORY}) is under the MIT licence.",
     ]
     if checkpoints_doi:
         lines += [
@@ -653,5 +525,6 @@ def model_card(
             "ablations', is archived on Zenodo: "
             f"https://doi.org/{checkpoints_doi}.",
         ]
-    lines += ["", "</details>", "", "## Support", "", SUPPORT]
+    if citation:
+        lines += ["", "## Citation", "", "```bibtex", citation, "```"]
     return _front_matter(settings, dataset) + "\n" + "\n".join(lines) + "\n"
