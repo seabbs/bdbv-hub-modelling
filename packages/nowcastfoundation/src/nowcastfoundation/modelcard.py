@@ -6,7 +6,9 @@ checkpoint's `settings.json`, the SHA-256 of its adapter files and its
 evaluation (`CardEvaluation`): the validation losses (`sidecar.SIDECAR`),
 the 7-day check (`finetune.evaluate.summarise_seven_day`) and its scores
 against the reference models. The card opens with the Hub's metadata
-(base model, licence, library, pipeline tag and tags).
+(base model, licence, library, pipeline tag and tags). The simulations'
+dataset card (workflow/scripts/release_hf_data.py) shares its `PROBLEM`,
+`demo_links` and `SUPPORT`.
 """
 
 from __future__ import annotations
@@ -26,10 +28,13 @@ __all__ = [
     "EXAMPLE",
     "LICENSE",
     "NOT_EVALUATED",
+    "PROBLEM",
     "SCORE_COLUMNS",
+    "SUPPORT",
     "CardEvaluation",
     "base_model",
     "citation_bibtex",
+    "demo_links",
     "model_card",
 ]
 
@@ -68,6 +73,32 @@ SITE: Final = (
     "https://samabbott.co.uk/bdbv-hub-modelling/methods/finetuned-chronos/"
 )
 """The site's page on using the fine-tuned model."""
+
+DEMO: Final = "https://huggingface.co/spaces/seabbs/chronos-3-nowcast"
+"""The demo the cards link."""
+
+VIDEO: Final[str | None] = None
+"""The URL of a video of the demo; None leaves its link out of the cards."""
+
+PROBLEM: Final = (
+    "The most recent counts in an outbreak are almost always too low, "
+    "because reports take time to arrive.",
+    "Correcting for this usually takes a specialist model and someone who "
+    "knows how to set it up.",
+)
+"""The problem the work addresses, which opens every card."""
+
+SUPPORT: Final = (
+    "---",
+    "",
+    "**Support this project.**",
+    "This work is limited by compute and capacity.",
+    "We would like to hear from organisations with either, especially those "
+    "training foundation models, who want to collaborate on work of this "
+    "kind.",
+    "[Get in touch](mailto:contact@samabbott.co.uk)",
+)
+"""The footer of every card."""
 
 NOT_EVALUATED: Final = "Not evaluated for this checkpoint."
 """The line of an evaluation section with nothing to report."""
@@ -148,6 +179,14 @@ def citation_bibtex(path: Path | str) -> str:
     }
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields.items() if v)
     return f"@software{{holt_bdbv_hub_modelling,\n{body}\n}}"
+
+
+def demo_links() -> list[str]:
+    """Return the cards' links to the demo and, once there is one, its video."""
+    lines = [f"[Try the demo]({DEMO})."]
+    if VIDEO:
+        lines.append(f"[Watch the video]({VIDEO}).")
+    return lines
 
 
 def base_model(settings: Mapping[str, Any]) -> str:
@@ -484,10 +523,19 @@ def model_card(
     lines = [
         "# Chronos-3 fine-tuned for infectious disease reporting delays",
         "",
-        "This model nowcasts and forecasts infectious disease counts that "
-        "are subject to reporting delays.",
-        f"It is a LoRA adapter of {base_model(settings)}, fine-tuned on "
-        "simulated outbreaks to predict from reporting triangles "
+        "**Surveillance expertise, built into a forecasting model**",
+        "",
+        *PROBLEM,
+        "We simulated thousands of outbreaks using established "
+        "epidemiological models, and fine-tuned Amazon's Chronos-3 on them "
+        "so it could learn how surveillance data behave.",
+        "Give it counts by event date and report date, and it estimates "
+        "what recent counts will become (a nowcast) and where they are "
+        "heading (a forecast), with no model to configure.",
+        "",
+        *demo_links(),
+        "",
+        f"This is a LoRA adapter of {base_model(settings)} "
         f"(settings hash `{settings.get('hash')}`).",
         "",
         *_use(settings),
@@ -527,4 +575,5 @@ def model_card(
         ]
     if citation:
         lines += ["", "## Citation", "", "```bibtex", citation, "```"]
+    lines += ["", *SUPPORT]
     return _front_matter(settings, dataset) + "\n" + "\n".join(lines) + "\n"
