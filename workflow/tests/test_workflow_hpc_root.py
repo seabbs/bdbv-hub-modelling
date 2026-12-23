@@ -114,8 +114,53 @@ def test_the_dashboard_and_results_copy_the_root_given(host, monkeypatch):
     assert copied[0] == f"hpc:{host}/new/"
     # The staged copies are in the checkout the run ran in.
     assert copied[-1] == f"hpc:{host}/repo-abc/{hpc.ENDPOINTS}/"
-    # Its home is this machine's own ROOT.
-    assert sent[0][-1].endswith("/here/")
+    # Its home is a folder of that ROOT's own, never this machine's ROOT.
+    here, base = hpc.home_of(localconfig.read())
+    assert sent[0][-1] == f"{here}/"
+    assert sent[-1][-1] == f"{base / hpc.ENDPOINTS}/"
+    assert here.name.startswith("here-new-")
+
+
+def test_a_root_given_never_clashes_with_the_run_kept_here(
+    tmp_path, monkeypatch
+):
+    # The laptop holds an older `finetuned` of other settings.
+    old = tmp_path / "rounds" / "runs" / "finetuned" / "train" / "n1"
+    old.mkdir(parents=True)
+    (old / "settings.json").write_text('{"hash": "old"}')
+    cfg = {"ROOT": str(tmp_path / "rounds"), "CLUSTER": "h:p"}
+    monkeypatch.setattr(localconfig, "read", lambda: cfg)
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(hpc, "remote_value", lambda *_: "/r/new")
+    copied = []
+
+    def run(command, **_):
+        copied.extend([command] if command[0] == "rsync" else [])
+        out = '{"runs/finetuned/train/n1": "new"}'
+        return subprocess.CompletedProcess(command, 0, out, "")
+
+    monkeypatch.setattr(hpc.subprocess, "run", run)
+    monkeypatch.delenv("HOST_ROOT", raising=False)
+    assert hpc.results() == 1
+    assert copied == []
+    monkeypatch.setenv("HOST_ROOT", "/r/new")
+    assert hpc.results() == 0
+    assert copied
+    assert all(not c[-1].startswith(f"{old.parents[3]}/") for c in copied)
+
+
+def test_without_a_root_the_results_home_is_this_machine_s(monkeypatch):
+    monkeypatch.delenv("HOST_ROOT", raising=False)
+    cfg = {"ROOT": "/data/rounds"}
+    assert hpc.home_of(cfg) == (Path("/data/rounds"), hpc.CHECKOUT)
+    assert hpc.home_env(cfg) == {}
+    homes = set()
+    for given in ("new", "~/new", "/scratch/new", "/scratch/other"):
+        monkeypatch.setenv("HOST_ROOT", given)
+        homes.add(hpc.home_of(cfg)[0])
+    # `new` and `~/new` are one folder there.
+    assert len(homes) == 3
+    assert all(h.parent == Path("/data") for h in homes)
 
 
 def test_two_roots_snapshots_are_copied_apart(monkeypatch):

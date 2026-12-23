@@ -81,3 +81,47 @@ def test_single_targets_run_the_paper_workflow(run):
 def test_unknown_targets_are_an_error():
     with pytest.raises(SystemExit):
         paper_run.main(["nope"])
+
+
+def test_a_paper_of_other_results_is_published_again(
+    run, tmp_path, monkeypatch
+):
+    # paper/build/ is one folder, so results from another place replace
+    # it whatever the files' times say; the same place's do not.
+    calls, _, codes = run
+    monkeypatch.setattr(paper_run, "ROOT", tmp_path)
+    config = tmp_path / "paper.json"
+    command = ["--targets", "render"]
+
+    def forced():
+        calls.clear()
+        paper_run.main(command)
+        (cmd,) = calls
+        assert ("--configfile" in cmd) == (
+            "PAPER_CONFIG" in paper_run.os.environ
+        )
+        return "--forcerun" in cmd
+
+    monkeypatch.delenv("PAPER_CONFIG", raising=False)
+    assert not forced()
+    monkeypatch.setenv("PAPER_CONFIG", str(config))
+    codes["rc"] = 1
+    assert forced()
+    codes["rc"] = 0
+    # The one before failed, so what is published is not known.
+    assert forced()
+    assert not forced()
+    monkeypatch.delenv("PAPER_CONFIG")
+    assert forced()
+    assert not forced()
+
+
+def test_a_target_that_renders_nothing_leaves_the_mark(
+    run, tmp_path, monkeypatch
+):
+    calls, _, _ = run
+    monkeypatch.setattr(paper_run, "ROOT", tmp_path)
+    monkeypatch.setenv("PAPER_CONFIG", str(tmp_path / "paper.json"))
+    assert paper_run.main(["--targets", "paper_inputs"]) == 0
+    assert "--forcerun" not in calls[0]
+    assert not (tmp_path / paper_run.PUBLISHED_FROM).exists()

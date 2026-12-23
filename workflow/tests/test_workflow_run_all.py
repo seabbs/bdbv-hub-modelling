@@ -3,6 +3,7 @@
 Every command is a stand-in: no ssh, no Slurm, no training, no paper.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -308,8 +309,18 @@ def test_a_root_on_the_host_goes_with_every_command(world, monkeypatch):
     world.looks = [NEW, LIVE, FINISHED]
     assert run_all.main(["--root", "/other"]) == 0
     assert "export ROOT=/other" in hpc.on_cluster("h", "p", "x")[-1]
-    # The results come home to this machine's own.
-    assert world.env["ROOT"] == "/laptop"
+    # The paper reads that ROOT's own folder here, and nothing of the
+    # run this machine keeps.
+    own = str(hpc.home_of(world.cfg)[0])
+    assert own != world.cfg["ROOT"]
+    assert world.env["ROOT"] == own
+    assert world.env["SCORE_CACHE"] == f"{own}/scores"
+    assert world.env["BDBV_LOCAL_ROOT"] == f"{own}/{hpc.ENDPOINTS}"
+    overlay = json.loads(Path(world.env["PAPER_CONFIG"]).read_text())
+    assert overlay["results"] == f"{own}/paper/results"
+    assert overlay["germany"]["results"].startswith(own)
+    assert overlay["synthetic"]["forecasts"]["development"].startswith(own)
+    assert "paper" not in overlay["synthetic"]["forecasts"]
     world.looks = [FAILED]
     with pytest.raises(SystemExit, match="all ROOT=/other RESTART=1"):
         run_all.main(["--root", "/other"])
