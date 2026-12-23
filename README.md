@@ -26,17 +26,6 @@ To start, run `uv sync`, then see [Getting started](#getting-started).
 The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
 Watch the [full video](https://samabbott.co.uk/bdbv-hub-modelling/demo/) or [try the demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 
-To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
-
-```sh
-uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
-```
-
-The first run downloads about 350 MB.
-On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
-From a clone, `task demo` does the same.
-The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
-
 ## Quick links
 
 The three projects:
@@ -111,6 +100,19 @@ Some parts need extras:
 - the live R checks need R.
 
 The other folders each have a README: [packages](packages/README.md), [hub submission](packages/bdbvsubmission/README.md), [docs site](docs/README.md), [config](config/README.md), [data](data/README.md), [tests](tests/README.md), [logos](assets/README.md) and [CI workflows](.github/workflows/README.md).
+
+## Run the demo yourself
+
+To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```sh
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+```
+
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
+From a clone, `task demo` does the same.
+The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
 
 ## What we do
 
