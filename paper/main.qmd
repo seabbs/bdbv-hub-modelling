@@ -505,7 +505,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - German training targets on the validation targets' reference dates were masked out of the loss, so no validation target was trained on.
   - The German test period, from 10 February 2022, was not trained on.
   - To test whether the simulation fine-tune is a better start for fine-tuning on real data than pretrained Chronos-3, we repeated this fine-tune from the fine-tuned model's reported checkpoint (Fine-tuned on simulations, then real data (reporting triangle)).
-    The two real-data fine-tunes differed only in their start, so they had the same real training series, but the second had also had the simulation training.
+    The real-data training was identical in the two, so the second had more training in total, as it had also had the simulation training.
+    Comparing the two tests the start, and comparing the second with the fine-tuned model tests whether real data adds to the simulations.
   - Unlike the other analyses, we scored both on the case studies only, on the German test period and on the Ebola rounds after their last training release.
 
 - **A nowcast as input.**

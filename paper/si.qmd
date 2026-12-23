@@ -543,8 +543,8 @@ Training followed the recipe of the simulation fine-tune, from pretrained Chrono
 
 To test whether the simulation fine-tune is a better start for this training than pretrained Chronos-3, we repeated it from the fine-tuned model (`foundation_finetuned_real`).
 The adapter and the attention biases started as those of the fine-tuned model's reported checkpoint.
-The blocks, validation dates, number of passes, learning rates, random seed and choice of the reported checkpoint were the same, so the start was the only difference.
-Both had the same number of real training series, but this model had also had the simulation training.
+The real-data training was identical: the same blocks, validation dates, number of passes, learning rates, random seed and choice of the reported checkpoint.
+This model therefore had more training in total, as it had also had the simulation training.
 
 ### Baselines
 
@@ -1442,7 +1442,8 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 ### Real-data fine-tune against synthetic
 
 - We fine-tune Chronos-3 base on the German development period, the BDBV releases and the Sierra Leone Ebola line list [@Fang2016] (`realdata`), and compare it with the fine-tuned model (`finetuned`).
-- We also repeat the real-data fine-tune from the fine-tuned model's reported checkpoint (`realdata-finetuned`), to compare the two starts.
+- We also repeat the real-data fine-tune from the fine-tuned model's reported checkpoint (`realdata-finetuned`), and compare four models: zero-shot, `finetuned`, `realdata` and `realdata-finetuned`.
+- `realdata-finetuned` against `realdata` tests whether our fine-tune is the better start, and against `finetuned` whether real data adds to the simulations.
 - The real-data runs' BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score them only on Ebola rounds after that release.
 - They saw the German development period, so we score them on the test period only.
 - All use the same recipe and the reporting-triangle layout.
