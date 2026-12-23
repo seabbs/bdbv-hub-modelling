@@ -13,7 +13,7 @@ tasks:
       - uv pip install --python .venv/bin/python -r requirements-dev.txt
 
   run:
-    desc: Serve the demo at http://127.0.0.1:7860
+    desc: Serve the demo at http://localhost:7860
     env:
       GRADIO_SERVER_NAME: 127.0.0.1
       GRADIO_SERVER_PORT: "7860"
