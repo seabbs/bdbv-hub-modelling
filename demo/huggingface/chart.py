@@ -21,18 +21,16 @@ BLUE_PITTA = (
 Benjamin Tonelli). Of its palettes, the one whose two main hues hold apart
 best with every common colour blindness."""
 
-NOWCAST, _, FORECAST, ALERT, _, INK = BLUE_PITTA
+NOWCAST, _, FORECAST, ALERT, BEFORE, INK = BLUE_PITTA
 MUTED, GRID, LINE, SURFACE = "#5b606b", "#eceef1", "#c9ccd3", "#ffffff"
 SO_FAR = "#777c87"
-"""The page's colours, all here. The counts and other models are neutral,
-told apart by their marks."""
+"""The page's colours, all here. The counts and the random walk nowcast are
+neutral, told apart by their marks. `BEFORE` is Chronos-3 before fine-tuning,
+whose medians are dotted, as brown and orange can look alike."""
 
 KINDS = {"nowcast": NOWCAST, "forecast": FORECAST}
-OTHERS = {
-    "simple": ("Random walk nowcast", "dash"),
-    "base": ("Chronos-3 before fine-tuning", "dot"),
-}
-"""The other models' names and line styles."""
+OTHERS = {"simple": ("Random walk nowcast", "dash")}
+"""The names and line styles of models drawn as a median alone."""
 
 HISTORY = 30
 """Fewest steps shown before the first nowcast date."""
@@ -77,9 +75,18 @@ def _wide(table: pd.DataFrame, place: str) -> pd.DataFrame:
 
 
 def _run(
-    figure: go.Figure, tri: Triangle, wide: pd.DataFrame, one: bool, at: dict
+    figure: go.Figure,
+    tri: Triangle,
+    wide: pd.DataFrame,
+    one: bool,
+    at: dict,
+    before: bool = False,
 ) -> None:
-    """Draw one nowcast date's nowcast and forecast on a panel."""
+    """Draw one nowcast date's nowcast and forecast on a panel.
+
+    `before` draws them as Chronos-3's before fine-tuning.
+    """
+    tag = "before: " if before else ""
     last = tri.dates[-1]
     wide = wide[_unsettled(tri, wide.index)]
     parts = {
@@ -91,7 +98,7 @@ def _run(
     wide_alpha = 0.16 if one else 0.1
     bands = ((0.05, 0.95, wide_alpha), (0.25, 0.75, 0.3))
     for kind, part in parts.items():
-        colour = KINDS[kind]
+        colour = BEFORE if before else KINDS[kind]
         for low, high, alpha in bands if one else bands[:1]:
             figure.add_scatter(
                 x=part.index.append(part.index[::-1]),
@@ -101,19 +108,25 @@ def _run(
                 line={"width": 0},
                 mode="lines",
                 hoverinfo="skip",
-                name=f"{kind} {high - low:.0%}",
+                name=f"{tag}{kind} {high - low:.0%}",
                 **at,
             )
         # The nowcast date itself is the nowcast's to describe.
         told = part.index != last if kind == "forecast" else part.index <= last
         name = kind.capitalize()
+        if before:
+            name = f"Before fine-tuning, {kind}"
         if not one:
             name += f" from {said(tri.cutoff, short=True)}"
         figure.add_scatter(
             x=part.index,
             y=part[0.5],
             mode="lines",
-            line={"color": colour, "width": 2},
+            line={
+                "color": colour,
+                "width": 2,
+                "dash": "dot" if before else "solid",
+            },
             customdata=[
                 f"{name}: {q[0.5]:,.0f} (90% interval "
                 f"{q[0.05]:,.0f} to {q[0.95]:,.0f})"
@@ -122,7 +135,7 @@ def _run(
                 for t, (_, q) in zip(told, part.iterrows(), strict=True)
             ],
             hovertemplate="%{customdata}<extra></extra>",
-            name=f"{kind} median",
+            name=f"{tag}{kind} median",
             **at,
         )
 
@@ -161,6 +174,7 @@ def draw(
     tables: Runs,
     others: dict[str, Runs] | None = None,
     narrow: bool = False,
+    main: str = "ours",
 ) -> go.Figure:
     """Return the plot: a panel per location on one time axis.
 
@@ -172,10 +186,16 @@ def draw(
     tables : sequence of pandas.DataFrame or None
         `model.forecast`'s output for each, None before a run.
     others : dict, optional
-        Other models' output whose medians to draw, by key of `OTHERS`.
+        Other models' output to draw: `simple`'s medians, and `base`, for
+        Chronos-3 before fine-tuning, with its bands.
     narrow : bool
         Whether the panels go one under another, as on a phone.
+    main : str
+        Whose output `tables` is: `ours`, or `base`.
     """
+    others = dict(others or {})
+    base = others.pop("base", None)
+    one = len(tris) == 1
     newest = tris[-1]
     places = newest.places
     rows, columns = grid(len(places), narrow)
@@ -203,15 +223,20 @@ def draw(
         final = settled.get(place, pd.Series(dtype=float)).dropna()
         final = final[(final.index >= begin) & (final.index <= end)]
         top = [float(final.max()) if len(final) else 0.0, 1.0]
-        for tri, table in zip(tris, tables, strict=True):
+        for tri in tris:
             figure.add_vline(
                 x=tri.dates[-1], line={"color": MUTED, "width": 1}, **at
             )
-            if table is not None and place in tri.places:
+        layers = [(base, True, False)] if base else []
+        layers.append((tables, main == "base", one))
+        for runs, before, inner in layers:
+            for tri, table in zip(tris, runs, strict=True):
+                if table is None or place not in tri.places:
+                    continue
                 wide = _wide(table, place)
-                _run(figure, tri, wide, len(tris) == 1, at)
+                _run(figure, tri, wide, inner, at, before)
                 top.append(wide.loc[_unsettled(tri, wide.index), 0.95].max())
-        for key, runs in (others or {}).items():
+        for key, runs in others.items():
             name, dash = OTHERS[key]
             for tri, table in zip(tris, runs, strict=True):
                 if table is None or place not in tri.places:
@@ -300,17 +325,20 @@ def draw(
     return figure
 
 
-def key(one: bool, others: Sequence[str] = ()) -> str:
+def key(one: bool, others: Sequence[str] = (), main: str = "ours") -> str:
     """Return the plot's key, as HTML."""
 
-    def band(colour: str) -> str:
+    def band(colour: str, dash: str = "") -> str:
         fill = _rgba(colour, 0.2)
         return (
             f'<rect x="0" y="1" width="22" height="12" fill="{fill}"/>'
-            f'<path d="M0 7H22" stroke="{colour}" stroke-width="2"/>'
+            f'<path d="M0 7H22" stroke="{colour}" stroke-width="2"'
+            f"{dash}/>"
         )
 
+    dots = band(BEFORE, ' stroke-dasharray="2 3"')
     what = "median, 50% and 90%" if one else "median and 90%"
+    plural = "s" if one else ""
     items = [
         (
             f'<path d="M0 7H22" stroke="{INK}"/>'
@@ -322,20 +350,26 @@ def key(one: bool, others: Sequence[str] = ()) -> str:
             f'stroke="{SO_FAR}" stroke-width="1.5"/>',
             "Reported by the nowcast date",
         ),
-        (band(NOWCAST), f"Nowcast, {what} interval{'s' if one else ''}"),
-        (band(FORECAST), "Forecast"),
+        *(
+            [(dots, f"Chronos-3 before fine-tuning, {what} interval{plural}")]
+            if main == "base"
+            else [
+                (band(NOWCAST), f"Nowcast, {what} interval{plural}"),
+                (band(FORECAST), "Forecast"),
+            ]
+        ),
+        *([(dots, "Chronos-3 before fine-tuning")] if "base" in others else []),
         (
             f'<path d="M11 0V14" stroke="{MUTED}"/>',
             "Nowcast date",
         ),
     ]
-    dashes = {"dash": "6 4", "dot": "2 3"}
-    for other in others:
-        name, dash = OTHERS[other]
+    for other in set(others) & set(OTHERS):
+        name, _ = OTHERS[other]
         items.append(
             (
                 f'<path d="M0 7H22" stroke="{INK}" stroke-width="1.5" '
-                f'stroke-dasharray="{dashes[dash]}"/>',
+                'stroke-dasharray="6 4"/>',
                 f"{name}, median",
             )
         )

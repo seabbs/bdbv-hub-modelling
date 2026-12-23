@@ -412,3 +412,34 @@ def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
         full = hub.quantiles(task, model.LEVELS)
     want = full.sort_values(["target_end_date", "quantile"])["value"]
     np.testing.assert_array_equal(ours["value"], want)
+
+
+@pytest.mark.slow
+def test_the_result_the_space_opens_on_is_the_models_own():
+    import app
+    import baseline
+
+    kept = app.opening()
+    tris = [
+        tr.read(app.example("simulated-daily"), date=d)
+        for d in app.OPENING["simulated-daily"]
+    ]
+    fresh = {
+        "ours": model.forecast(tris, 14, "tiny"),
+        "simple": [baseline.forecast(t, 14) for t in tris],
+    }
+    assert kept.keys() == fresh.keys()
+    for name, tables in fresh.items():
+        for have, want in zip(kept[name], tables, strict=True):
+            pd.testing.assert_frame_equal(
+                have, want, check_dtype=False, rtol=1e-3, atol=1e-2
+            )
+
+
+def test_the_result_the_space_opens_on_is_of_the_pinned_model():
+    import app
+
+    pin = model.CHECKPOINTS["tiny"]
+    assert app.OPENED.read_text().splitlines()[0] == (
+        f"# {pin.repo} {pin.revision}"
+    )

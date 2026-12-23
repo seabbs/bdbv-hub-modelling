@@ -7,6 +7,7 @@ We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the De
 This site documents the models, their evaluation and the [paper](paper/main.html), for anyone who wants to use, check or reproduce them.
 To try the models, start with [Getting started](getting-started.ipynb) or the [online demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 To use our fine-tuned models or simulated outbreaks, see [Use the models and data](foundation/index.md#use-the-models-and-data).
+To try the models in your browser, [run the demo](foundation/index.md#run-the-demo) with one command.
 
 ## Getting started
 

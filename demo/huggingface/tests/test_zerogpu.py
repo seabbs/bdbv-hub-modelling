@@ -79,3 +79,50 @@ def test_a_failed_task_raises_its_type_alone(monkeypatch):
     monkeypatch.setattr(model, "_quantiles", lambda *_: "RuntimeError")
     with pytest.raises(model.RunError, match=r"^RuntimeError$"):
         model.forecast([simulated()], 1, "tiny")
+
+
+def test_weights_are_read_on_the_cpu_and_then_placed():
+    # ZeroGPU lends its card for a call alone, so nothing can be read
+    # straight onto it at the start.
+    code = (
+        STAND_IN
+        + """
+import contextlib, types
+import model
+read, placed = [], []
+now = ["none"]
+@contextlib.contextmanager
+def settings(device):
+    now.append(device)
+    yield
+    now.pop()
+def loaded(*_, **__):
+    if now[-1] != "cpu":
+        raise RuntimeError("No CUDA GPUs are available")
+    read.append(now[-1])
+    inner = types.SimpleNamespace(to=lambda device: placed.append(device))
+    return types.SimpleNamespace(model=inner, options=None)
+model.checkpoints._settings = settings
+model.checkpoints.load = lambda size: types.SimpleNamespace(checkpoint=size)
+model.checkpoints._pipeline = loaded
+model.chronos3.load = loaded
+model.replace = lambda options, **_: options
+model.preload()
+print(len(read), placed == ["cuda"] * 4)
+"""
+    )
+    assert run(code, SPACES_ZERO_GPU="true") == "4 True"
+
+
+def test_zerogpu_opens_on_a_result_computed_before():
+    code = (
+        STAND_IN
+        + """
+import app, model
+model.forecast = app.baseline.forecast = None
+page = app.build()
+text = str([b.value for b in page.blocks.values() if hasattr(b, "value")])
+print("98% (62 of 63)" in text, "computed earlier" in text)
+"""
+    )
+    assert run(code, SPACES_ZERO_GPU="true") == "True True"

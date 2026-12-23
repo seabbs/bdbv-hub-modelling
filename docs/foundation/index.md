@@ -48,6 +48,20 @@ forecast = checkpoints.forecast_triangle(triangle, horizon=2, model=model)
 - They were trained on simulated outbreaks only, so check them on your own data first.
 - The dataset holds the training and validation simulations. The test simulations are held back.
 
+## Run the demo
+
+The demo is a web page that nowcasts and forecasts example data or your own reporting triangle with the tiny and mini models.
+It runs on your own computer and needs only [uv](https://docs.astral.sh/uv/getting-started/installation/), with no clone and no GPU:
+
+```sh
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+```
+
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
+From a clone, `task demo` does the same.
+The [demo's README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/demo/huggingface/README.md) says what it downloads and what data it reads.
+
 ## In this section
 
 - [Paper](../paper.md): the main text and the supporting information, which hold the methods (the simulation grid, the training and the evaluation) and the results.

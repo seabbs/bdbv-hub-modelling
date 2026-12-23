@@ -167,34 +167,37 @@ def strip(
     simple: Pairs | None = None,
     base: Pairs | None = None,
     waiting: bool = False,
+    main: str = "ours",
 ) -> str:
     """Return the small table of results by the plot, as HTML.
 
-    `waiting` leaves room for the simple model's score, still running.
+    Chronos-3 before fine-tuning has rows of its own, below ours. `waiting`
+    leaves room for the simple model's score, still running, and `main` says
+    whose results `ours` is, `ours` or `base`.
     """
-    got = results(ours)
     head = ["", "In 90% interval", "In 50% interval"]
-    others = []
-    for name, other in ((SIMPLE, simple), (BASE, base)):
-        if other is not None:
-            head.append(f"Score relative to {name}{BETTER}")
-            others.append(relative(ours, other))
-    if waiting:
+    if simple is not None or waiting:
         head.append(f"Score relative to {SIMPLE}{BETTER}")
+    shown = [("" if main == "ours" else "Before fine-tuning, ", ours)]
+    if base is not None:
+        shown = [("Fine-tuned, ", ours), ("Before fine-tuning, ", base)]
     rows = []
-    for kind in KINDS:
-        r = got[kind]
-        cells = [kind.capitalize()]
-        if r.n:
-            cells += [share(r.in90, r.n), share(r.in50, r.n)]
-        else:
-            cells += ["not in the data", ""]
-        for found in others:
-            value = found[kind].value
-            cells.append("" if value is None else f"{value:.2f}")
-        if waiting:
-            cells.append("&hellip;" if r.n else "")
-        rows.append(cells)
+    for name, pairs in shown:
+        got = results(pairs)
+        against = None if simple is None else relative(pairs, simple)
+        for kind in KINDS:
+            r = got[kind]
+            cells = [f"{name}{kind}".capitalize()]
+            if r.n:
+                cells += [share(r.in90, r.n), share(r.in50, r.n)]
+            else:
+                cells += ["not in the data", ""]
+            if against is not None:
+                value = against[kind].value
+                cells.append("" if value is None else f"{value:.2f}")
+            elif waiting:
+                cells.append("&hellip;" if r.n else "")
+            rows.append(cells)
     top = "".join(f'<th scope="col">{c}</th>' for c in head)
     body = "".join(
         f'<tr><th scope="row">{c[0]}</th>'
@@ -299,7 +302,7 @@ def details(
         else "",
         "\n\n**Final counts.** A final count is the one reported within "
         f"{tris[-1].settles} days of its date, the delay by which 98% of "
-        "cases are reported in these data and the count the model was "
+        "cases are reported in these data and the count our model was "
         "trained to forecast. Dates that have not settled, or had by the "
         "nowcast date, are left out.",
         "\n\n**Is that good?** About 90% and 50% of final counts should be "
@@ -328,9 +331,9 @@ def details(
         )
     if names:
         lines.append(
-            "\n\n**Relative score.** Our total weighted interval score, on "
-            "the log scale, over the other model's for the same counts. "
-            "Below 1 is better than the other model. " + " ".join(names)
+            "\n\n**Relative score.** The model's total weighted interval "
+            "score, on the log scale, over the other model's for the same "
+            "counts. Below 1 is better than the other model. " + " ".join(names)
         )
     left = [
         relative(ours, o)["nowcast"].left_out
