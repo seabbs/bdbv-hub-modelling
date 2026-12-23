@@ -27,5 +27,5 @@ def test_every_rule_is_in_the_readme(tmp_path):
     )
     rules = set(out.stdout.split())
     readme = (ROOT / "workflow" / "README.md").read_text()
-    named = set(re.findall(r"`([a-z0-9_]+)`", readme))
+    named = set(re.findall(r"`([a-z0-9_-]+)`", readme))
     assert rules - named == set()

@@ -2,7 +2,7 @@
 // file (features keyed by `location`), coloured by one value per zone or,
 // at province level, per province, on a diverging scale around a centre.
 // Clicking a zone picks it, and the picked place is outlined. Also the
-// ratio of a nowcast to the recent count that the Nowcast page maps.
+// ratio of a nowcast to the recent count.
 (function () {
   "use strict";
   var W = 600;

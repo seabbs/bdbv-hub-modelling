@@ -60,7 +60,10 @@ from nowcastfoundation import checkpoints, hubpublish  # noqa: E402
 from nowcastfoundation.forecaster import FINETUNED_CONFIG  # noqa: E402
 from nowcastfoundation.modelcard import (  # noqa: E402
     CARD_FILE,
+    PROBLEM,
+    SUPPORT,
     citation_bibtex,
+    demo_links,
 )
 
 CONFIGS = ("counts", "latent", "settings")
@@ -546,12 +549,29 @@ def card(
     citation = ROOT / "CITATION.cff"
     outbreaks = sum(n["settings"] for n in rows.values())
     total = sum(sum(n.values()) for n in rows.values())
+    opening = "\n".join(
+        (
+            *PROBLEM,
+            f"We simulated {outbreaks:,} outbreaks using established "
+            "epidemiological models, so that forecasting models can learn "
+            "how surveillance data behave.",
+            "Each outbreak has its counts by event date and report date, for "
+            "training and checking models that estimate what recent counts "
+            "will become (a nowcast) and where they are heading (a "
+            "forecast).",
+        )
+    )
+    demo = "\n".join(demo_links())
+    support = "\n".join(SUPPORT)
     body = f"""
 # Simulated outbreak reporting
 
-{outbreaks:,} simulated infectious disease outbreaks, each with the counts
-reported on every day, for training and checking models that nowcast and
-forecast from data subject to reporting delays.
+**Surveillance expertise, built into simulated outbreaks**
+
+{opening}
+
+{demo}
+
 Each outbreak is drawn from a joint renewal and reporting model, with its
 own transmission, places, age groups, reporting delays and reporting
 problems.
@@ -647,6 +667,8 @@ licence.
 ```bibtex
 {citation_bibtex(citation)}
 ```
+
+{support}
 """
     return _front_matter(licence, total) + body
 

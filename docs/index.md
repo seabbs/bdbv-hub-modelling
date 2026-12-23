@@ -5,8 +5,9 @@ Nowcasts and forecasts of confirmed Bundibugyo virus disease cases for the BDBV 
 
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
 This site documents the models, their evaluation and the [paper](paper/main.html), for anyone who wants to use, check or reproduce them.
-To try the models, start with [Getting started](getting-started.ipynb).
+To try the models, start with [Getting started](getting-started.ipynb) or the [online demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 To use our fine-tuned models or simulated outbreaks, see [Use the models and data](foundation/index.md#use-the-models-and-data).
+To try the models in your browser, [run the demo](foundation/index.md#run-the-demo) with one command.
 
 ## Getting started
 
@@ -37,7 +38,7 @@ The three projects:
 
 -   [![](assets/logos/hub-submission/logo-mark.svg#only-light){ width="32" height="32" }![](assets/logos/hub-submission/logo-mark-dark.svg#only-dark){ width="32" height="32" } **Hub submission**](hub/index.md)
 
-    The weekly submission to the BDBV Modeling Hub, its backtest and the comparison with the hub teams.
+    The weekly submission to the BDBV Modeling Hub, with its data, methods and log.
 
 </div>
 
@@ -62,7 +63,8 @@ A nowcast estimates how many cases those weeks will finally hold.
 
 ### Models
 
-- **Fine-tuned foundation model.** We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+- **Fine-tuned foundation model.** Surveillance expertise, built into a forecasting model. We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+  Our plots and tables call it Synthetic reporting.
 - **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
 - **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
 
@@ -70,7 +72,7 @@ A nowcast estimates how many cases those weeks will finally hold.
 
 - The baseline nowcast with its random walk.
 - The first renewal model that passes our checks, trying the main model first.
-- The fine-tuned model, once it is switched on for submission.
+- The synthetic reporting model, once it is switched on for submission.
 
 We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
 We do not recommend using them.
@@ -81,8 +83,9 @@ For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakS
 
 We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
 Every model is scored against the two random walk baselines and compared with the other hub teams.
-The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
-See the [backtest](backtest.md), [comparison with hub forecasts](comparison.md) and [German benchmark](germany.md) pages.
+The baselines and the synthetic reporting model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
+See the [German benchmark](germany.md) page.
+The scores on the hub's data are in each round's [release](https://github.com/seabbs/bdbv-hub-modelling/releases).
 
 ## Data credit
 

@@ -1,7 +1,7 @@
 # Fine-tuned foundation
 
 We fine-tune the Chronos-3 forecasting model on simulated outbreaks so that it can nowcast from a reporting triangle laid out as series.
-The fine-tuned model forecasts the country, the provinces and the health zones as joint blocks of series, daily or weekly.
+This model, which our plots and tables call Synthetic reporting, forecasts the country, the provinces and the health zones as joint blocks of series, daily or weekly.
 We compare it with `randomwalknowcast` from [nowcastbaselines](https://samabbott.co.uk/bdbv-hub-modelling/nowcastbaselines/), our JAX port of baselinenowcast with a random walk on top, which we develop as part of the paper.
 This section is for readers of the paper and for anyone who wants to use the fine-tuned checkpoints on their own data.
 
@@ -28,6 +28,9 @@ The fine-tuned models and the simulated outbreaks are on the Hugging Face Hub, f
 | Tiny model | [chronos-3-tiny-nowcast](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) | Apache-2.0 |
 | Mini model | [chronos-3-mini-nowcast](https://huggingface.co/seabbs/chronos-3-mini-nowcast) | Apache-2.0 |
 | Simulated outbreaks | [simulated-outbreak-reporting](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) | CC-BY-4.0 |
+| Demo of both models | [chronos-3-nowcast](https://huggingface.co/spaces/seabbs/chronos-3-nowcast) | MIT |
+
+The demo nowcasts and forecasts example data or your own reporting triangle, with nothing to install.
 
 The models nowcast counts that are still being reported and forecast a few steps ahead, from a reporting triangle.
 With a `triangle` that has one row per date and one column per reporting delay:
@@ -44,6 +47,20 @@ forecast = checkpoints.forecast_triangle(triangle, horizon=2, model=model)
 - Load the adapters with this package. PEFT alone drops their learned attention biases, and the forecasts are then wrong.
 - They were trained on simulated outbreaks only, so check them on your own data first.
 - The dataset holds the training and validation simulations. The test simulations are held back.
+
+## Run the demo
+
+The demo is a web page that nowcasts and forecasts example data or your own reporting triangle with the tiny and mini models.
+It runs on your own computer and needs only [uv](https://docs.astral.sh/uv/getting-started/installation/), with no clone and no GPU:
+
+```sh
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+```
+
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
+From a clone, `task demo` does the same.
+The [demo's README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/demo/huggingface/README.md) says what it downloads and what data it reads.
 
 ## In this section
 

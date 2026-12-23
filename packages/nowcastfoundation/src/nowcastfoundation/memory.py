@@ -39,8 +39,11 @@ from typing import Any, Final
 __all__ = [
     "CONTEXT_BYTES",
     "FORECAST",
+    "GROUP_COPIES",
     "HEADS",
     "HEAD_COPIES",
+    "HEAD_ELEMENTS",
+    "LAYERS",
     "MARGIN",
     "SCALES",
     "SHARE_ENV",
@@ -51,6 +54,8 @@ __all__ = [
     "WEIGHTS",
     "Cost",
     "cuda_room",
+    "group_bytes",
+    "heads_at_once",
     "held_capacity",
     "mask_bytes",
     "pass_budget",
@@ -107,6 +112,50 @@ biases, the attention weights and their gradient. tiny's block of 7,137
 series over 21 tokens on an A40 held two (34.6 GB) and asked 17.15 GB
 for a third; the A40 runs' highest measured peaks are 2.5 to 4 of them
 with the series' own cost."""
+
+
+HEAD_ELEMENTS: Final = 2**27
+"""Most elements of the group mask the heads attended together hold (268
+MB at half precision), where more than one head fits (`heads_at_once`).
+All of base's heads fit in a step of 512 series over 27 tokens."""
+
+GROUP_COPIES: Final = 7
+"""Tensors of its mask's shape a group of heads holds at once in a
+training step's backward (`group_attention.HeadMask`): its mask, its
+scores, the attention weights and their gradients. Counted on the CPU at
+600 series: 3 to 4 at fp32, and 6 to 7 at bf16, as PyTorch's math kernel
+takes half precision at fp32."""
+
+LAYERS: Final = {"tiny": 4, "mini": 6, "small": 12, "base": 24, "large": 36}
+"""Each size's encoder blocks (its Hugging Face config's `num_layers`)."""
+
+
+def heads_at_once(rows: int, tokens: int, heads: int) -> int:
+    """Return how many of `heads` the group attention attends together.
+
+    As many as keep their masks, `(tokens, heads, rows, rows)`, within
+    `HEAD_ELEMENTS`, at least one: a small block's heads attend in one
+    call, a large one's each on its own, in the memory of one slice.
+    """
+    slices = HEAD_ELEMENTS // max(1, tokens * rows * rows)
+    return max(1, min(heads, slices))
+
+
+def group_bytes(rows: int, tokens: int, precision: str, size: str) -> int:
+    """Return the bytes a step with nothing recomputed gives its pairs.
+
+    `GROUP_COPIES` of the mask of the heads `size` attends together
+    (`heads_at_once`). Where that is all of them, each of its `LAYERS`
+    also holds its attention weights for backward; where it is not, each
+    group of heads is recomputed and none are held. With every head
+    together this is 992 bytes a pair and token on base at bf16, and an
+    A40's held step of 1,260 series and 8 tokens took about 835.
+    """
+    heads = HEADS[size]
+    together = heads_at_once(rows, tokens, heads)
+    held = LAYERS[size] if together == heads else 0
+    each = tokens * rows * rows * (4 if precision == "fp32" else 2)
+    return (GROUP_COPIES + held) * together * each
 
 
 def mask_bytes(

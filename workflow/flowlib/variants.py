@@ -55,9 +55,13 @@ def apply(
 ) -> dict[str, Any]:
     """Return `config` with the variant's overlay and run names.
 
-    `train_runs` is limited to `runs`, named as the config names them.
+    `train_runs` is limited to `runs`, named as the config, or the
+    variant's overlay, names them.
     """
     out = copy.deepcopy(dict(config))
+    if variant:
+        over = yaml.safe_load(overlay_path(variant, folder).read_text())
+        _merge(out, over or {})
     chosen = list(runs)
     if chosen:
         unknown = [r for r in chosen if r not in (out.get("runs") or {})]
@@ -69,7 +73,6 @@ def apply(
         out["train_runs"] = chosen
     if not variant:
         return out
-    _merge(out, yaml.safe_load(overlay_path(variant, folder).read_text()) or {})
 
     def named(run: str) -> str:
         return f"{variant}-{run}"
@@ -77,8 +80,9 @@ def apply(
     renamed = {}
     for run, entry in (out.get("runs") or {}).items():
         entry = copy.deepcopy(entry) or {}
-        if entry.get("series_from"):
-            entry["series_from"] = named(entry["series_from"])
+        for key in ("series_from", "start_from", "blocks_from"):
+            if entry.get(key):
+                entry[key] = named(entry[key])
         renamed[named(run)] = entry
     out["runs"] = renamed
     if out.get("train_runs"):

@@ -80,6 +80,7 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     (older / "settings.json").write_text('{"hash": "abc123"}')
     _select(root / "runs" / "finetuned", 1600)
     _select(root / "runs" / "realdata", 500)
+    _select(root / "runs" / "realdata-finetuned", 250)
     monkeypatch.delenv("BDBV_CHRONOS_FT", raising=False)
     flow = PaperFlow.load(
         config, {}, tmp_path, lambda f: f.replace("$ROOT", str(root))
@@ -99,8 +100,16 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     # rule input, as the `_ft` models load the final run's.
     segment = root / "runs" / "realdata" / "train" / "n500"
     assert config["realdata_record"] == f"{segment}/published.json"
-    assert flow.realdata_inputs() == [f"{segment}/published.json"]
-    assert flow.realdata_env() == f"BDBV_CHRONOS_REAL={segment}"
+    # So does `foundation_finetuned_real`, its own run's.
+    tuned = root / "runs" / "realdata-finetuned" / "train" / "n250"
+    assert flow.realdata_inputs() == [
+        f"{segment}/published.json",
+        f"{tuned}/published.json",
+    ]
+    assert flow.realdata_env() == (
+        f"BDBV_CHRONOS_REAL={segment} BDBV_CHRONOS_FINETUNED_REAL={tuned}"
+    )
+    assert flow.germany_heldout_models() == ["foundation_finetuned_real"]
     assert "BDBV_CHRONOS_REAL" not in os.environ
 
 
@@ -127,12 +136,14 @@ def test_with_no_saved_checkpoint_the_fine_tuned_models_are_pending(
     config = copy.deepcopy(CONFIG)
     config["germany"]["config"] = str(germany)
     config["realdata_run"] = None
+    config["realdata_finetuned_run"] = None
     flow = PaperFlow.load(
         config, {}, tmp_path, lambda f: f.replace("$ROOT", str(tmp_path))
     )
     assert config["realdata_record"] is None
     assert flow.realdata_inputs() == []
     assert flow.realdata_env() == ""
+    assert flow.germany_heldout_models() == []
     assert "BDBV_CHRONOS_FT" not in os.environ
 
 
@@ -252,6 +263,7 @@ CHRONOS = (
     "foundation_zeroshot_baselinenowcast",
     "foundation_baselinenowcast",
     "foundation_real",
+    "foundation_finetuned_real",
 )
 """The Chronos-3 models the paper's own Ebola backtest runs."""
 
@@ -278,6 +290,12 @@ def test_the_ebola_fine_tuned_models_wait_for_the_final_checkpoint() -> None:
     real = _flow(realdata_record="runs/realdata/train/n1/published.json")
     assert "foundation_real" in real.ebola_draws_models()
     assert "foundation" not in real.ebola_draws_models()
+    # Each real-data model waits on its own run.
+    assert "foundation_finetuned_real" not in real.ebola_draws_models()
+    record = "runs/realdata-finetuned/train/n1/published.json"
+    tuned = _flow(realdata_finetuned_record=record).ebola_draws_models()
+    assert "foundation_finetuned_real" in tuned
+    assert "foundation_real" not in tuned
 
 
 def test_the_paper_s_ebola_backtest_runs_the_stored_model_itself() -> None:
@@ -675,8 +693,35 @@ def test_a_development_run_has_no_ebola_analyses_without_the_hub_s_data() -> (
     assert _flow(ebola__hub=None).ebola_evidence("development") == {}
 
 
+def test_ebola_is_pending_on_pages_until_its_backtest_is_stored() -> None:
+    # Pages never runs the backtest, so the study is on dummy data.
+    flow = _flow(host_outputs=False)
+    assert flow.source_files(_w("development", "ebola")) == []
+    assert flow.sources(_w("development", "ebola")) == ""
+    assert flow.ebola_evidence("development") == {}
+
+
+def test_the_stored_ebola_backtest_stands_in_on_pages() -> None:
+    flow = _flow(
+        host_outputs=False, stored={"ebola_forecasts": "s/ebola.csv.gz"}
+    )
+    files = flow.source_files(_w("development", "ebola"))
+    assert "s/ebola.csv.gz" in files
+    # Neither backtest rule's output is asked for.
+    assert flow.ebola_draws not in files
+    assert flow.ebola["backtest"] not in files
+    args = flow.sources(_w("development", "ebola"))
+    assert "--ebola-backtest s/ebola.csv.gz" in args
+    assert "--ebola-draws" not in args
+    # A workflow host makes its own.
+    host = _flow(stored={"ebola_forecasts": "s/ebola.csv.gz"})
+    assert host.ebola_draws in host.source_files(_w("development", "ebola"))
+
+
 def test_the_pages_render_leaves_the_pairing_sensitivity_to_the_hosts() -> None:
-    files = _flow(host_outputs=False).ebola_evidence("development")
+    files = _flow(
+        host_outputs=False, stored={"ebola_forecasts": "s/ebola.csv.gz"}
+    ).ebola_evidence("development")
     assert "si_copula" not in files
     assert "copula_rho" not in files
     assert "coupling" in files
@@ -737,16 +782,12 @@ def test_each_paper_run_has_a_progress_figure_from_its_own_tables(
     assert "realdata" in runs
     for run in runs:
         files = flow.progress_files(run)
-        # Simulated runs' checkpoints are also scored on their validation
-        # simulations; the real-data run has none.
-        validation = {"validation"} if run != "realdata" else set()
-        assert set(files) == {
-            "loss",
-            "seven_day",
-            "bdbv",
-            "horizons",
-            *validation,
-        }
+        # A real-data run has its losses alone: it trains on the German
+        # development half and BDBV, and has no validation simulations.
+        real = run.startswith("realdata")
+        assert flow.is_real(run) == real
+        scores = {"seven_day", "bdbv", "horizons", "validation"}
+        assert set(files) == {"loss"} | (set() if real else scores)
         assert all(f"/runs/{run}/reports/" in f for f in files.values())
     outputs = flow.outputs(SimpleNamespace(mode="development", study=""))
     assert flow.progress_figure("development", runs[0]) in outputs
@@ -821,9 +862,10 @@ def test_the_real_data_run_is_no_development_comparison() -> None:
     # (real-finetune.md).
     from paperpipe.evidence import COMPARISONS
 
-    assert "realdata" not in CONFIG["comparisons"]
-    assert "realdata" not in COMPARISONS
-    assert "realdata" in CONFIG["progress"]
+    for run in ("realdata", "realdata-finetuned"):
+        assert run not in CONFIG["comparisons"]
+        assert run not in COMPARISONS
+        assert run in CONFIG["progress"]
 
 
 def test_the_evidence_reads_each_compared_run_s_selection(
@@ -845,11 +887,21 @@ def test_the_evidence_reads_each_compared_run_s_selection(
 
 def test_the_summary_reads_the_runs_selections(tmp_path: Path) -> None:
     _select(tmp_path / "finetuned", 1600)
-    flow = _flow(final_run=str(tmp_path / "finetuned"), realdata_run=None)
+    flow = _flow(
+        final_run=str(tmp_path / "finetuned"),
+        realdata_run=None,
+        realdata_finetuned_run=str(tmp_path / "realdata-finetuned"),
+    )
     record = f"{tmp_path}/finetuned/train/selected.json"
     assert f"--finetuned-selection {record}" in flow.summary_args()
     assert "--realdata-selection" not in flow.summary_args()
+    # Not selected yet, so not asked for.
+    assert "--realdata-finetuned-selection" not in flow.summary_args()
     assert flow.summary_selections() == [record]
+    _select(tmp_path / "realdata-finetuned", 250)
+    tuned = f"{tmp_path}/realdata-finetuned/train/selected.json"
+    assert f"--realdata-finetuned-selection {tuned}" in flow.summary_args()
+    assert flow.summary_selections() == [record, tuned]
 
 
 def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:

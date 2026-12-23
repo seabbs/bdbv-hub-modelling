@@ -12,8 +12,7 @@ hub model id, with the folder of that model's archived files.
 `docs/submission/rounds/<reference_date>.md`, served at
 `/submission/rounds/<reference_date>/`, which the hub pull requests link
 to, with one tab per hub model id. The index is the submission log, one
-table per hub model id, and a snippet on the latest submission goes to
-the Nowcast page. A new hub model id appears without code changes.
+table per hub model id. A new hub model id appears without code changes.
 
 A round's page is frozen once its hub pull request has merged:
 `freeze_round` writes it to `pages/` on the ledger branch, once, and
@@ -292,10 +291,9 @@ def _log(
 def make_round_pages(
     ledger: Path | str | None,
     docs: Path | str = "docs",
-    generated: Path | str = "docs/generated",
     pr_state: Callable[[str], str] = gh_pr_state,
 ) -> list[str]:
-    """Write the round pages, the submission log and the latest snippet.
+    """Write the round pages and the submission log.
 
     Parameters
     ----------
@@ -304,8 +302,6 @@ def make_round_pages(
         without `state.json`, means no round has been submitted.
     docs : pathlib.Path or str
         The docs folder. Pages go to `submission/rounds/` inside it.
-    generated : pathlib.Path or str
-        Where the `latest-submission.md` snippet goes.
     pr_state : callable
         Returns a hub pull request's state from its URL.
 
@@ -338,21 +334,4 @@ def make_round_pages(
         ]
         index += _log(rounds, root, pr_state)
     (out / "index.md").write_text("\n".join(index) + "\n")
-    snippet = Path(generated) / "latest-submission.md"
-    snippet.parent.mkdir(parents=True, exist_ok=True)
-    if done:
-        ref = done[0]
-        models = rounds[ref].get("models", {})
-        each = ", ".join(
-            f"{model_id} {m.get('status', '')} "
-            f"({m.get('produced_by') or 'n/a'})"
-            for model_id, m in sorted(models.items())
-        )
-        snippet.write_text(
-            f"**Latest submission:** "
-            f"[round {ref}](submission/rounds/{ref}.md): {each}. "
-            "[Submission log](submission/rounds/index.md).\n"
-        )
-    else:
-        snippet.write_text("")
     return done

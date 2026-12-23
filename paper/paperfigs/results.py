@@ -1061,7 +1061,7 @@ def _legend_below(fig: Figure, handles: Sequence, ncol: int) -> None:
         fontsize=_TEXT,
         handlelength=1.8,
         handleheight=0.8,
-        columnspacing=1.3,
+        columnspacing=0.8,
         labelspacing=0.3,
         borderaxespad=0.25,
     )

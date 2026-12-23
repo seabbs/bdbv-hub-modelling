@@ -5,8 +5,8 @@ The gh-pages branch keeps every deploy. A deploy from main is the commit
 `Deploying to gh-pages from @ <repo>@<sha>`, so each one maps to the
 main commit it was built from. Pull request previews are left out. Each
 deploy's `figures/scoresummary-backtest-<target>.json` holds the
-per-forecast scores the Backtest page summarises. This module summarises
-them as the page's overall view does (as `relative_skill`, over the
+per-forecast scores of the backtest. This module summarises
+them as the summary charts do (as `relative_skill`, over the
 forecasts the baseline also made), by baseline, target week, pool and
 model,
 over all forecasts and over the common forecasts only (`_common`), and
@@ -28,12 +28,9 @@ Usage::
     uv run score-history [--ref origin/gh-pages]
         [--out results/score-history.csv]
 
-With `--docs` and `--figures` it writes the Score history page's snippet
-(`score-history.md`) and chart data (`scorehistory-<target>.json`, drawn
-by `docs/javascripts/checkschart.js`), as the Pages build does. With
-`--current`, this build's own summaries are the last point. Without the
-branch the snippet says the history is unavailable. It imports pandas
-only, not the rest of the package, so the Pages step stays fast.
+With `--current`, the summaries in that figures directory are the last
+point. Without the branch it says the history is unavailable and writes
+nothing. It imports pandas only, not the rest of the package.
 """
 
 from __future__ import annotations
@@ -44,7 +41,6 @@ import json
 import re
 import subprocess
 import sys
-import tomllib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -291,39 +287,9 @@ def current_deploys(figures: Path, sha: str, time: str) -> Iterator[Deploy]:
             yield sha, time, "", target, json.loads(path.read_text())
 
 
-CHART_METRICS: tuple[tuple[str, str, float | None, bool], ...] = (
-    ("rel_crps", "Relative CRPS", 1.0, True),
-    ("crps", "CRPS", None, False),
-    ("coverage_50", "50% coverage", 0.5, False),
-    ("coverage_90", "90% coverage", 0.9, False),
-)
-"""Chart metrics: column, label, reference line and log axis."""
-
-POOLS = ("national", "provinces", "zones")
-
-DEFAULT_BASELINE = "randomwalknowcast"
-"""The baseline listed first, which the charts open with."""
-
-
 BASELINES = ("randomwalk", "randomwalknowcast")
 """Baselines the page offers. Each one adds a set per pool, split and
 forecast set to the chart data."""
-
-
-DEFAULT_MODEL = "renewalbvd"
-"""The model the by target week view opens with."""
-
-WEEK_COLOURS = (
-    "#2a78d6",
-    "#eb6834",
-    "#1baf7a",
-    "#eda100",
-    "#e87ba4",
-    "#7a5bd6",
-    "#008300",
-    "#8a6d3b",
-)
-"""Line colours of the target weeks, newest first, repeating."""
 
 
 def latest_per_commit(deploys: Iterable[Deploy]) -> list[Deploy]:
@@ -333,223 +299,13 @@ def latest_per_commit(deploys: Iterable[Deploy]) -> list[Deploy]:
     return [d for i, d in enumerate(deploys) if last[(d[0], d[3])] == i]
 
 
-def rounds(ref: str = "origin") -> dict[str, str]:
-    """Return the commit of each `round-*` tag (a submission) by its sha."""
-    out: dict[str, str] = {}
-    for line in _git("ls-remote", "--tags", ref, "round-*").splitlines():
-        sha, name = line.split("\t")
-        out[sha] = name.removeprefix("refs/tags/").removesuffix("^{}")
-    return out
-
-
-def _label(time: str, sha: str, pages: str) -> str:
-    label = f"{sha[:7]} {time[5:10]}"
-    return label if pages else f"{label} (this build)"
-
-
-def _series(
-    g: pd.DataFrame, legend: Sequence[str], line: str, rounds: Mapping[str, str]
-) -> dict[str, object]:
-    """One chart set: commits on x, a line per value of `line`."""
-    key = g["deploy_time"] + "|" + g["source_sha"] + "|" + g["pages_sha"]
-    brk = g.groupby(key, sort=False)["break"].any()
-    x: list[str] = []
-    marks: list[int] = []
-    for i, (k, b) in enumerate(brk.items()):
-        time, sha, pages = str(k).split("|")
-        tag = f" {rounds[sha]}" if sha in rounds else ""
-        x.append(_label(time, sha, pages) + (" *" if b else "") + tag)
-        if b:
-            marks.append(i)
-    index = {k: i for i, k in enumerate(brk.index)}
-    rows = [
-        [
-            legend.index(r[line]),
-            index[k],
-            int(r["n"]),
-            *(_round(r[c]) for c, *_ in CHART_METRICS),
-        ]
-        for k, r in zip(key, g.to_dict("records"), strict=True)
-    ]
-    return {"x": x, "rows": rows, "marks": marks}
-
-
-def chart_data(
-    hist: pd.DataFrame,
-    colours: Mapping[str, tuple[str, str, str]],
-    rounds: Mapping[str, str] | None = None,
-) -> dict[str, dict[str, dict[str, object]]]:
-    """Return the `checkschart.js` data of each view and target.
-
-    Main commits are the x axis, named by short sha and date, with the
-    round they were submitted for. The `model` view draws a line per
-    model for the target week picked. The `week` view draws a line per
-    target week, newest first, for the model picked. Sets are keyed
-    `<baseline>|<pool>|<week or model>`, with `|common` for the common
-    forecasts. A deploy where what a line is scored on changed (`break`)
-    is starred and listed in `marks`, drawn as a vertical line.
-    """
-    hist = _with_metrics(hist)
-    rounds = rounds or {}
-    models = list(dict.fromkeys(hist["model"]))
-    baselines = list(dict.fromkeys(hist["baseline"]))
-    grey = ("#888888", "#888888", "")
-    views: dict[str, dict[str, dict[str, object]]] = {"model": {}, "week": {}}
-    for target, cell in hist.groupby("target", sort=False):
-        pools = [p for p in POOLS if p in set(cell["pool"])]
-        weeks, first = _splits(cell)
-        shared = {
-            "kind": "line",
-            "x_label": "Main commit",
-            "baseline": 0,
-            "baselines": baselines,
-            "common": bool(cell["common"].any()),
-            "metrics": [
-                {"key": c, "label": label, "ref": ref, "log": log}
-                for c, label, ref, log in CHART_METRICS
-            ],
-            "scales": pools,
-        }
-        by_model = {}
-        for (base, pool, split, common), g in cell.groupby(
-            ["baseline", "pool", "split", "common"], sort=False
-        ):
-            name = f"{base}|{pool}|{split}" + ("|common" if common else "")
-            by_model[name] = _series(g, models, "model", rounds)
-        by_week = {}
-        for (base, pool, model, common), g in cell.groupby(
-            ["baseline", "pool", "model", "common"], sort=False
-        ):
-            name = f"{base}|{pool}|{model}" + ("|common" if common else "")
-            by_week[name] = _series(g, weeks, "split", rounds)
-        views["model"][str(target)] = {
-            **shared,
-            "models": [
-                {
-                    "name": m,
-                    "light": colours.get(m, grey)[0],
-                    "dark": colours.get(m, grey)[1],
-                    "dash": colours.get(m, grey)[2],
-                    "on": True,
-                }
-                for m in models
-            ],
-            "split_label": "Target week",
-            "splits": weeks,
-            "split": first,
-            "sets": by_model,
-        }
-        others = [m for m in models if m != DEFAULT_BASELINE]
-        views["week"][str(target)] = {
-            **shared,
-            "models": [
-                {
-                    "name": w.removeprefix("week "),
-                    "light": WEEK_COLOURS[i % len(WEEK_COLOURS)],
-                    "dark": WEEK_COLOURS[i % len(WEEK_COLOURS)],
-                    "dash": "",
-                    "on": True,
-                }
-                for i, w in enumerate(weeks)
-            ],
-            "split_label": "Model",
-            "splits": models,
-            "split": DEFAULT_MODEL
-            if DEFAULT_MODEL in models
-            else (others or models)[0],
-            "sets": by_week,
-        }
-    return views
-
-
-def _splits(cell: pd.DataFrame) -> tuple[list[str], str]:
-    """Order the target weeks and pick the one the chart opens with.
-
-    Weeks are newest first. The chart opens on the newest week scored at
-    the most deploys.
-    """
-    weeks = sorted(set(cell["split"]), reverse=True)
-    full = cell.loc[~cell["common"]]
-    deploys = full.groupby("split")["deploy_time"].nunique()
-    most = max((deploys.get(w, 0) for w in weeks), default=0)
-    first = next((w for w in weeks if deploys.get(w, 0) == most), weeks[0])
-    return weeks, first
-
-
-def _with_metrics(hist: pd.DataFrame) -> pd.DataFrame:
-    """Add any chart metric a summary lacked, as missing."""
-    lacking = {c: float("nan") for c, *_ in CHART_METRICS if c not in hist}
-    return hist.assign(**lacking)
-
-
-def _round(v: Any) -> float | None:
-    """Keep four significant figures, which halves the chart data."""
-    return None if pd.isna(v) else float(f"{float(v):.4g}")
-
-
-VIEWS = (
-    ("week", "By target week", "one line per target week for the model picked"),
-    ("model", "By model", "one line per model for the target week picked"),
-)
-"""Chart views: data name, heading and what it draws."""
-
-
-def backtest_samples(
-    path: Path | str = "packages/nowcastbdbv/config/backtest.toml",
-) -> int:
-    """Return the backtest's draws per forecast, `[samples] backtest`."""
-    raw = tomllib.loads(Path(path).read_text())
-    return int(raw["samples"]["backtest"])
-
-
-def page_markdown(hist: pd.DataFrame | None, samples: int | None = None) -> str:
-    """Return the Score history page's charts, or a notice.
-
-    `samples`, the draws per forecast, is named above the charts.
-    """
-    if hist is None or hist.empty:
-        return (
-            '!!! warning "Score history unavailable"\n\n'
-            "    The deploy history (the gh-pages branch) could not be "
-            "read for this build.\n"
-        )
-    parts = []
-    if samples is not None:
-        parts.append(
-            f"This build scores the models it runs on {samples:,} draws "
-            "per forecast (`[samples] backtest` in "
-            "`packages/nowcastbdbv/config/backtest.toml`). "
-            "Earlier deploys may have scored fewer. The fair CRPS keeps "
-            "scores on different numbers of draws comparable.\n"
-        )
-    for view, heading, what in VIEWS:
-        srcs = {
-            t: f"../../figures/scorehistory-{view}-{t}.json"
-            for t in dict.fromkeys(hist["target"])
-        }
-        parts.append(
-            f"## {heading}\n\n"
-            f"Scores at each main commit, {what}.\n\n"
-            f"<div class=\"checkschart\" data-targets='{json.dumps(srcs)}' "
-            f'role="group" aria-label="Scores {heading.lower()}">\n'
-            "<noscript>The score history chart needs JavaScript.</noscript>\n"
-            "</div>\n"
-        )
-    return "\n".join(parts)
-
-
 def main(argv: Sequence[str] | None = None) -> None:
-    """Write the score history and, if asked, the Score history page."""
+    """Write the score history."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ref", default="origin/gh-pages")
     parser.add_argument("--out", default="results/score-history.csv")
-    parser.add_argument("--docs", help="Write score-history.md here")
-    parser.add_argument("--figures", help="Write the chart JSON here")
     parser.add_argument("--current", help="This build's figures directory")
     parser.add_argument("--current-sha", default="HEAD")
-    parser.add_argument(
-        "--config", default="packages/nowcastbdbv/config/backtest.toml"
-    )
     args = parser.parse_args(argv)
     try:
         deploys = walk(args.ref)
@@ -565,29 +321,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         deploys += current_deploys(Path(args.current), sha, now)
     deploys = latest_per_commit(deploys)
     hist = history(deploys, BASELINES) if deploys else None
-    if args.docs:
-        docs = Path(args.docs)
-        docs.mkdir(parents=True, exist_ok=True)
-        page = page_markdown(hist, backtest_samples(args.config))
-        (docs / "score-history.md").write_text(page)
     if hist is None:
         return
-    if args.figures:
-        colours = {
-            m["name"]: (m["light"], m["dark"], m.get("dash", ""))
-            for d in deploys
-            for m in d[4]["models"]
-            if "light" in m
-        }
-        figures = Path(args.figures)
-        figures.mkdir(parents=True, exist_ok=True)
-        tags: dict[str, str] = {}
-        with contextlib.suppress(subprocess.CalledProcessError):
-            tags = rounds()
-        for view, charts in chart_data(hist, colours, tags).items():
-            for target, data in charts.items():
-                path = figures / f"scorehistory-{view}-{target}.json"
-                path.write_text(json.dumps(data, separators=(",", ":")))
     if args.out:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)

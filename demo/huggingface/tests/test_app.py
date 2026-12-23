@@ -71,7 +71,7 @@ def steps(data=DAILY, dates=DATES, places=("All",), visit=None, **other):
         "weeks": 2,
         "size": "Tiny",
         "draw_simple": False,
-        "compare": False,
+        "which": app.OURS,
         "narrow": "",
         **other,
     }
@@ -145,7 +145,7 @@ def test_the_coverage_comes_before_the_simple_model_s_score():
 def test_a_run_stops_once_the_page_has_moved_on():
     visit = app.Visit()
     settings = [DAILY, app.NEW, DATES, ["All"], "", app._mark(DAILY)]
-    settings += [2, "Tiny", False, False, ""]
+    settings += [2, "Tiny", False, app.OURS, ""]
     app.note(*settings, "5", visit)
     assert len(steps(visit=visit)) == 2
     app._SHARED.clear()
@@ -159,13 +159,34 @@ def test_the_model_before_fine_tuning_runs_only_when_asked(ran):
     out = run()
     assert "base" not in {c[0] for c in ran}
     assert "before fine-tuning" not in out["results"] + out["detail"]
-    with_it = run(compare=True)
+    with_it = run(which=app.BOTH)
     assert "base" in {c[0] for c in ran}
-    assert "before fine-tuning" in with_it["results"]
+    assert "Before fine-tuning" in with_it["results"]
+    assert "Fine-tuned" in with_it["results"]
     assert "given the same counts so far" in with_it["detail"]
     assert "before fine-tuning" in with_it["key"]
     # Ours are the same with and without it.
     assert with_it["table"].equals(out["table"])
+
+
+def test_the_model_before_fine_tuning_is_shown_alone(ran):
+    out = run(which=app.BEFORE)
+    assert {c[0] for c in ran} == {"base", "simple"}
+    assert "Before fine-tuning" in out["results"]
+    assert "random walk" in out["results"]
+    assert "Fine-tuned" not in out["results"] + out["key"]
+    models = set(pd.read_csv(io.StringIO(out["quantiles"]))["model"])
+    assert models == {"Chronos-3 Tiny", "Random walk nowcast"}
+    names = {t.name for t in out["plot"].data}
+    assert "before: nowcast median" in names
+    assert "nowcast median" not in names
+
+
+def test_the_support_line_is_the_readme_s():
+    readme = (Path(app.__file__).parent / "README.md").read_text()
+    assert app.SUPPORT.strip() in readme
+    assert "mailto:contact@samabbott.co.uk" in app.SUPPORT
+    assert "[contact@samabbott.co.uk]" in app.SUPPORT
 
 
 def test_a_date_the_simple_model_cannot_run_is_left_out_and_said(
@@ -395,6 +416,20 @@ def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
     assert "No GPU time left" in run()["status"]
 
 
+@pytest.mark.usefixtures("ran")
+def test_a_call_zerogpu_drops_twice_is_said_to_be_that(monkeypatch):
+    class ZeroGPUTaskException(Exception):  # noqa: N818
+        pass
+
+    def drop(*_, **__):
+        raise ZeroGPUTaskException("worker")
+
+    monkeypatch.setattr(model, "forecast", drop)
+    status = run()["status"]
+    assert "The GPU was not available. Please press Run again." in status
+    assert "issue" not in status
+
+
 def test_the_page_says_what_happens_to_data_and_that_it_is_a_demo():
     text = app.ABOUT + app.OWN_DATA
     for words in ("not saved", "identif", "Research demo"):
@@ -427,7 +462,7 @@ def test_the_front_matter_matches_the_code():
     assert (here / front["app_file"]).is_file()
     assert (
         f"gradio=={front['sdk_version']}"
-        in (here / "requirements-dev.txt").read_text()
+        in (here / "requirements-gradio.txt").read_text()
     )
     preloaded = " ".join(front["preload_from_hub"])
     for pin in model.CHECKPOINTS.values():

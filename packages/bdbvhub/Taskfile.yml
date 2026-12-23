@@ -85,11 +85,11 @@ tasks:
       - uv run bdbvhub backtest {{.CLI_ARGS}}
 
 
-  # The same commands as the backtest jobs of .github/workflows/pages.yml;
+  # The same commands as the backtest jobs of .github/workflows/fit-store.yml;
   # keep the two in step.
   results:
     dir: ../..
-    desc: Make every derived file in results/ as the Pages build does (the backtest and zone runs)
+    desc: Make every derived file in results/ as CI does (the backtest and zone runs)
     cmds:
       - task: backtest
       - uv run bdbvhub zone-backtest
@@ -124,8 +124,7 @@ tasks:
       - uv run bdbvhub compare-hub
       - uv run bdbvhub report
       - >-
-        uv run score-history --docs docs/generated
-        --figures docs/figures --current docs/figures
+        uv run score-history --current docs/figures
         --out output/score-history.csv
 
 

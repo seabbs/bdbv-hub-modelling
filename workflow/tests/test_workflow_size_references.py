@@ -164,6 +164,7 @@ def test_the_runs_train_in_speed_order_then_the_other_fine_tunes():
         "finetuned",
         "nobiases",
         "realdata",
+        "realdata-finetuned",
     ]
 
 

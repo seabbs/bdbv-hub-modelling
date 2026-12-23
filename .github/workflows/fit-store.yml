@@ -685,7 +685,7 @@ jobs:
       - *site-results
 
   # The BDBV backtests of the models that fit nothing (the walks' release
-  # snapshots and the pairing sensitivity), one job per cell, beside the
+  # snapshots), one job per cell, beside the
   # fits and under the same write guard. The walks' forecasts at each
   # origin, with their zone runs, are stored fits (`fit-quick`), which
   # `backtests` loads; these cells forecast what the store does not hold. Each only
@@ -703,17 +703,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # How much the walk models' pairing matters (docs/pairing.md):
-          # one forecast per origin gives every pairing variant.
-          - cell: pairing-bdbv
-            model: randomwalknowcast
-            with: >-
-              packages/nowcasteval/src/nowcasteval/pairing.py
-              packages/nowcasteval/src/nowcasteval/scoring.py
-              packages/bdbvhub/src/bdbvhub/store/store.py
-            run: >-
-              uv run bdbvhub pairing-sensitivity --study bdbv
-              --out output/parts/pairing
           - cell: releases-randomwalknowcast
             model: randomwalknowcast
             run: >-
@@ -739,13 +728,9 @@ jobs:
           CELL: ${{ matrix.cell }}
           MODEL: ${{ matrix.model }}
           RUN: ${{ matrix.run }}
-          WITH: >-
-            ${{ matrix.with || '' }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2086
-          digest=$(uv run bdbvhub digest --model "$MODEL" --text "$RUN" \
-            --with $WITH)
+          digest=$(uv run bdbvhub digest --model "$MODEL" --text "$RUN")
           if [ -z "$digest" ]; then
             echo "::error::digest printed nothing; refusing to key the cache"
             exit 1
@@ -825,9 +810,6 @@ jobs:
           uv run bdbvhub score "$p"-releases-{randomwalk,randomwalknowcast}
           # The walks' stored zone runs of the fits `load` used.
           uv run bdbvhub zone-backtest --store "$STORE"
-          # The pairing sensitivity's blocks, for docs/pairing.md.
-          mkdir -p results/pairing
-          cp "$p"-pairing-bdbv/pairing/*.csv.gz results/pairing/
       - name: Bundle
         run: |
           # Only what this job made or changed, never a committed file,

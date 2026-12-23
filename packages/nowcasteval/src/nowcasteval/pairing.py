@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-r"""Scores of the walk models' draws under each pairing (the sensitivity page).
+r"""Scores of the walk models' draws under each pairing (the sensitivity study).
 
 Pairing only reorders draws (`nowcastbaselines.pairing.variant_forecasts`
 gives them), so per-cell scores are equal across variants and only sums

@@ -10,6 +10,25 @@
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
 This repository holds the models, their evaluation and the paper, for anyone who wants to use, check or reproduce them.
 To start, run `uv sync`, then see [Getting started](#getting-started).
+Try our fine-tuned nowcasting models in the [online demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
+
+To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```sh
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+```
+
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
+From a clone, `task demo` does the same.
+The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
+
+[![Animation of the demo on a simulated outbreak. Recent counts look low because reports arrive late. Chronos-3 before fine-tuning forecasts too high from 7 June 2026. The fine-tuned tiny model is closer to the final counts, though a random walk nowcast still scores better on the nowcast.](assets/demo/nowcast-demo-loop.gif)](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4)
+
+The animation shows the tiny model on one simulated outbreak and one nowcast date, chosen as an example.
+It links to the [full video](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4).
+Over the three dates the demo opens on for this outbreak, the model scores 1.36 for nowcasts and 0.71 for forecasts, relative to a random walk nowcast (below 1 is better).
+Chronos-3 before fine-tuning scores 2.76 and 2.61.
 
 ## Quick links
 
@@ -94,7 +113,8 @@ A nowcast estimates how many cases those weeks will finally hold.
 
 ### Models
 
-- **Fine-tuned foundation model.** We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+- **Fine-tuned foundation model.** Surveillance expertise, built into a forecasting model. We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+  Our plots and tables call it Synthetic reporting.
 - **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
 - **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
 
@@ -102,7 +122,7 @@ A nowcast estimates how many cases those weeks will finally hold.
 
 - The baseline nowcast with its random walk.
 - The first renewal model that passes our checks, trying the main model first.
-- The fine-tuned model, once it is switched on for submission.
+- The synthetic reporting model, once it is switched on for submission.
 
 We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
 We do not recommend using them.
@@ -113,8 +133,9 @@ For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakS
 
 We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
 Every model is scored against the two random walk baselines and compared with the other hub teams.
-The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
-See the [backtest](https://samabbott.co.uk/bdbv-hub-modelling/backtest/), [comparison with hub forecasts](https://samabbott.co.uk/bdbv-hub-modelling/comparison/) and [German benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) pages.
+The baselines and the synthetic reporting model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
+See the [German benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) page.
+The scores on the hub's data are in each round's [release](https://github.com/seabbs/bdbv-hub-modelling/releases).
 The paper describes the fine-tuning work.
 
 ## Data
@@ -158,3 +179,7 @@ The views expressed are those of the author(s) and not necessarily those of the 
 
 The code is under the MIT licence, see [LICENSE](LICENSE).
 The [fine-tuned models and simulated outbreaks](https://samabbott.co.uk/bdbv-hub-modelling/foundation/#use-the-models-and-data) on the Hugging Face Hub are under Apache-2.0 and CC-BY-4.0.
+
+## Support
+
+**Support this project.** This work is limited by compute and capacity. We would like to hear from organisations with either, especially those training foundation models, who want to collaborate on work of this kind. Get in touch: [contact@samabbott.co.uk](mailto:contact@samabbott.co.uk).

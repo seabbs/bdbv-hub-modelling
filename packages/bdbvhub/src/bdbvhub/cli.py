@@ -53,6 +53,8 @@ from typing import Any
 
 import pandas as pd
 
+# Registers `foundation_finetuned_real` where its checkpoint is set.
+import nowcastfoundation.realdata_finetuned  # noqa: F401
 from bdbvhub.store import archive as store_archive
 from bdbvhub.store import store
 from bdbvhub.store.store import stored_delays
@@ -2646,7 +2648,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     from bdbvhub.submission.rounds import make_round_pages
 
-    done = make_round_pages(args.ledger, generated=args.generated)
+    done = make_round_pages(args.ledger)
     print(f"Round pages: {len(done)} submitted rounds.")
     return 0
 

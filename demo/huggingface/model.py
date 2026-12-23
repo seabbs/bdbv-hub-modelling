@@ -13,6 +13,7 @@ forecasts at upstream's options, so it is not used here.
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import cache
@@ -82,6 +83,20 @@ CHECKPOINTS = checkpoints.PUBLISHED
 """Each size's adapter on the Hugging Face Hub, at one commit."""
 
 
+def _placed(load: Callable[[], Any]) -> Any:
+    """Load a pipeline onto the device, by way of the CPU on ZeroGPU.
+
+    Its card is lent for each call alone, so weights cannot be read straight
+    onto it. `spaces` keeps a model moved there until a call.
+    """
+    device = os.environ["DEVICE"]
+    with checkpoints._settings("cpu" if ZERO else device):
+        loaded = load()
+    if ZERO:
+        loaded.model.to(device)
+    return loaded
+
+
 @cache
 def pipeline(size: str) -> Any:
     """Return a size's fine-tuned pipeline, loaded once and checked.
@@ -90,8 +105,7 @@ def pipeline(size: str) -> Any:
     of the negated series and makes the medians too low.
     """
     found = checkpoints.load(size)
-    with checkpoints._settings(os.environ["DEVICE"]):
-        loaded = checkpoints._pipeline(found.checkpoint)
+    loaded = _placed(lambda: checkpoints._pipeline(found.checkpoint))
     loaded.options = replace(loaded.options, symmetric_averaging=False)
     return loaded
 
@@ -103,8 +117,7 @@ def base_pipeline(size: str) -> Any:
     As the repository's `foundation_zeroshot`: the block the fine-tuned
     model is given, forecast at upstream's own options.
     """
-    with checkpoints._settings(os.environ["DEVICE"]):
-        return chronos3.load(chronos3.weights_of(size=size))
+    return _placed(lambda: chronos3.load(chronos3.weights_of(size=size)))
 
 
 def gpu_seconds(size: str, blocks: Sequence[Any], *_: Any) -> int:
@@ -146,6 +159,26 @@ def _quantiles(
     except Exception as err:
         return type(err).__name__
     return out
+
+
+RETRY_AFTER = 2
+"""Seconds to wait before asking ZeroGPU again."""
+
+
+def _asked(*given: Any) -> list[np.ndarray] | str:
+    """Return `_quantiles`, asking once more if ZeroGPU drops the call.
+
+    It can refuse a worker when calls come close together. The model's own
+    errors come back as text, and quota and queue errors have other types,
+    so neither is tried again.
+    """
+    try:
+        return _quantiles(*given)
+    except Exception as err:
+        if type(err).__name__ != "ZeroGPUTaskException":
+            raise
+    time.sleep(RETRY_AFTER)
+    return _quantiles(*given)
 
 
 def preload() -> None:
@@ -246,7 +279,7 @@ def forecast(
         If the model fails.
     """
     laid = [_block(tri, ahead, delay) for tri in tris]
-    got = _quantiles(
+    got = _asked(
         size,
         [block for block, _, _ in laid],
         [len(dates) - start for _, start, dates in laid],

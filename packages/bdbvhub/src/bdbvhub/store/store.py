@@ -1077,7 +1077,7 @@ def plan(
     -------
     list of dict
         `model`, `origin` and `key` of each fit to make, newest origin
-        first, so the Nowcast page's fits come first.
+        first, so the current round's fits come first.
     """
     to_fit = []
     for (model, origin), key in sorted(keys.items(), key=lambda x: x[0][1])[

@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from bdbvhub.reporting import chain_plots, data_plots
+from bdbvhub.reporting import data_plots
 from nowcasteval import plots
 
 WEEKS = ["2026-10-03", "2026-10-10", "2026-10-17", "2026-10-24", "2026-10-31"]
@@ -89,17 +89,6 @@ def test_backtest_panels_are_titled_by_origin() -> None:
     plt.close(fig)
 
 
-def test_delay_check_draws_growth_and_dispersion(
-    daily: pd.DataFrame,
-) -> None:
-    fig = chain_plots.plot_delay_check(daily, "2026-10-24", ["CD", "CD-NK"])
-    left, mid = fig.axes
-    assert left.get_yscale() == "log"
-    assert len(left.get_lines()) >= 2
-    assert len(mid.get_lines()) >= 1
-    plt.close(fig)
-
-
 def test_plot_downward_updates_has_three_scales() -> None:
     target = _target(["2026-10-24", "2026-10-31"])
     target = pd.concat(
@@ -151,9 +140,9 @@ def test_model_styles_are_fixed_by_name() -> None:
     from bdbvhub.models import list_models
 
     registered = {s.name for s in list_models()}
-    # The real-data models are registered only once their release is
+    # The real-data models are registered only once their checkpoint is
     # pinned, but keep their style either way.
-    pending = {"foundation_real"}
+    pending = {"foundation_real", "foundation_finetuned_real"}
     assert registered <= set(plots.MODEL_STYLE)
     assert set(plots.MODEL_STYLE) - registered <= pending
     # Each colour and dash pair belongs to one model.

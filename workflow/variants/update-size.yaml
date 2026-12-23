@@ -1,0 +1,30 @@
+# A variant of workflow/config.yaml (flowlib.variants): how much of the
+# model should the fine-tune train? Four tiny runs on the same 1,600
+# simulations, each with its learning rate falling to zero over them.
+# They differ only in what trains: LoRA at rank 8, the same on the
+# feed-forward layers too, LoRA at rank 32, or every weight and no LoRA
+# at a tenth of the learning rate. `RUNS="lora-r8 lora-r8-ff"` trains
+# the first two alone. The batch and block limit are fixed,
+# so every run takes the same steps. `VARIANT=update-size`.
+finetune:
+  size: tiny
+  prefixes: [800, 1600]
+  outbreaks: 1600
+  batch_size: 1024
+  block_limit: 4500
+  lora_feed_forward: false
+runs:
+  lora-r8:
+    note: "1,600 simulations, tiny, LoRA rank 8"
+  lora-r8-ff:
+    lora_feed_forward: true
+    note: "1,600 simulations, tiny, LoRA rank 8 with the feed-forward layers"
+  lora-r32:
+    lora_rank: 32
+    lora_alpha: 64
+    note: "1,600 simulations, tiny, LoRA rank 32"
+  all:
+    train_all: true
+    learning_rate: 1.0e-6
+    note: "1,600 simulations, tiny, every weight"
+train_runs: [lora-r8, lora-r8-ff, lora-r32, all]

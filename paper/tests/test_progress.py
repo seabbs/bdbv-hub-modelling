@@ -81,22 +81,16 @@ def test_the_figure_has_each_standard_panel() -> None:
     assert [len(s.legends) for s in fig.subfigs[1:]] == [0, 0, 1]
 
 
-def test_a_run_on_real_data_alone_is_drawn_by_its_share_of_training() -> None:
-    # Its checkpoints have no outbreaks; n<N> are thousandths of its passes.
-    rows = _horizons()
-    tuned = rows["checkpoint"] != "zero-shot"
-    rows.loc[tuned, "checkpoint"] = rows.loc[tuned, "checkpoint"].map(
-        {"n100": "n500", "n200": "n1000"}
-    )
-    rows["outbreaks"] = 0
-    fig = progress_figure(_loss(), rows, _seven_day(), None, run="realdata")
-    german = [
-        ax for ax in fig.get_axes() if ax.get_title().startswith("germany")
-    ]
-    assert german
-    for ax in german:
-        assert ax.get_xlabel() == "Share of the passes"
-        assert [t.get_text() for t in ax.get_xticklabels()] == ["1/2", "all"]
+def test_a_run_on_real_data_alone_has_its_loss_panel_alone() -> None:
+    # It trains on the German development half and BDBV. Its n<N> are
+    # thousandths of its passes, not outbreaks.
+    loss = _loss().replace({"n100": "n500"})
+    loss.loc[loss["kind"] == "checkpoint", "outbreaks"] = 500
+    fig = progress_figure(loss, run="realdata", reported=500, real=True)
+    (ax,) = fig.get_axes()
+    assert ax.get_title() == "Loss"
+    assert [t.get_text() for t in ax.texts] == ["1/2 (reported)"]
+    assert "share of the passes" in ax.get_xlabel()
 
 
 def test_the_bdbv_panel_is_held_out_of_development_runs() -> None:
@@ -117,7 +111,7 @@ def test_the_bdbv_panel_draws_the_fine_tuned_model_by_checkpoint() -> None:
     ax = fig.get_axes()[2]
     lines = {line.get_label(): line for line in ax.get_lines()}
     # Named once: the fine-tuned model's label, not ", fine-tuned" again.
-    tuned = lines["Fine-tuned (reporting triangle)"]
+    tuned = lines["Synthetic reporting (reporting triangle)"]
     assert list(tuned.get_xdata()) == [100, 200]
     assert not ax.texts
 
@@ -156,6 +150,15 @@ def test_the_cli_writes_the_figure(tmp_path: Path) -> None:
             str(out),
         ]
     )
+    assert out.stat().st_size > 0
+
+
+def test_the_cli_draws_a_real_run_from_its_losses(tmp_path: Path) -> None:
+    from paperpipe.__main__ import main
+
+    loss, out = tmp_path / "loss.csv", tmp_path / "fig.png"
+    _loss().to_csv(loss, index=False)
+    main(["progress", "--loss", str(loss), "--real", "--out", str(out)])
     assert out.stat().st_size > 0
 
 

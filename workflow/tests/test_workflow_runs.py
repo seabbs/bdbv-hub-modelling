@@ -23,6 +23,7 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
     assert list(cfg["runs"]) == [
         "finetuned",
         "realdata",
+        "realdata-finetuned",
         "nobiases",
         "tiny-finetuned",
         "mini-finetuned",
@@ -35,6 +36,7 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "finetuned",
         "nobiases",
         "realdata",
+        "realdata-finetuned",
     ]
 
 
@@ -175,6 +177,39 @@ def test_trainer_options_name_only_the_settings_given():
     assert got == (
         "--loss-horizon-days 7 --series-bias --bias-lr 0.001 --size base"
     )
+
+
+@pytest.mark.parametrize(
+    ("ft", "want"),
+    [
+        ({}, ""),
+        (
+            {"lora_rank": 32, "lora_alpha": 64},
+            " --lora-rank 32 --lora-alpha 64",
+        ),
+        ({"lora_feed_forward": True}, " --lora-feed-forward"),
+        ({"lora_feed_forward": False, "train_all": False}, ""),
+        ({"train_all": True}, " --train-all"),
+    ],
+)
+def test_the_size_of_the_update_is_passed_only_when_set(ft, want):
+    run = _run(**ft)
+    assert runs.update_option(run.ft) == want.strip()
+    assert runs.trainer_options(run) == f"--size base{want}"
+    # The real-data trainer takes it too, so a variant holds for both.
+    real = _run(learning_rate=1e-5, batch_size=256, **ft)
+    assert want in runs.real_trainer_options(real)
+
+
+def test_every_run_trains_lora_on_the_same_layers():
+    # The ablation and the real-data runs too, so they compare fairly.
+    found = runs.resolve(runs.load_config(), {"ROOT": "/d", "SIMS_FROM": ""})
+    want = "--lora-rank 8 --lora-alpha 16 --lora-feed-forward"
+    for name, run in found.items():
+        options = (
+            runs.real_trainer_options if run.real else runs.trainer_options
+        )
+        assert want in options(run), name
 
 
 def test_the_release_layer_is_passed_only_when_a_run_names_one():

@@ -1430,9 +1430,9 @@ def test_ebola_rows_are_grouped_real_time_over_retrospective() -> None:
     names = [t.get_text() for t in ax.get_yticklabels()]
     n = len(EBOLA_ROWS)
     assert names[:n] == [
-        "Fine-tuned (submitted)",
+        "Synthetic reporting (submitted)",
         "Random walk nowcast (submitted)",
-        "Fine-tuned (final)",
+        "Synthetic reporting (final)",
         "Random walk nowcast",
         "Zero-shot (reporting triangle)",
     ]
@@ -1499,7 +1499,10 @@ def test_ebola_hub_ranks_real_time_rows_apart_from_retrospective() -> None:
     }
     first = names.index(next(n for n in names if n in retro))
     # Every hub team and our submissions come before our final models.
-    real = {"Fine-tuned (submitted)", "Random walk nowcast (submitted)"}
+    real = {
+        "Synthetic reporting (submitted)",
+        "Random walk nowcast (submitted)",
+    }
     assert real <= set(names[:first])
     assert set(names[first : len(names) // 2]) <= retro | {
         model_label("foundation_zeroshot_baselinenowcast")

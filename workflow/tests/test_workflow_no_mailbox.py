@@ -78,21 +78,10 @@ def test_the_shell_say_never_fails(tmp_path):
     assert "rc=0" in out.stdout
 
 
-@pytest.mark.parametrize(
-    "rel",
-    [
-        "paper/scripts/gather_heldout.sh",
-    ],
-)
-def test_scripts_report_through_the_opt_in_helper(rel):
-    text = (ROOT / rel).read_text()
-    assert "workflow/scripts/notify.sh" in text
-    assert '>> "$mb"' not in text
-
-
 def test_detached_job_helpers_are_gone():
     assert not (ROOT / "paper" / "scripts" / "run_target.sh").exists()
     assert not (ROOT / "paper" / "scripts" / "paper_local.sh").exists()
+    assert not (ROOT / "paper" / "scripts" / "gather_heldout.sh").exists()
     assert not (ROOT / "tools").exists()
 
 

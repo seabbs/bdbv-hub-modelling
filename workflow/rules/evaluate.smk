@@ -320,10 +320,10 @@ rule validation_forecasts_base:
     benchmark:
         f"{TRAIN}/benchmarks/validation_forecasts_base.tsv"
     priority: base_priority
-    # One GPU job a checkpoint or reference, its shards in turn, where
-    # Slurm scores on GPUs (score_group).
+    # A GPU job of its own where Slurm scores on GPUs (score_group): only
+    # the dashboard reads it, so its failure fails no score.
     group:
-        zero_shot_group(lambda wc: RUNS[wc.run].size)
+        score_group("validation_base")
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS

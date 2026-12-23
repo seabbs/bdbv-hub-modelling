@@ -37,7 +37,7 @@ def _masks(monkeypatch):
     forward = GroupSelfAttention.forward
 
     def record(self, hidden, mask, *args, **kwargs):
-        seen.append(mask)
+        seen.append(mask.dense() if isinstance(mask, ga.HeadMask) else mask)
         return forward(self, hidden, mask, *args, **kwargs)
 
     monkeypatch.setattr(GroupSelfAttention, "forward", record)
@@ -105,14 +105,15 @@ def test_the_bias_lands_on_parent_and_child_pairs_alone(monkeypatch):
     low = torch.finfo(seen[0].dtype).min
     for layer, mask in enumerate(seen):
         # The first position every series observes.
-        at = mask[-1, 0]
-        for kind in series_bias.PAIRS:
-            got = at[pairs[kind]]
-            assert len(got)
-            assert torch.allclose(got, getattr(module, kind)[layer])
         rest = same & ~(pairs["delays"] | pairs["up"] | pairs["down"])
-        assert (at[rest] == 0).all()
-        assert (at[~same] == low).all()
+        for head, at in enumerate(mask[-1]):
+            for kind in series_bias.PAIRS:
+                got = at[pairs[kind]]
+                assert len(got)
+                want = getattr(module, kind)[layer, head]
+                assert torch.allclose(got, want)
+            assert (at[rest] == 0).all()
+            assert (at[~same] == low).all()
     # Two siblings (places 1 and 2 of a block) read each other unbiased.
     sibling = (place[:, None] % 3 == 1) & (place[None, :] % 3 == 2) & same
     assert (seen[0][-1, 0][sibling] == 0).all()
@@ -143,7 +144,7 @@ def test_the_hierarchy_bias_trains():
     for name in module.pairs:
         grad = getattr(module, name).grad
         assert grad is not None, name
-        assert grad.shape == (model.config.num_layers,)
+        assert grad.shape == (model.config.num_layers, model.config.num_heads)
         assert bool(grad.abs().sum() > 0), name
 
 
@@ -203,7 +204,8 @@ def test_a_tiny_adapter_and_bias_train_and_the_loss_falls():
     model = adapter.lora_model(tiny_model(), bias=True)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
-    optimiser = torch.optim.AdamW(params, lr=3e-2, weight_decay=0.0)
+    # Low enough that rounding, which differs by CPU, does not sway it.
+    optimiser = torch.optim.AdamW(params, lr=5e-3, weight_decay=0.0)
     inputs = ragged_inputs()
     losses = []
     for _ in range(40):

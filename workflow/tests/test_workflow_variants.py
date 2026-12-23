@@ -10,6 +10,11 @@ CONFIG = {
     "runs": {
         "finetuned": {},
         "realonly": {"data": "real", "series_from": "finetuned"},
+        "realtuned": {
+            "data": "real",
+            "start_from": "finetuned",
+            "blocks_from": "realonly",
+        },
         "nobiases": {"series_bias": False},
     },
     "train_runs": ["finetuned", "nobiases"],
@@ -35,9 +40,13 @@ def test_a_variant_s_runs_live_under_its_name(tmp_path):
     assert list(got["runs"]) == [
         "lowlr-finetuned",
         "lowlr-realonly",
+        "lowlr-realtuned",
         "lowlr-nobiases",
     ]
     assert got["runs"]["lowlr-realonly"]["series_from"] == "lowlr-finetuned"
+    tuned = got["runs"]["lowlr-realtuned"]
+    assert tuned["start_from"] == "lowlr-finetuned"
+    assert tuned["blocks_from"] == "lowlr-realonly"
     assert got["train_runs"] == ["lowlr-finetuned", "lowlr-nobiases"]
     assert got["live_run"] == "lowlr-finetuned"
 
@@ -106,3 +115,71 @@ def test_a_variant_s_dry_run_trains_its_own_runs_only(tmp_path):
     assert "half-lr-nobiases/train" not in out.stdout
     # A dry run records nothing.
     assert not list(tmp_path.glob("runs/*/variant.json"))
+
+
+def test_the_bias_heads_pilot_trains_tiny_per_head_and_without_biases():
+    from flowlib import runs as flowruns
+
+    cfg = variants.apply(flowruns.load_config(), "bias-heads", [])
+    assert cfg["train_runs"] == [
+        "bias-heads-tiny-per-head",
+        "bias-heads-tiny-nobiases",
+    ]
+    got = flowruns.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    head = got["bias-heads-tiny-per-head"]
+    none = got["bias-heads-tiny-nobiases"]
+    for run in (head, none):
+        # tiny-finetuned's schedule, stopped at its n1600 checkpoint.
+        assert run.ft["size"] == "tiny"
+        assert run.ft["outbreaks"] == 8000
+        assert run.ft["prefixes"][-1] == 1600
+    assert head.ft["series_bias"]
+    assert not none.ft["series_bias"]
+
+
+def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
+    from flowlib import runs as flowruns
+
+    cfg = variants.apply(flowruns.load_config(), "update-size", [])
+    found = flowruns.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    trained = [found[name] for name in cfg["train_runs"]]
+    assert [r.name for r in trained] == [
+        "update-size-lora-r8",
+        "update-size-lora-r8-ff",
+        "update-size-lora-r32",
+        "update-size-all",
+    ]
+    differ = {
+        "note",
+        "learning_rate",
+        "lora_rank",
+        "lora_alpha",
+        "lora_feed_forward",
+        "train_all",
+    }
+    first = trained[0].ft
+    for run in trained:
+        # Each its own full decay, on the same simulations and steps.
+        assert run.ft["size"] == "tiny"
+        assert run.ft["outbreaks"] == run.ft["prefixes"][-1] == 1600
+        assert isinstance(run.ft["batch_size"], int)
+        assert isinstance(run.ft["block_limit"], int)
+        changed = {k for k in run.ft if run.ft[k] != first.get(k)}
+        assert changed <= differ
+    # The repository's runs adapt the feed-forward layers; here one does.
+    wide = [r.name for r in trained if r.ft.get("lora_feed_forward")]
+    assert wide == ["update-size-lora-r8-ff"]
+    for run in trained:
+        # What the trainer refuses (`adapter.Update.of`).
+        if run.ft.get("train_all"):
+            assert "--lora-feed-forward" not in flowruns.trainer_options(run)
+    rates = [r.ft["learning_rate"] for r in trained]
+    assert rates == [1e-5, 1e-5, 1e-5, 1e-6]
+
+
+def test_runs_limit_a_variant_s_own_runs():
+    from flowlib import runs as flowruns
+
+    chosen = ["lora-r8", "lora-r8-ff"]
+    cfg = variants.apply(flowruns.load_config(), "update-size", chosen)
+    assert cfg["train_runs"] == [f"update-size-{r}" for r in chosen]

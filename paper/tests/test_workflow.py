@@ -216,11 +216,23 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
     # Staged outside the machine's runs, so the record is given.
     (real / "train" / "n500").mkdir()
     (real / "train" / "n500" / "published.json").write_text("{}")
+    # The run from the fine-tuned model is not trained yet.
+    tuned = tmp_path / "runs" / "realdata-finetuned"
     cfg = tmp_path / "real.yaml"
     cfg.write_text(
         yaml.safe_dump(
             {
                 "realdata_run": str(real),
+                "realdata_finetuned_run": str(tuned),
+                # No other run's outputs are planned.
+                "final_run": None,
+                "rounds_dir": None,
+                "runs_dir": None,
+                "evidence": None,
+                "synthetic": {
+                    **CONFIG["synthetic"],
+                    "forecasts": {"development": None, "paper": None},
+                },
                 "results": str(tmp_path / "results"),
                 "build": str(tmp_path / "build"),
                 "germany": {
@@ -241,6 +253,30 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
     assert held
     assert all("BDBV_CHRONOS_REAL=" in ln for ln in held)
     assert "realdata/train/n500" in log
+    # A paper run plans without the pending model.
+    draws = [ln for ln in log.splitlines() if "ebola_backtest.py" in ln]
+    assert draws
+    for ln in [*held, *draws]:
+        assert "foundation_finetuned_real" not in ln
+        assert "BDBV_CHRONOS_FINETUNED_REAL" not in ln
+    # Once its run has reported a checkpoint, it joins both rules.
+    (tuned / "train" / "n250").mkdir(parents=True)
+    (tuned / "train" / "selected.json").write_text(
+        '{"n": 250, "checkpoint": "n250", "held_out_loss": 0.1}'
+    )
+    (tuned / "train" / "n250" / "published.json").write_text("{}")
+    res = _snakemake("paper", "-n", "-p", "--configfile", base, str(cfg))
+    assert res.returncode == 0, res.stderr
+    lines = (res.stdout + res.stderr).splitlines()
+    held = [ln for ln in lines if "backtest" in ln and "--held-out" in ln]
+    assert held
+    for ln in held:
+        assert "--held-out-models foundation_finetuned_real" in ln
+    draws = [ln for ln in lines if "ebola_backtest.py" in ln]
+    assert draws
+    for ln in [*held, *draws]:
+        assert "foundation_finetuned_real" in ln
+        assert f"BDBV_CHRONOS_FINETUNED_REAL={tuned}/train/n250" in ln
 
 
 def _ebola_lines(res: subprocess.CompletedProcess) -> list[str]:

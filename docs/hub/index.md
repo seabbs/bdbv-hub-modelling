@@ -8,19 +8,17 @@ We submit the random walk nowcast as `seabbs-rwnowcast`, the first renewal model
 
 ## Where to start
 
-- To see this week's forecasts, start with [Nowcast](../nowcast.md).
+- To see each round's forecasts, start with the [submission log](../submission/rounds/index.md).
 - To run a model yourself, start with the `bdbvhub` command ([CLI](../development/cli.md)): `bdbvhub data`, then `bdbvhub nowcast`.
 - To see how a round is submitted, start with the [Submission workflow](../submission/workflow.md).
 
 ## In this section
 
-- [Nowcast](../nowcast.md): the current nowcast of every model.
-- [Backtest](../backtest.md): every model scored on past releases.
-- [Comparison with hub forecasts](../comparison.md): our models against the hub teams.
 - Data: the [hub data](../data.md) and how we [read it](../methods/data.md).
-- Methods: the [foundation models](../methods/foundation.md), the [baseline models](../methods/baselines.md), [evaluation](../methods/evaluation.md) and the [pairing sensitivity](../pairing.md).
+- Methods: the [foundation models](../methods/foundation.md), the [baseline models](../methods/baselines.md) and [evaluation](../methods/evaluation.md).
 - Submission: the [workflow](../submission/workflow.md), the [hub specification](../submission/hub-spec.md), [opting in](../submission/opting-in.md) and the [submission log](../submission/rounds/index.md).
 
+Every model's forecasts and scores at a round are in its [release](https://github.com/seabbs/bdbv-hub-modelling/releases).
 The code is in [bdbvhub](../packages/index.md#bdbvhub).
 
-Next: [Nowcast](../nowcast.md).
+Next: [Hub data](../data.md).

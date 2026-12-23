@@ -53,24 +53,15 @@ on:
           as fit-store-scratch-fm-chronos checks a branch's fits
         type: string
         default: ''
-      paper_target:
-        description: >-
-          The paper workflow's target. `paper` reads the held-out data,
-          so its build is never deployed or attached to a release.
-        type: choice
-        options: [development, paper]
-        default: development
 
 permissions:
   contents: read
-  # To say on the pages whether a Fit store run is in progress.
-  actions: read
 
 concurrency:
   group: pages-${{ github.ref }}
-  # Pages only loads and renders, so a newer run cancels the running one
-  # on every ref, main included.
-  cancel-in-progress: true
+  # A running run on main finishes and deploys. A newer one waits, and
+  # replaces any already waiting.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # Chronos-3 runs on the device named here, never a detected one.
@@ -107,8 +98,8 @@ jobs:
         run: |
           uv run bdbvhub data
           uv run bdbvhub bvd
-      # The BDBV backtests (the walks' release snapshot and zone backtests
-      # and the pairing sensitivity) and their scores, as Fit store ran and
+      # The BDBV backtests (the walks' release snapshot and zone
+      # backtests) and their scores, as Fit store ran and
       # scored them (`backtests` there), unpacked before the stored fits
       # are loaded so the newest fits win. Pages forecasts and scores
       # nothing.
@@ -171,7 +162,7 @@ jobs:
       ${{ !cancelled() && needs.prep.result == 'success'
       && needs.prep.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # uv and its cache, and JAX's persistent compilation cache.
@@ -198,31 +189,6 @@ jobs:
           uv run bdbvhub live-checkpoint \
             --scores output/live/checkpoint-scores.csv \
             --out docs/generated/ft-preliminary.md
-      # Scores at each deploy from main, read from the gh-pages branch,
-      # with this build's scores last. Only the trees are fetched, and the
-      # few distinct summaries as they are read. Without the branch the
-      # page says the history is unavailable.
-      - name: Score history
-        env:
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          git fetch -q --filter=blob:none --no-tags origin \
-            +gh-pages:refs/remotes/origin/gh-pages \
-            || echo "::warning::gh-pages could not be fetched"
-          uv run score-history --ref origin/gh-pages \
-            --docs docs/generated --figures docs/figures \
-            --current docs/figures --current-sha "$SHA" \
-            --out output/score-history.csv
-      - name: Check hub teams are shown on the comparison page only
-        run: |
-          bad=0
-          while read -r name; do
-            if grep -q -e OHTJHU -e Chromantis "docs/generated/$name"; then
-              echo "::error::docs/generated/$name names a hub team"
-              bad=1
-            fi
-          done < <(grep -o -- '--8<-- "[^"]*"' docs/backtest.md | cut -d'"' -f2)
-          exit "$bad"
       # As `task getting-started`. The notebook and its figures are built
       # here, not committed. The filter keeps a tqdm notice about
       # ipywidgets out of the published outputs.
@@ -232,8 +198,6 @@ jobs:
         run: >-
           uv run --group docs jupytext --to ipynb --execute --run-path .
           docs/getting-started.py
-      # The held-out German half is the paper workflow's output (its
-      # germany_heldout rule), not forecast here.
       # Quarto reads GH_TOKEN to look up the TinyTeX release, which
       # unauthenticated runners can be refused (403).
       - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
@@ -244,20 +208,18 @@ jobs:
           tinytex: true
       # The paper's evaluation workflow, reusing the German benchmark run
       # above, then the paper from its results, for the site's /paper/.
-      # Pull requests and pushes run the development target, which never
-      # reads the held-out data; the paper target runs only on dispatch.
+      # The development target only, which never reads the held-out data.
       # As `task paper`, with the Pages config (paper/workflow/pages.yaml),
-      # which leaves out the simulations, fine-tuning runs and their scores
-      # that the workflow's hosts make. Their released outputs (each set's
+      # which leaves out the simulations, fine-tuning runs, their scores and
+      # the backtests that the workflow's hosts make. Their released outputs (each set's
       # release paper-<set>) are fetched and read as inputs; CI reads
       # releases only (BDBV_OUTPUT_SOURCE), never a local copy.
       - name: Run the paper workflow and render the paper
         env:
-          TARGET: ${{ inputs.paper_target || 'development' }}
           GH_TOKEN: ${{ github.token }}
           BDBV_OUTPUT_SOURCE: release
         # The same steps as `task paper` (workflow/scripts/paper_run.py).
-        run: python3 workflow/scripts/paper_run.py --render "$TARGET" --pages
+        run: python3 workflow/scripts/paper_run.py --render development --pages
       - name: Build the site into _site
         run: uv run mkdocs build --strict
       # The German page and its data name no held-out nowcast date. Until
@@ -326,8 +288,6 @@ jobs:
       !cancelled() && needs.build.result == 'success'
       && github.event_name != 'pull_request'
       && github.ref == 'refs/heads/main'
-      && inputs.paper_target != 'paper'
-    # A `paper` build holds the held-out half, which waits for the paper.
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -377,7 +337,6 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success'
       && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-      && inputs.paper_target != 'paper'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -404,8 +363,6 @@ jobs:
 
   # Only for branches of this repository: a fork's token cannot write, and
   # it never gets secrets.
-  # Each job below names the build's result, as the skipped held-out job
-  # upstream would otherwise skip it.
   preview:
     name: Publish the pull request's preview
     needs: build
@@ -441,7 +398,6 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success'
       && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-      && inputs.paper_target != 'paper'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

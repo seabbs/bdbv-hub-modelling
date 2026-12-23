@@ -51,6 +51,9 @@ _SIZE: Final = {
 _DATA: Final = "#8a8984"
 """Colour of the data as of the origin, a dashed line."""
 
+_KEY_COLUMNS: Final = 3
+"""Columns of the key: as many as the longest model names fit the page."""
+
 _CLIP: Final = 2.0
 """How far above the truth and the data a panel's y axis may run to hold
 the nowcasts."""
@@ -257,7 +260,7 @@ def _key(fig: Figure, models: Sequence[str]) -> None:
         handles=handles,
         loc="upper left",
         bbox_to_anchor=(0.045, 1 - 0.04 / height),
-        ncol=4 if len(handles) > 6 else 3,
+        ncol=_KEY_COLUMNS,
         fontsize=_SIZE["tick"],
         handlelength=2.0,
         columnspacing=1.4,
@@ -311,7 +314,7 @@ def nowcast_overlay(
     n = len(rows)
     ncol = max(1, min(ncol, n))
     nrow = -(-n // ncol)
-    key_rows = -(-(len(models) + 2) // (4 if len(models) + 2 > 6 else 3))
+    key_rows = -(-(len(models) + 2) // _KEY_COLUMNS)
     top = 0.1 + 0.15 * key_rows + 0.3
     bottom, left, right = 0.32, 0.5, 0.1
     gap_x, gap_y = (0.16 if sharey else 0.42), 0.62

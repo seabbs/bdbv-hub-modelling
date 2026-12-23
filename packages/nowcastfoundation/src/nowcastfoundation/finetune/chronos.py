@@ -190,11 +190,11 @@ def read_release_layer(path: Path | str) -> dict[str, Any]:
 def check_release_layer(layer: dict[str, Any]) -> None:
     """Raise unless every part of the release layer can be drawn.
 
-    `start` needs a `share` from 0 to 1 and a named `delay_days`
-    distribution; `no_lags` a `share` from 0 to 1; `lag_jitter` a `share`
-    from 0 to 1 and a positive `sd`. Each step width of
-    `cadences` (`NATIVE_CADENCE`) needs
-    shares of that width's cadences (`CADENCES`) summing to one.
+    `start` needs a `share` from 0 to 1 and a named `age_share`
+    distribution within 0 to 1; `no_lags` a `share` from 0 to 1;
+    `lag_jitter` a `share` from 0 to 1 and a positive `sd`. Each step
+    width of `cadences` (`NATIVE_CADENCE`) needs shares of that width's
+    cadences (`CADENCES`) summing to one.
 
     Raises
     ------
@@ -209,10 +209,14 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         share = start.get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
             raise ValueError(f"release layer: start share {share!r}")
-        spec = start.get("delay_days", {})
+        spec = start.get("age_share", {})
         needs = NAMED_PARAMETERS.get(spec.get("dist"))
         if needs is None or any(k not in spec for k in needs):
-            raise ValueError(f"release layer: start delay_days {spec!r}")
+            raise ValueError(f"release layer: start age_share {spec!r}")
+        # A lognormal has no upper limit, so it is no share of the age.
+        lower, upper = spec.get("lower", 0), spec.get("upper", 1)
+        if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
+            raise ValueError(f"release layer: start age_share {spec!r}")
     if "no_lags" in layer:
         share = layer["no_lags"].get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
@@ -245,18 +249,22 @@ def release_start(
 ) -> tuple[list[str], int]:
     """Return a block's releases from a drawn start day, and its delay.
 
-    With chance `spec["share"]`, a delay in whole days is drawn from
-    `spec["delay_days"]` (`finetune.draw_named`), and every release
-    before `first` plus the delay is dropped; the cut's is always kept.
-    The first kept release then holds every onset reported before it, as
-    the BDBV hub's first release held onsets from months before. A block
-    whose delay reaches its cut has the cut's release alone. Otherwise
-    the releases are as given and the delay is 0.
+    With chance `spec["share"]`, the delay is a share of the block's age,
+    the days from `first` to its cut-off, drawn from `spec["age_share"]`
+    (`finetune.draw_named`) and rounded down to whole days. Every release
+    before `first` plus the delay is dropped. The cut's is always kept, so
+    no block is left without a release: one that starts after every other
+    release has the cut's alone. The first kept release then holds every
+    onset reported before it, as the BDBV hub's first release held onsets
+    from months before. Otherwise the releases are as given and the delay
+    is 0.
     """
     if rng.random() >= spec["share"]:
         return list(days), 0
-    delay = max(0, int(draw_named(spec["delay_days"], rng)))
-    start = dt.date.fromisoformat(first[:10]) + dt.timedelta(days=delay)
+    begin = dt.date.fromisoformat(first[:10])
+    age = (dt.date.fromisoformat(days[-1][:10]) - begin).days
+    delay = int(age * draw_named(spec["age_share"], rng))
+    start = begin + dt.timedelta(days=delay)
     kept = [d for d in days[:-1] if dt.date.fromisoformat(d) >= start]
     return kept + list(days[-1:]), delay
 

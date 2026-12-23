@@ -49,11 +49,10 @@ def test_the_built_german_page_is_checked_for_held_out_dates() -> None:
     assert run.index("mkdocs build") < check
 
 
-def test_a_paper_dispatch_is_never_deployed() -> None:
-    # Its pages hold the held-out half, which waits for the paper.
-    jobs = _jobs()
-    for name in ("deploy", "release"):
-        assert "inputs.paper_target != 'paper'" in jobs[name]["if"], name
+def test_pages_renders_the_development_target_only() -> None:
+    # The paper target forecasts the held-out half, which GitHub never runs.
+    assert "paper_target" not in PAGES.read_text()
+    assert "--render development --pages" in _build_script()
 
 
 def test_pages_forecasts_and_scores_nothing() -> None:
@@ -74,11 +73,17 @@ def test_pages_forecasts_and_scores_nothing() -> None:
     assert "tar -xzf output/fit-store/backtests/latest.tar.gz" in run
 
 
-def test_pages_cancels_in_progress_on_every_ref() -> None:
-    import yaml as _yaml
+def test_a_running_build_on_main_finishes() -> None:
+    # One group per ref, so at most one newer run waits behind it.
+    concurrency = yaml.safe_load(PAGES.read_text())["concurrency"]
+    assert concurrency["group"] == "pages-${{ github.ref }}"
+    assert concurrency["cancel-in-progress"] == (
+        "${{ github.ref != 'refs/heads/main' }}"
+    )
 
-    workflow = _yaml.safe_load(PAGES.read_text())
-    assert workflow["concurrency"]["cancel-in-progress"] is True
+
+def test_a_stuck_build_stops_within_the_hour() -> None:
+    assert _jobs()["build"]["timeout-minutes"] <= 45
 
 
 def test_pages_builds_without_stored_backtests_yet() -> None:

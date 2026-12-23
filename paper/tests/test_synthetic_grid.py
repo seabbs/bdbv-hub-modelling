@@ -71,7 +71,10 @@ def test_the_release_layer_is_the_last_group() -> None:
     rows = table.loc[last + 1 :].set_index("setting")
     start = RELEASE["start"]
     assert f"{start['share']:.0%} of blocks" in rows.loc["`start`", "values"]
-    assert "Beta(1, 3) on [7, 182] days" in rows.loc["`start`", "values"]
+    assert (
+        "Uniform(0, 1) of the time from the first report to the cut-off"
+        in rows.loc["`start`", "values"]
+    )
     assert "Normal(1, 0.05)" in rows.loc["`lag_jitter`", "values"]
     weekly = RELEASE["cadences"]["daily"]["weekly"]
     assert (

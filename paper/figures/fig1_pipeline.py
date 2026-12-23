@@ -25,7 +25,7 @@ The panels are:
   (`nowcastfoundation.finetune.training_block`), Chronos-3's layers
   with the LoRA adapters (`finetune.stream.lora_config`), and one
   adapted weight, h = W x + (alpha / r) B A x;
-- E, forecasting with the fine-tuned model
+- E, forecasting with synthetic reporting
   (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-3's
   quantiles for each place and step, the Gaussian copula that joins the
   cells (`nowcastutils.trajectories.couple`), and sampled trajectories
@@ -42,6 +42,7 @@ import argparse
 import math
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "fig1-pipeline"
@@ -822,7 +823,7 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(
         xc,
         fy + 24,
-        ["one bias per relation", "and layer"],
+        ["one bias per relation,", "layer and head"],
         size=SMALL - 1,
         anchor="middle",
         fill=MUTED,
@@ -833,17 +834,18 @@ def panel_c(g: Svg, oy: float) -> float:
 def _stack(g: Svg, x: float, y: float, w: float) -> float:
     """Draw Chronos-3's layers, marking those with adapters; return bottom.
 
-    Each of the 12 encoder layers has time attention, group attention
+    Each of base's 24 encoder layers has time attention, group attention
     and a feed-forward block (`Chronos2EncoderBlock`). LoRA adapts the
-    query, key, value and output weights of both attentions and the
-    output layer (`finetune.stream.LORA_TARGETS`); the attention biases
+    query, key, value and output weights of both attentions, both weights
+    of the feed-forward block and the output layer
+    (`finetune.adapter.LORA_TARGETS`, `FEED_FORWARD`); the attention biases
     (C) sit in group attention and train beside the adapters.
     """
     h, gap, tab = 10.5, 2.5, 7.0
     names = (
         ("time attention", True, False),
         ("group attention", True, True),
-        ("feed-forward", False, False),
+        ("feed-forward", True, False),
     )
     g.rect(
         x - 3,
@@ -1097,14 +1099,14 @@ def _grid(
 
 
 def panel_e(g: Svg, oy: float) -> float:
-    """Draw panel E, forecasting with the fine-tuned model.
+    """Draw panel E, forecasting with synthetic reporting.
 
     Chronos-3 gives each place and step its quantiles; the Gaussian
     copula (`nowcastutils.trajectories.couple`) draws levels that join
     the cells; each trajectory reads every cell's quantiles at its
     level.
     """
-    g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
+    g.label(0, oy + 9, "E", "Forecasting with synthetic reporting")
     top = oy + 18
     h = 84.0
     gap = 14.0
@@ -1255,19 +1257,19 @@ def build() -> str:
     return g.render(round(y))
 
 
-def main() -> None:
-    """Write the SVG, PDF and optionally PNG."""
+def main(draw: Callable[[], str] = build, out: Path = OUT) -> None:
+    """Write a figure's SVG, PDF and optionally PNG."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--png", action="store_true", help="Also write PNG.")
     args = parser.parse_args()
-    svg = OUT.with_suffix(".svg")
-    svg.write_text(build())
+    svg = out.with_suffix(".svg")
+    svg.write_text(draw())
     rsvg = shutil.which("rsvg-convert")
     if rsvg is None:
         msg = "rsvg-convert (librsvg) is needed to write the PDF and PNG."
         raise FileNotFoundError(msg)
     subprocess.run(
-        [rsvg, "-f", "pdf", "-o", str(OUT.with_suffix(".pdf")), str(svg)],
+        [rsvg, "-f", "pdf", "-o", str(out.with_suffix(".pdf")), str(svg)],
         check=True,
     )
     if args.png:
@@ -1279,7 +1281,7 @@ def main() -> None:
                 "-p",
                 "200",
                 "-o",
-                str(OUT.with_suffix(".png")),
+                str(out.with_suffix(".png")),
                 str(svg),
             ],
             check=True,

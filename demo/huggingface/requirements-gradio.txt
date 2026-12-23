@@ -1,0 +1,2 @@
+# The Space's Gradio comes from sdk_version in README.md, not from here.
+gradio==6.34.0

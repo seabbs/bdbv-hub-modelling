@@ -58,6 +58,10 @@ class Run:
     """What tells it apart from the other runs, as its checkpoints'
     variant series name it: its configured variant (`run_label`), else
     its identifier; "" for the main run."""
+    note: str = ""
+    """What its German scores must say, such as
+    `flowlib.runs.TRAINED_ON`; "" if
+    nothing."""
 
 
 @dataclass(frozen=True)

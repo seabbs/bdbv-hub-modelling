@@ -77,6 +77,38 @@ def test_logged_steps_without_values_keep_the_run_s_mean(tmp_path):
     assert pts[1][1] == 0.3
 
 
+def test_runs_of_either_layout_show_side_by_side(tmp_path):
+    # Each from its logged steps and its saved checkpoints: one value a
+    # layer is a matrix of one column, one a layer and head a full one.
+    saved = {"layer": [1.0, 5.0], "both": [[0.0, 2.0], [4.0, 6.0]]}
+    run_list = []
+    for name, values in saved.items():
+        folder = tmp_path / name
+        d = folder / "train" / "n250"
+        _safetensors(
+            d / "finetuned-ckpt" / "adapter_model.safetensors",
+            {NAMES["delays"]: values},
+        )
+        (d / "settings.json").write_text(
+            json.dumps({"steps": 250, "n_outbreaks": 250, "series_bias": {}})
+        )
+        half = [
+            [x / 2 for x in v] if isinstance(v, list) else v / 2 for v in values
+        ]
+        entry = {"mean": 1.5, "min": 0.0, "max": 3.0, "values": half}
+        (folder / "train" / "history.json").write_text(
+            json.dumps([{"step": 100, "bias": {"delays": entry}}])
+        )
+        run_list.append(runs.make_run(name, folder))
+    got = bias.payload(run_list, live_step=None)
+    assert [r["key"] for r in got["runs"]] == ["layer", "both"]
+    for r in got["runs"]:
+        assert r["layers"]["delays"] == [[100, [0.5, 2.5]], [250, [1.0, 5.0]]]
+    layer, both = (r["latest"]["delays"] for r in got["runs"])
+    assert layer == [[1.0], [5.0]]
+    assert both == saved["both"]
+
+
 def test_layer_means_average_each_row():
     assert bias.layer_means([[1.0, 3.0], [5.0, 7.0]]) == [2.0, 6.0]
 

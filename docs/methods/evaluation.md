@@ -20,7 +20,7 @@ So scores compare fairly although the number of draws differs across models and 
 | Forecasts | Draws per forecast | Set by |
 |---|---|---|
 | Models the site runs itself in the release backtest and leave-one-province-out | 1,000 | `[samples] backtest` in `packages/nowcastbdbv/config/backtest.toml` |
-| Stored fits, the random walks' zone runs, the submission, the Nowcast page and our models in the Comparison with the hub | 100 | `[forecast] n_samples` in `packages/nowcastbdbv/config/backtest.toml` |
+| Stored fits, the random walks' zone runs, the submission and our models in the comparison with the hub | 100 | `[forecast] n_samples` in `packages/nowcastbdbv/config/backtest.toml` |
 | Hub teams | 100 | Their submissions |
 | German nowcast benchmark | Quantiles at seven levels, scored by WIS | `packages/nowcastgermany/config/germany.toml` |
 
@@ -115,7 +115,6 @@ Each earlier release's national count of a week is set against the latest releas
 The first age whose pooled share reaches 98% is the truth delay.
 The 2026-08-18 release is left out, as its old weeks were revised rather than late.
 Weeks with no release that far after them are not scored yet.
-The Backtest page gives the truth delay in use and how many forecasts it scores.
 Health zones are scored on the weeks the latest release reports in full.
 There a week is complete when it is at least 4 weeks back from the week holding the latest release's cut-off and grew by less than 2% since the release before.
 
@@ -134,7 +133,6 @@ The pairing is inside each model's own forecast (`nowcastbaselines.copula.pair_w
 The renewal models' draws are already joint trajectories, so they are left as they are: reordering would break their real dependence.
 `renewal` and `renewalbvd` fit their zones jointly and sum them to provinces, and `renewalsp` fits each zone on its own and sums them to provinces.
 Each forecast's $\rho_p$, the pairs behind it and whether it fell back to the prior are recorded (a submission's `copula.json`).
-How much pairing matters is on the [Pairing sensitivity](../pairing.md) page.
 
 ## Reading the figures
 
@@ -163,22 +161,8 @@ Each model's zone samples are its zone run at the origin, which the fit store ho
 Each real vintage before the latest is forecast, and origins with only one release are skipped, as for provinces.
 Zones are scored on the reported target as for [real releases](#real-releases), with the zone delays fitted at the origin, so a zone count is never scored against a count still being reported.
 Relative CRPS is against `randomwalknowcast`.
-On the Nowcast page every model is shown at zone level: the random walks from their stored zone runs, and the fitted models from the zone samples of their stored forecasts ([Renewal models](model.md#health-zones)).
-The Comparison with the hub scores every model's zone samples on the zone cells the hub teams forecast.
-
-## Scores by place type and plausibility { #checks }
-
-The scores on the reported target, at province and zone level, are also averaged by the type of place and by a plausibility flag of each forecast, both decided from the counts reported at the origin.
-Relative CRPS in these averages is against `randomwalknowcast`.
-Week $w$ is the latest week ending on or before the origin, and $n(t)$ the count reported then for the week ending $t$, with 0 for a week with no row.
-A place with no case in the 9 weeks to $w$, one with no week above 5 cases, and the rest form the three place types.
-The flag is set from each origin's forecast of week $w + 1$, with median $q_{50}$ and 95% quantile $q_{95}$.
-This is the round's reference week for an origin from Saturday to Tuesday, and the week before it for an origin from Wednesday to Friday.
-The level is $L = \max\{(n(w - 3) + n(w - 2)) / 2,\ n(w - 1)\}$ and the recent maximum is $M = \max(1, \max_{w - 4 \le t \le w} n(t))$.
-A forecast collapses if $L \ge 3$ and $q_{50} \le L / 3$.
-Otherwise it blows up if $q_{50} > 3M$ and $q_{50} - M \ge 5$, or $q_{95} > 10M$ and $q_{95} - M \ge 20$.
-A forecast with neither has no flag.
-Every scored week of a forecast takes the forecast's place type and flag, and the scores are averaged over scored weeks.
+Every model's forecasts in a round's release include the health zones: the random walks from their stored zone runs, and the fitted models from the zone samples of their stored forecasts ([Renewal models](model.md#health-zones)).
+The comparison with the hub scores every model's zone samples on the zone cells the hub teams forecast.
 
 ## Comparison with hub forecasts
 
@@ -188,8 +172,7 @@ Where we submitted to a round, our submitted file is a series of its own beside 
 Every model is scored only on the hub teams' cells: the rounds, places and weeks any team forecast.
 Our models forecast more places and weeks, and rounds no team forecast, and those cells are not scored.
 Each cell is scored on the complete weeks, from the vintage serving the round, since hub teams have no modelled delay we can see.
-The table by round gives each model's `n` beside `hub_cells`, the team cells scored, so a model with fewer missed some.
-CRPS is relative to `randomwalknowcast` on the weeks both forecast, on the [comparison page](../comparison.md).
+CRPS is relative to `randomwalknowcast` on the weeks both forecast.
 A round is pending until a later real release exists.
 
 ## German nowcast benchmark

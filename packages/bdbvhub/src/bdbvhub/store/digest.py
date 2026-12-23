@@ -34,12 +34,9 @@ __all__ = [
 REPORT_ONLY: Final = (
     "packages/nowcastgermany/src/nowcastgermany/reporting.py",
     "packages/nowcastfoundation/src/nowcastfoundation/live_checkpoint_page.py",
-    "packages/nowcasteval/src/nowcasteval/nowcast_plots.py",
     "packages/bdbvhub/src/bdbvhub/reporting/report.py",
     "packages/nowcasteval/src/nowcasteval/scorechart.py",
-    "packages/bdbvhub/src/bdbvhub/reporting/store_note.py",
     "packages/nowcasteval/src/nowcasteval/tables.py",
-    "packages/bdbvhub/src/bdbvhub/reporting/zone_nowcast.py",
     "packages/bdbvhub/src/bdbvhub/reporting/ftcheck_report.py",
 )
 """Modules only the `report` command runs, so no backtest reads them."""

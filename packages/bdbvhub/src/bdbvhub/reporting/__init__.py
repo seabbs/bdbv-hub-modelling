@@ -2,6 +2,5 @@
 """Reporting: the docs pages and tables built from the results.
 
 - `report`: the docs figures and tables (`bdbvhub report`).
-- `site`, `explorer`, `hubtables`, `zone_nowcast`, `store_note`: the
-  site's pages, explorer, hub tables, zone nowcasts and fit-store note.
+- `site`, `hubtables`: the site's settings and the hub tables.
 """

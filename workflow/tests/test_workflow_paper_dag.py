@@ -3,6 +3,7 @@
 import re
 
 import pytest
+import yaml
 from test_workflow_dryrun import ROOT, dry_run
 
 pytest.importorskip("snakemake")
@@ -47,6 +48,47 @@ def test_the_paper_targets_resolve_in_the_one_workflow(tmp_path, target):
         for path in PATH.findall(line):
             allowed = (str(ROOT), str(tmp_path), "/dev/null")
             assert path.startswith(allowed), (path, line)
+
+
+# The rules that run a forecasting model or a backtest.
+FORECASTS = (
+    "ebola_backtest",
+    "ebola_backtest_draws",
+    "ebola_ablation",
+    "ebola_ablation_development",
+    "germany_ablation",
+    "germany_development",
+    "germany_heldout",
+    "pairing_ebola",
+    "synthetic_ablation",
+    "synthetic_forecasts_development",
+    "synthetic_forecasts_paper",
+)
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_the_pages_build_runs_no_model(tmp_path, stored):
+    # Pages renders from stored outputs, with or without the Ebola set.
+    config = yaml.safe_load((ROOT / "paper/workflow/pages.yaml").read_text())
+    if stored:
+        path = tmp_path / "ebola-forecasts.csv.gz"
+        path.write_text("")
+        config["stored"] = {"ebola_forecasts": str(path)}
+    # The Site build makes these before the paper runs.
+    germany = tmp_path / "germany"
+    (germany / "results").mkdir(parents=True)
+    (germany / "COVID-19_hospitalizations.csv").write_text("")
+    (germany / "results" / "paper-forecasts.csv.gz").write_text("")
+    config["germany"] = {
+        "data": str(germany),
+        "results": str(germany / "results"),
+    }
+    out = dry_run(tmp_path, "development", config=config, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    assert "rule publish_paper:" in out.stdout
+    for rule in FORECASTS:
+        assert f"rule {rule}:" not in out.stdout, rule
+    assert ("rule coupling_ebola:" in out.stdout) == stored
 
 
 @pytest.mark.parametrize("target", ["paper", "development"])

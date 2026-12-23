@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import multiprocessing
 import os
@@ -224,12 +225,12 @@ def bias_settings(
     """Return the series bias's entry of a checkpoint's settings.
 
     It states the kinds of pair (`pairs`) by `PAIR_TEXT`, each one
-    value per encoder layer, shared by the heads, added to the group mask
+    value per encoder layer and attention head, added to the group mask
     (`group_attention`).
     """
     if not bias:
         return {}
-    per = "encoder layer, shared by the heads, added to the group mask"
+    per = "encoder layer and attention head, added to the group mask"
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
@@ -451,8 +452,8 @@ def param_groups(
     """Return the optimiser's groups: the adapter at `lr`, the bias at its own.
 
     Each keeps its starting rate as `base_lr`, which `set_learning_rates`
-    decays. A few hundred bias scalars moving at Adam's step of about `lr`
-    would reach only about 0.2 by the end at 1e-5, small against the
+    decays. The bias scalars moving at Adam's step of about `lr` would
+    reach only about 0.2 by the end at 1e-5, small against the
     attention scores, so they have their own rate.
     """
     adapter: list[Any] = []
@@ -510,22 +511,41 @@ def check_pairs(model: Any, pairs: tuple[str, ...], source: Any) -> None:
         )
 
 
+def check_shapes(model: Any, saved: dict[str, Any], source: Any) -> None:
+    """Refuse to continue from `source` unless its biases fit `model`'s.
+
+    Raises
+    ------
+    ValueError
+        If a series bias in `saved` has another shape than `model`'s.
+    """
+    want = series_bias.model_shape(model)
+    for name, value in saved.items():
+        if f".{series_bias.BIAS_MODULE}." not in f".{name}":
+            continue
+        if want is not None and tuple(value.shape) != want:
+            raise ValueError(
+                f"{source} holds a series bias of shape "
+                f"{tuple(value.shape)}, this run one of {want}: continue it "
+                "with the code it was trained with"
+            )
+
+
 def start_from(model: Any, adapter: Path) -> None:
     """Load a saved adapter's LoRA and series bias weights into `model`.
 
     `model` is the PEFT model with a fresh adapter
     (`adapter.lora_model`), its
-    series bias attached with the saved adapter's pairs. Every weight in
-    the saved adapter's file must reach the model.
+    series bias attached with the saved adapter's pairs.
+    Every weight in the saved adapter's file must reach the model.
 
     Raises
     ------
     ValueError
-        If the saved adapter's series bias pairs are not the model's, or
-        a weight does not load.
+        If the saved adapter's series bias pairs or shape are not the
+        model's, or a weight does not load.
     """
     from peft import set_peft_model_state_dict
-    from safetensors.torch import load_file
 
     saved = series_bias.adapter_pairs(adapter)
     if saved != series_bias.model_pairs(model):
@@ -533,9 +553,10 @@ def start_from(model: Any, adapter: Path) -> None:
             f"{adapter} holds series bias pairs {saved}, the model "
             f"{series_bias.model_pairs(model)}"
         )
-    weights = load_file(str(Path(adapter) / "adapter_model.safetensors"))
+    weights = series_bias._saved_weights(adapter)
+    check_shapes(model, weights, adapter)
     set_peft_model_state_dict(model, weights)
-    series_bias._check_loaded(model, adapter)
+    series_bias._check_loaded(model, adapter, weights)
 
 
 def init_settings(adapter: Path | None) -> dict[str, Any]:
@@ -1296,6 +1317,7 @@ def batch_backward(
 def bias_summary(model: Any) -> dict[str, Any]:
     """Return each series bias pair's values, by layer and head, and range.
 
+    The values to four decimals, as every evaluation step logs them.
     Empty for a model without the bias.
     """
     out = {}
@@ -1310,7 +1332,7 @@ def bias_summary(model: Any) -> dict[str, Any]:
             "mean": float(values.mean()),
             "min": float(values.min()),
             "max": float(values.max()),
-            "values": values.tolist(),
+            "values": values.double().round(decimals=4).tolist(),
         }
     return out
 
@@ -1440,13 +1462,6 @@ MEMORY_MARGIN: Final = 0.15
 """Share of the device's memory a step leaves unused (`MemoryRule`): the
 CUDA context, the display and the allocator's fragmentation."""
 
-PAIR_BYTES: Final = 1_000
-"""GPU memory a training step holds per pair of a block's series and
-token, over all layers: each layer's dense group mask and its bias
-gradient (`MemoryRule`). Estimated from base Chronos-3 on an A40, where a
-held step of 1,260 series and 8 tokens peaked about 10.6 GB above its
-series x tokens cost (about 835 bytes per pair and token), rounded up."""
-
 FIT_FROM: Final = 2_000
 """Fewest series x tokens of a step whose measured peak fits the cost, so
 fixed costs of small steps do not inflate it."""
@@ -1488,8 +1503,8 @@ class MemoryRule:
     """Decide which training steps recompute their activations.
 
     A step's peak is predicted as its series x tokens (`batch_tokens`)
-    times the activation cost per series and token, plus its series x
-    series x tokens times `PAIR_BYTES`. A step predicted over
+    times the activation cost per series and token, plus its group
+    attention's scores (`memory.group_bytes`). A step predicted over
     the budget, the device's total memory less the trainer's fixed
     footprint (`fixed_footprint`) and `MEMORY_MARGIN` of the total, is
     recomputed from the start, which gives the same gradients in less
@@ -1530,8 +1545,11 @@ class MemoryRule:
 
     @staticmethod
     def pairs(series: int, tokens: int) -> int:
-        """Return a step's bytes for its pairs of series (`PAIR_BYTES`)."""
-        return series * series * tokens * PAIR_BYTES
+        """Return a step's bytes for its pairs of series.
+
+        At half precision, the trainer's on CUDA.
+        """
+        return memory_model.group_bytes(series, tokens, "bf16", SIZE)
 
     def needs_recompute(self, series: int, tokens: int) -> bool:
         """Return whether a step must recompute its activations to fit."""
@@ -2843,9 +2861,16 @@ def resume_progress(
 
 
 def load_state(
-    where: Path, model: Any, optimiser: Any, scaler: Any = None
+    where: Path,
+    model: Any,
+    optimiser: Any,
+    scaler: Any = None,
+    recipe: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Load the trainer's saved state into the model and optimiser.
+
+    With a `recipe`, a state saved with another is refused before any of
+    its weights load (`check_recipe`).
 
     If a save stopped between its renames, the last state is in `.old`.
     A gradient `scaler` takes the saved scale if there is one, and
@@ -2858,8 +2883,14 @@ def load_state(
         where = where.with_suffix(".old")
     if not (where / "state.json").exists():
         return None
+    state: dict[str, Any] = json.loads((where / "state.json").read_text())
+    if recipe is not None:
+        check_recipe(state, recipe, where)
     saved = torch.load(where / "adapter.pt", weights_only=True)
-    check_pairs(model, series_bias.pairs_in(saved), where)
+    pairs = series_bias.pairs_in(saved)
+    check_pairs(model, pairs, where)
+    if pairs:
+        check_shapes(model, saved, where)
     set_peft_model_state_dict(model, saved)
     optimiser.load_state_dict(
         torch.load(where / "optimiser.pt", weights_only=True)
@@ -2870,7 +2901,6 @@ def load_state(
         )
     # A state saved without the random state resumes without it.
     load_rng(where)
-    state: dict[str, Any] = json.loads((where / "state.json").read_text())
     return state
 
 
@@ -2881,6 +2911,19 @@ RECIPE_FIX: Final = (
 """The settings that fix a realised value by hand."""
 
 
+def release_recipe(layer: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the release layer as a saved state records it.
+
+    The digest of the layer (`check_release_layer`), or None without one,
+    so a run never resumes on blocks whose releases start by another rule.
+    """
+    if layer is None:
+        return {"release_layer": None}
+    text = json.dumps(layer, sort_keys=True, default=str)
+    digest = hashlib.sha256(text.encode()).hexdigest()[:12]
+    return {"release_layer": digest}
+
+
 def check_recipe(
     state: dict[str, Any] | None, recipe: dict[str, Any], where: Any
 ) -> None:
@@ -2889,20 +2932,23 @@ def check_recipe(
     `recipe` is what this run's settings resolve to on its device (the
     batch, the learning rates, the block limit, the precision); `auto`
     resolves by the device's memory, so a run resumed on another card
-    may differ. A state saved without a recipe is not checked.
+    may differ. An entry the state's recipe lacks is refused too, as the
+    state was saved before it was kept, and so is a state with no recipe.
 
     Raises
     ------
     ValueError
-        If any realised value differs from the state's.
+        If any realised value differs from the state's or is not in it.
     """
-    saved = (state or {}).get("recipe")
-    if not saved:
+    if state is None:
         return
+    saved = state.get("recipe") or {}
     differ = [
         f"{k} {saved[k]}, not {recipe.get(k)}"
-        for k in sorted(saved)
-        if saved[k] != recipe.get(k)
+        if k in saved
+        else f"{k} not recorded, now {recipe[k]}"
+        for k in sorted({*saved, *recipe})
+        if k not in saved or saved[k] != recipe.get(k)
     ]
     if differ:
         raise ValueError(
@@ -3091,8 +3137,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     # The pair biases (nowcastfoundation.series_bias): one learned value
-    # per layer, added to the group mask, for two rows of one place, a
-    # child's row reading its parent's, and the other way.
+    # per layer and head, added to the group mask, for two rows of one
+    # place, a child's row reading its parent's, and the other way.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the
@@ -3115,6 +3161,9 @@ def build_parser() -> argparse.ArgumentParser:
     # head's own loss over the forecast's weeks (`HEAD_LOSS`); off, the
     # head stays frozen, as released.
     parser.add_argument("--head-loss", action="store_true")
+    # What trains: LoRA's rank, alpha and layers, or every weight
+    # (`adapter.Update`).
+    adapter.add_update_options(parser)
     # Start from a saved adapter's LoRA and series bias weights rather
     # than a fresh adapter (`start_from`), with a fresh optimiser and the
     # run's own learning rate schedule.
@@ -3350,6 +3399,7 @@ def _main(root: Path | None = None) -> None:
 
     parser = build_parser()
     args = parser.parse_args()
+    update = adapter.Update.of(args)
     check_cuda(torch_device(args.device), torch.cuda.is_available)
     CHUNK = args.chunk
     SIZE = args.size
@@ -3514,11 +3564,17 @@ def _main(root: Path | None = None) -> None:
 
     pretrained = adapter.load_base(device, SIZE)
     attach_attention(
-        pretrained, args.series_bias, args.bias_pairs, args.checkpoint_above
+        pretrained,
+        args.series_bias,
+        args.bias_pairs,
+        args.checkpoint_above,
     )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
-        pretrained, adapter.lora_config(args.series_bias, head=args.head_loss)
+        pretrained,
+        adapter.lora_config(
+            args.series_bias, args.head_loss, update, pretrained
+        ),
     )
     if args.init_adapter is not None:
         start_from(model, args.init_adapter)
@@ -3562,15 +3618,7 @@ def _main(root: Path | None = None) -> None:
             f"{k} of each simulation's draws x {ft.CUTS} cut-off slots, "
             "each with a source drawn at its share, seeded by the simulation"
         ),
-        "lora": {
-            "r": 8,
-            "alpha": 16,
-            **(
-                {"modules_to_save": [series_bias.BIAS_MODULE]}
-                if args.series_bias
-                else {}
-            ),
-        },
+        "lora": adapter.lora_settings(args.series_bias, update),
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         **place_scale.settings(args.scale),
         **init_settings(args.init_adapter),
@@ -3603,15 +3651,16 @@ def _main(root: Path | None = None) -> None:
     }
     consumed = out / "consumed.txt"
     state_dir = out / "state"
-    state = load_state(state_dir, model, optimiser, scaler)
     recipe = {
         "batch_size": args.batch_size,
         "learning_rate": args.learning_rate,
         "bias_lr": args.bias_lr,
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
+        "lora": update.recipe(),
+        **release_recipe(ft.RELEASE_LAYER),
     }
-    check_recipe(state, recipe, state_dir)
+    state = load_state(state_dir, model, optimiser, scaler, recipe)
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,

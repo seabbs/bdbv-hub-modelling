@@ -70,18 +70,6 @@ def test_pairs_mark_a_place_s_delays_child_to_parent_and_back():
             assert bool(down[i, j]) == (par[q] == p)
 
 
-def test_the_biases_are_zero_fp32_values_per_layer():
-    model = tiny_model().to(torch.bfloat16)
-    series_bias.attach(model)
-    module = getattr(model, series_bias.BIAS_MODULE)
-    names = dict(module.named_parameters())
-    assert set(names) == set(series_bias.PAIRS)
-    for p in names.values():
-        assert p.shape == (model.config.num_layers,)
-        assert p.dtype == torch.float32
-        assert not p.any()
-
-
 def test_blocks_batched_together_keep_their_own_places():
     a = series_bias.block_rows(range(2), 2, [-1, 0])
     rows = series_bias.batch_rows([a, a])

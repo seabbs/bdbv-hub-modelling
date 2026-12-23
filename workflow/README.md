@@ -50,7 +50,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
 | `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. Without `ROUNDS`, its seeds of every round of the grid. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
-| `task workflow:finetune-realdata` | Train, score and stage the real-data run. |
+| `task workflow:finetune-realdata` | Train, score and stage the real-data run. `RUNS=realdata-finetuned` does so for the one that starts from the synthetic reporting model (`foundation`). |
 | `task workflow:publish` | Verify and stage each checkpoint locally. |
 | `task workflow:score` | Score each released checkpoint. |
 | `task workflow:paper-inputs` | Make and stage the paper's stored inputs. |
@@ -286,6 +286,9 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 
 The two Hugging Face tasks take the token in `HF_TOKEN` or, if it is not set, the one this machine is logged in with (`uv run --group chronos hf auth login`).
 The token needs write access and is never written out.
+Every card links the demo and plays its video, `DEMO` and `VIDEO` in `packages/nowcastfoundation/src/nowcastfoundation/modelcard.py`.
+A model card's scores on real data are its checkpoint's rows of `workflow/huggingface-scores.csv`, by settings hash.
+Run `uv run --group chronos python workflow/scripts/card_scores.py tiny-finetuned mini-finetuned` where the runs' stored forecasts are to write that file again. It forecasts nothing.
 
 Only the value 1 counts: `FORCE=0` or `DRY_RUN=false` is the same as leaving it unset.
 The shared code is `nowcastutils.endpoints`, run by `workflow/scripts/release_endpoint.py` and `paperpipe.stored release`.
@@ -312,6 +315,26 @@ The rule takes the same path as `task workflow:release-checkpoint` (`release_end
 It uploads only when the release does not already hold the checkpoint's settings hash, and records what it did in `<run>/train/auto-release.json`.
 It runs on the controller (the login node or laptop), where `gh` is signed in, never on a GPU node.
 On a cluster whose login node has no `gh`, leave it off: `task workflow:release-checkpoint RUN=<run>` on the laptop brings the run home and releases it with the laptop's `gh`.
+
+### Update the demo
+
+The [demo](../demo/huggingface/README.md) reads the models in `nowcastfoundation.checkpoints.PUBLISHED`, not those of `finetune.toml`.
+Do these in order when a new model is released.
+Steps marked **upload** change what the public sees, so each needs a maintainer's go.
+
+1. **Upload** the model with `task workflow:release-hf RUN=<run>`.
+2. Set its revision and hash in `PUBLISHED`, commit and push. `task demo:check` then lists what in the demo is out of date.
+3. Run `task demo:update COMMIT=<that commit's full hash>`. It sets the pins, remakes the first plot and checks that every model loads and forecasts.
+4. Run `task demo:test-slow`, which drives the page in two browsers.
+5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`, and set the scores in the caption below the loop in the repository's README from the page's opening dates. The video is not committed.
+6. Run `task demo:space MEDIA=<the recording's folder>` to write the Space's files.
+7. **Upload** them to a private Space first and run each example there, with several visitors at once, as no test here uses a real ZeroGPU card.
+8. **Upload** them with `task demo:space-upload UPLOAD=true`.
+9. **Upload** the cards with `task workflow:release-hf RUN=<run> CARD_ONLY=1` for each size, and `task workflow:release-hf-data CARD_ONLY=1`.
+
+A release that changes the adapter's layout, such as one attention bias per layer and head, also needs package code at `COMMIT` that reads it.
+To add a size, add it to `PUBLISHED`, to `preload_from_hub` in the demo's README and to the page's choices.
+The base size has not been tried on a free Space.
 
 ### The simulations dataset
 
@@ -414,7 +437,7 @@ As many runs train at once as there are trainer GPUs, one GPU each (`compute.par
 With one GPU, one run trains at a time.
 `PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
 When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`), on Slurm too, where a run's trainer parts are queued only then (`Training.turn_come`).
-`train_runs` holds tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases and realdata, which takes its turn as the others do; `task workflow:finetune-realdata` trains it alone.
+`train_runs` holds tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases, realdata and realdata-finetuned, which take their turns as the others do; `task workflow:finetune-realdata` trains realdata alone.
 How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
@@ -529,8 +552,8 @@ To compare settings or cards, take a segment's `train_s` over its steps (`train/
 
 A run with `data: real` trains on real data alone, with no simulations: the `realdata` run, whose reported checkpoint `foundation_real` loads (the SI's "Fine-tuning on real data").
 It is not `finetune.real_training`, which mixes German blocks into a run's simulations (`real_training_blocks` above).
-Its recipe is the fine-tuned model's, and only the data differ.
-Its blocks are each study's forecast tasks laid out as the fine-tuned model forecasts them (`nowcastfoundation.finetune.realtasks`): the daily releases with each place's lag series, with lags 0 to the study's maximum delay (40 days for Germany, 42 for Ebola), scaled in 10% of blocks by Normal(1, 0.05).
+Its recipe is the synthetic reporting model's, and only the data differ.
+Its blocks are each study's forecast tasks laid out as the synthetic reporting model forecasts them (`nowcastfoundation.finetune.realtasks`): the daily releases with each place's lag series, with lags 0 to the study's maximum delay (40 days for Germany, 42 for Ebola), scaled in 10% of blocks by Normal(1, 0.05).
 It trains with the series bias in passes over every block, the learning rate falling to zero over them, as many passes as give the series the fine-tuned run trained on, at most 20.
 The trainer reads them from the final checkpoint of the run `series_from` names (`finetuned`), an input of every real checkpoint, so the run trains after it, whatever batch either takes.
 Its prefixes are thousandths of the whole training (1/8, 1/4, 1/2 and all).
@@ -542,9 +565,17 @@ The real-data blocks are cut at the block limit of the card the trainer uses, fo
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
 - `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), committed in `data/sierra-leone-ebola/` with its licence and checked against its SHA-256. Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's validation loss.
-- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `checkpoint-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
+- `finetune_realdata`: every checkpoint of each real run, the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `checkpoint-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. It has no German development scores, as it trains on that period. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
+
+The `realdata-finetuned` run, whose reported checkpoint `foundation_finetuned_real` loads, is the same fine-tune from the synthetic reporting model in place of pretrained Chronos-3.
+Its adapter starts as the reported checkpoint of the run `start_from` names (`finetuned`).
+That run's selection record is an input of `train_real`, so training starts only once the checkpoint is chosen.
+The start's settings hash and adapter SHA-256 are in each checkpoint's settings (`init_adapter`), so in its hash, and a run does not resume from another start.
+It trains on the block files of the run `blocks_from` names (`realdata`), and every other setting is that run's.
+The paper loads it through `BDBV_CHRONOS_FINETUNED_REAL` (`realdata_finetuned_run` in `paper/workflow/config.yaml`), and leaves the model out until its checkpoint is selected.
+`task workflow:finetune-realdata RUNS=realdata-finetuned` trains it alone, after `finetuned`.
 
 ### 3. Publish (`rules/publish.smk`)
 
@@ -637,7 +668,7 @@ Hub reports are not part of `all`.
   Our last `hub_rounds.rounds` submitted rounds are a view of their own.
   A model has a relative score only where it shares enough cells with `seabbs-rwnowcast` (`MIN_CELLS` in `hub_rounds_report.py`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
-  Those models are the fit store's fits of the current code for each round, marked `(current code)`, with the fine-tuned model at the size the store holds for past rounds.
+  Those models are the fit store's fits of the current code for each round, marked `(current code)`, with the synthetic reporting model at the size the store holds for past rounds.
   They rerun when `workflow/scripts/hub_watch.sh` sees the hub's data commit move.
 - `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over git with no login or GitHub API read (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
@@ -775,7 +806,7 @@ Outputs are in `paper/results/<mode>/`.
 - Data: `germany_fetch`, `germany_triangle`, `germany_dev_stats`, `ebola_hub`, `ebola_data`, `data`, `synthetic_forecasts_development` and `synthetic_forecasts_paper`.
 - German development table: `germany_development` stacks the reference unit and the final run's reported checkpoint unit, so the German development half is forecast once.
 - Benchmarks: `germany_heldout` (paper mode only), `ebola_backtest` and `ebola_backtest_draws`.
-- Ablations: each ablation run's reported checkpoint, once selected, forecast as the fine-tuned model and scored relative to it (`<study>-ablations` SI tables).
+- Ablations: each ablation run's reported checkpoint, once selected, forecast as the synthetic reporting model and scored relative to it (`<study>-ablations` SI tables).
   Development data: `germany_ablation_development` stacks its German unit, and `ebola_ablation_development` backtests the Ebola rounds before `ebola.prospective_from`.
   Test data, paper mode only: `synthetic_ablation` (the test round), `germany_ablation` (the German test period) and `ebola_ablation` (every Ebola round).
 - Round releases: `round_releases` reads the models each round did not submit from that round's release (`round-<reference date>`).
@@ -785,8 +816,8 @@ Outputs are in `paper/results/<mode>/`.
 - Paper-mode outputs: `pairing_ebola` (pairing on the Ebola backtest), `coupling_ebola` (Chronos-3's Ebola trajectories under each coupling) and `renewal_variants` (the renewal variants on the Ebola rounds).
 - Comparison with Mantis 2: `mantis_weights` fetches its weights and Chronos-2's, `mantis_forecasts` scores each model on each study, a job each (a GPU job with `FORECAST_DEVICE=cuda`), and `mantis_comparison` writes the SI table.
   A development run reads development data only, a paper run the test data.
-- Progress figures: `progress_finetuned`, `progress_nobiases` and `progress_realdata`, one per paper run.
-- Stored inputs: `stage_paper_synthetic`, `stage_paper_finetune`, `stage_paper_simulations` and `stage_paper_germany`, gathered by the opt-in target `paper_inputs`. `task workflow:release-paper-inputs` uploads them.
+- Progress figures: `progress_finetuned`, `progress_nobiases`, `progress_realdata` and `progress_realdata-finetuned`, one per paper run.
+- Stored inputs: `stage_paper_synthetic`, `stage_paper_finetune`, `stage_paper_simulations`, `stage_paper_germany` and `stage_paper_ebola`, gathered by the opt-in target `paper_inputs`. `task workflow:release-paper-inputs` uploads them.
 
 </details>
 
@@ -863,6 +894,14 @@ For example, a half learning rate on one run, against the repository's:
 ```sh
 task workflow:finetune VARIANT=half-lr RUNS=finetuned
 ```
+
+A run can also change what the fine-tune trains, with these `finetune` settings:
+
+- `lora_rank` and `lora_alpha` set the size of the LoRA adapter (8 and 16).
+- `lora_feed_forward` puts LoRA on the encoder's feed-forward layers too (`true`).
+- `train_all: true` trains every weight the loss reaches, with no LoRA. Give it a lower `learning_rate`, `lora_feed_forward: false`, and leave the rank and alpha as they are.
+
+`VARIANT=update-size` compares them on Chronos-3 tiny.
 
 On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
 
@@ -958,7 +997,7 @@ A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflo
   Every checkpoint's wait runs at once: the controller's local rules run in a pool sized by `--cores` (`flowlib.compute.LOCAL_JOBS`), and each wait holds one of `--jobs`' places while it waits.
   The trainer's job waits on its first segment's batches alone and streams the later ones as they land.
   A wait starts once its segment's batches exist and gives up after 15 minutes with no run's trainer queued or running (`trainrun.GRACE_S`).
-- `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its units whole in turn, and every zero-shot unit of one Chronos-3 size (the run's zero-shot validation loss and forecasts, the synthetic references, the German reference and the zero-shot check and Ebola forecasts) in one GPU job, so a size waits for a GPU and loads its model once (`flowlib.compute.score_group`). The baselines (randomwalknowcast's check forecasts) run on CPUs.
+- `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its units whole in turn, and every zero-shot unit of one Chronos-3 size (the run's zero-shot validation loss, the synthetic references, the German reference and the zero-shot check and Ebola forecasts) in one GPU job, so a size waits for a GPU and loads its model once (`flowlib.compute.score_group`). A run's zero-shot validation forecasts, which only the dashboard reads, are a GPU job of their own, so their failure fails no score. The baselines (randomwalknowcast's check forecasts) run on CPUs.
   So does every GPU unit's CPU-only part, first, as a CPU job of its own (`flowlib.compute.CPU_PARTS`): the German nowcasts, the German reference's randomwalknowcast and the synthetic baselinenowcast reference's nowcasts. A group job starts once they are done and only loads them.
   Snakemake ranks a group job by its highest member, so every unit of a size's zero-shot job, step 0's included, takes the references' priority (`Scoring.base_priority`): a checkpoint's job is picked first when the scoring GPU frees. `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
   A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).

@@ -33,6 +33,8 @@ from typing import Any
 
 import pandas as pd
 
+# Registers `foundation_finetuned_real` where its checkpoint is set.
+import nowcastfoundation.realdata_finetuned  # noqa: F401
 from nowcastgermany import evaluation as de
 from nowcastgermany import store as gs
 from nowcastgermany.data import hub_triangle
@@ -83,6 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Defaults to the benchmark's models in the config, with its "
             "held_out_models on the held-out half."
         ),
+    )
+    gbt.add_argument(
+        "--held-out-models",
+        nargs="*",
+        default=[],
+        help="Further models of the held-out half, trained on the "
+        "development half; with --held-out only.",
     )
     gbt.add_argument(
         "--chunk", default=None, help=CHUNK_HELP.format(what="nowcast dates")
@@ -210,6 +219,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _backtest(args: argparse.Namespace) -> int:
 
+    if args.held_out_models and not args.held_out:
+        raise SystemExit(
+            f"{', '.join(args.held_out_models)} trained on the development "
+            "half: --held-out-models needs --held-out"
+        )
     config = de.load_germany_config(args.config)
     dates = de.nowcast_dates(config, held_out=args.held_out)
     if args.chunk:
@@ -219,6 +233,7 @@ def _backtest(args: argparse.Namespace) -> int:
         if args.models is None
         else args.models
     )
+    models = (*models, *args.held_out_models)
     triangle = hub_triangle(Path(args.data) / Path(config.triangle).name)
     timings: list[dict[str, Any]] = []
     forecasts = de.with_truth(

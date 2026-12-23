@@ -530,13 +530,14 @@ def test_a_size_s_zero_shot_work_is_one_gpu_job(plans):
         j for j in _scoring(plans["gpu"]) if j["rule"] not in CHECKPOINT_RULES
     ]
     on_gpu = [j for j in jobs if _res(j).get("gpu", "0") == "1"]
-    # The run's zero-shot validation loss and forecasts, the synthetic
-    # zero-shot references, the German reference and the zero-shot check
-    # and Ebola forecasts, at the run's size: one group, each unit whole.
+    # The run's zero-shot validation loss, the synthetic zero-shot
+    # references, the German reference and the zero-shot check and Ebola
+    # forecasts, at the run's size: one group, each unit whole. The
+    # validation forecasts are a job of their own (below).
+    on_gpu = [j for j in on_gpu if j["rule"] != "validation_forecasts_base"]
     assert {j["group"] for j in on_gpu} == {f"gpu-zero-shot-{runs.SIZE}"}
     assert {j["rule"] for j in on_gpu} == {
         "evaluate_base_shard",
-        "validation_forecasts_base",
         "validation_synthetic_base_shard",
         "validation_synthetic_reference_shard",
         "score_germany_shard",
@@ -553,6 +554,22 @@ def test_a_size_s_zero_shot_work_is_one_gpu_job(plans):
     assert {j["group"] for j in cpu} == {None}
     assert "DEVICE=cpu" in cpu[0]["shell"]
     assert len(cpu) > 1
+
+
+def test_the_base_model_s_validation_forecasts_are_a_gpu_job_alone(plans):
+    # Only the dashboard reads them, so if they fail no score is lost
+    # with them. A job of one GPU, so it takes its turn on the scoring's.
+    rule = "validation_forecasts_base"
+    mine = [j for j in plans["gpu"] if j["rule"] == rule]
+    assert mine
+    for job in mine:
+        assert job["group"] == f"gpu-validation-base-{_wc(job)['run']}"
+        assert _res(job)["gpu"] == "1"
+        with_it = [j for j in plans["gpu"] if j["group"] == job["group"]]
+        assert with_it == [job]
+    # Off Slurm it is in no group, as every scoring unit.
+    for cfg in ({}, {"COMPUTE": "ssh"}):
+        assert compute.score_group(cfg, "validation_base") is None
 
 
 def test_every_size_s_zero_shot_group_takes_all_its_units():
@@ -977,8 +994,11 @@ def test_a_checkpoint_s_gpu_job_outranks_every_zero_shot_job(plans):
     for job in plans["gpu"]:
         if (job["group"] or "").startswith("gpu-"):
             groups.setdefault(job["group"], []).append(float(job["priority"]))
-    zero = {g: max(p) for g, p in groups.items() if "zero-shot" in g}
-    rest = {g: max(p) for g, p in groups.items() if "zero-shot" not in g}
+    base_model = ("gpu-zero-shot", "gpu-validation-base")
+    zero = {g: max(p) for g, p in groups.items() if g.startswith(base_model)}
+    rest = {
+        g: max(p) for g, p in groups.items() if not g.startswith(base_model)
+    }
     assert zero
     assert rest
     assert max(zero.values()) == compute.REFERENCE_PRIORITY

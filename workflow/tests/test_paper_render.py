@@ -162,7 +162,7 @@ def test_pages_and_the_taskfile_run_the_script() -> None:
         for s in steps
         if s.get("name") == "Run the paper workflow and render the paper"
     ]
-    assert 'paper_run.py --render "$TARGET" --pages' in paper["run"]
+    assert "paper_run.py --render development --pages" in paper["run"]
     # The script path is from the repository root.
     assert "working-directory" not in paper
     assert "snakemake" not in paper["run"]
