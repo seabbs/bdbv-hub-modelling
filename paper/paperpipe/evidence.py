@@ -154,7 +154,7 @@ tables), each reported on its own."""
 COMPARISONS: Final = {
     "nobiases": (
         "the fine-tuned and no-biases runs' scores by checkpoint",
-        ("Fine-tuned", "No attention biases"),
+        ("Synthetic reporting", "No attention biases"),
     ),
 }
 """Each fine-tuning comparison of the live run with a variant: what it

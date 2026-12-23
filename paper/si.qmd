@@ -198,7 +198,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 - **What the layer simulates.**
   - We simulate infections in each place and age group by a renewal process with susceptible depletion, and strata infect one another through a mixing matrix.
   - R(t) follows one of the transmission paths (growth, decline, flat, a sharp or gradual rise and fall, a fall and rise, oscillating and several waves).
-  - A fall and rise is drawn twice as often as each of the other paths besides controlled and oscillating ones, as forecasts after a trough were the fine-tuned model's weakest.
+  - A fall and rise is drawn twice as often as each of the other paths besides controlled and oscillating ones, as forecasts after a trough were the weakest of the synthetic reporting model (Chronos-3 base fine-tuned on the simulations).
   - R(t) changes over time by the shared menu (*Changes over time*), with shifts as its steps that mostly react to the epidemic, down while effective R is above 1 and up while it is below.
   - The places' deviations from the shared path have weekly steps but are read smoothly between them, so R(t) changes a little every day and never on a fixed weekday.
   - In established and endemic settings, immune escape events return part of the immune to the susceptible pool and raise R(t).
@@ -344,7 +344,7 @@ The validation set is the round on which the trainer monitors its loss and choos
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
-The Ebola study's retrospective rounds are the hub's rounds before the fine-tuned model's first submission, on 5 December 2026, and its prospective rounds are those from it (main text, *Case study 2*).
+The Ebola study's retrospective rounds are the hub's rounds before the synthetic reporting model's first submission, on 5 December 2026, and its prospective rounds are those from it (main text, *Case study 2*).
 No Ebola round is held out.
 
 ### Fine-tuning
@@ -395,7 +395,7 @@ where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a
 $$
 \eta_t = \eta_0 \left(1 - \frac{s_t}{N}\right),
 $$
-where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablation's runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
+where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the synthetic reporting model's and the ablation's runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
 - $\eta_0 = 10^{-5}$ for the LoRA adapter and $\eta_0 = 10^{-3}$ for the attention biases, at a batch of 256 series.
 - A batch of $B$ series trains at $\eta_0 \sqrt{B / 256}$, as for adaptive optimisers [@Malladi2022].
 - The batch is the fastest on the training GPU: before training, the trainer times 30 steps at batches of 256, 512, 1,024 and 2,048 series on the validation blocks, and takes a larger batch only where it trains at least 10% more series a second.
@@ -516,7 +516,7 @@ The dashboard was built with the help of a large language model.
 
 #### Fine-tuning on real data
 
-To compare training on simulations with training on real data, we also fine-tuned Chronos-3 base on real data alone (`foundation_real`).
+To compare training on simulations with training on real data, we also fine-tuned Chronos-3 base on real data alone (Real data, `foundation_real`).
 It was trained on the German, BDBV and Sierra Leone data together.
 The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later.
 German blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03.
@@ -539,10 +539,10 @@ Its lagged series stopped at 40 days, as the simulated blocks' stop at $T$ (*Lag
 The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
-Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the series the fine-tuned model's run trained on by its last checkpoint, at most 20, with the learning rate falling linearly to zero.
+Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the series the synthetic reporting model's run trained on by its last checkpoint, at most 20, with the learning rate falling linearly to zero.
 
-To test whether the simulation fine-tune is a better start for this training than pretrained Chronos-3, we repeated it from the fine-tuned model (`foundation_finetuned_real`).
-The adapter and the attention biases started as those of the fine-tuned model's reported checkpoint.
+To test whether the simulation fine-tune is a better start for this training than pretrained Chronos-3, we repeated it from the synthetic reporting model (Synthetic reporting, then real data, `foundation_finetuned_real`).
+The adapter and the attention biases started as those of the synthetic reporting model's reported checkpoint.
 The real-data training was identical: the same blocks, validation dates, number of passes, learning rates, random seed and choice of the reported checkpoint.
 This model therefore had more training in total, as it had also had the simulation training.
 
@@ -890,7 +890,7 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 
 - Each nowcast date's places are the country, its 26 provinces and their 519 health zones (Methods, *Case study 2*).
 - Each place has a count row and 43 lag series (lags 0 to 42 days), 44 series in all, and its weekly totals come from the aggregation head.
-- The fine-tuned model makes the active and by-province forecasts given in the main text, with no block limit, so neither is cut into views.
+- The synthetic reporting model makes the active and by-province forecasts given in the main text, with no block limit, so neither is cut into views.
 - On the release of 22 November 2026 the joint block held the country, the provinces and 27 active zones, 2,376 series, and the largest province block 37 places, 1,628 series.
 - The threshold and both windows are set in the workflow configuration.
 - We report for each round the number of active zones, the block sizes, their memory and their run times.
@@ -928,7 +928,7 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 - Each is shrunk towards zero as far as its own sampling variance, clustered by release, says, and $s$ is kept at or above zero.
 - With fewer than two earlier releases there is no evidence, so $\rho = s = 0$ and the draws are independent.
 - For the hub submissions, $\rho$ and $s$ are fitted in the round's own forecast, made once with the round's checkpoint, and that forecast is submitted as it is.
-- We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
+- We score the synthetic reporting model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.
 - The foundation model gives each view's quantiles on their own, and the coupling joins the draws of every place in the block.
@@ -1067,7 +1067,7 @@ Held-out synthetic data, our models on the test simulations, as @fig-synthetic-s
 ::: {#fig-synthetic-si-variants}
 ![](build/figures/si/synthetic-si-variants.png)
 
-Held-out synthetic data, variants of our models in the layout of @fig-synthetic-si-results-development: the random walk nowcast, the fine-tuned model, and zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts.
+Held-out synthetic data, variants of our models in the layout of @fig-synthetic-si-results-development: the random walk nowcast, the synthetic reporting model, and zero-shot Chronos-3 and the synthetic reporting model given the random walk nowcast's median as complete counts.
 The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
@@ -1128,7 +1128,7 @@ Held-out synthetic data scores by location and stratum. {{< meta results.synthet
 ::: {#fig-synthetic-si-breakdown}
 ![](build/figures/si/synthetic-si-breakdown.png)
 
-Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations, on the outbreaks and models every aggregation has, and over the levels as `all`. The further aggregations are of {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks spread over the seeds, forecast by the random walk nowcast, zero-shot Chronos-3 on both inputs and the fine-tuned model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations, on the outbreaks and models every aggregation has, and over the levels as `all`. The further aggregations are of {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks spread over the seeds, forecast by the random walk nowcast, zero-shot Chronos-3 on both inputs and the synthetic reporting model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-level}
@@ -1167,21 +1167,21 @@ German nowcast hub, our models on the test period, as @fig-germany-si-results-de
 ::: {#fig-germany-si-variants}
 ![](build/figures/si/germany-si-variants.png)
 
-German nowcast hub, variants of our models in the layout of @fig-germany-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on the test period only.
+German nowcast hub, variants of our models in the layout of @fig-germany-si-results-development: the random walk nowcast, the synthetic reporting model, zero-shot Chronos-3 and the synthetic reporting model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on the test period only.
 The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-hub-development}
 ![](build/figures/si/germany-si-hub-development.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), on the forecasts every model made at the hub's horizons in the development period.
+German nowcast hub, every hub model with the random walk nowcast and the synthetic reporting model (bold), one row per model ranked by (A), on the forecasts every model made at the hub's horizons in the development period.
 (A) Mean WIS relative to the random walk nowcast, on a log scale; (B) mean national WIS, as stacked underprediction, dispersion and overprediction; (C, D) 50% and 95% coverage; (E) relative WIS by horizon and (F) by location level, drawn as in @fig-germany-si-results-development. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-hub-pairwise}
 ![](build/figures/si/germany-si-hub-pairwise.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-si-hub-development but scored pairwise on the forecasts each pair shares, so each model is scored on all it made.
+German nowcast hub, every hub model with the random walk nowcast and the synthetic reporting model, as @fig-germany-si-hub-development but scored pairwise on the forecasts each pair shares, so each model is scored on all it made.
 (A) Pairwise relative WIS against the random walk nowcast; (B, C) 50% and 95% coverage; (D) pairwise relative WIS by horizon and (E) by location level; (F) the nowcast dates each model forecast, shaded by the share of the date's places it forecast; (G) the forecasts it shares with the random walk nowcast, which show any model that missed targets or dates. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
@@ -1258,7 +1258,7 @@ German nowcast hub scores by target and level, with WIS, coverage and the number
 - We compare their scores pairwise on the same zones and weeks, as WIS on natural and log scales by horizon.
 - This shows what the active block adds for a zone over its province's block.
 - The hub model `seabbs-renewal` (Renewal model) scored [X] against the other hub submissions, and submitted `renewalbvd` in [X] of [X] rounds.
-- The hub model `seabbs-foundation` (Fine-tuned (submitted)), first submitted to the round of 5 December 2026, scored [X] against the other hub submissions over [X] rounds.
+- The hub model `seabbs-foundation` (Synthetic reporting (submitted)), first submitted to the round of 5 December 2026, scored [X] against the other hub submissions over [X] rounds.
 
 ::::: {.content-visible when-meta="results.ebola.shown"}
 
@@ -1271,7 +1271,7 @@ Ebola: national nowcasts, one panel per origin with every model overlaid. Black 
 ::: {#fig-ebola-si-results-development}
 ![](build/figures/si/ebola-si-results-development.png)
 
-Ebola forecasting hub, our models on the retrospective rounds, before the fine-tuned model's first submission on 5 December 2026 (filled markers), and the prospective rounds, from it (open markers), one row per model.
+Ebola forecasting hub, our models on the retrospective rounds, before the synthetic reporting model's first submission on 5 December 2026 (filled markers), and the prospective rounds, from it (open markers), one row per model.
 Our real-time rows, what we submitted, are named "(submitted)", and the other rows are our final models' retrospective forecasts.
 (A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
@@ -1279,13 +1279,13 @@ Our real-time rows, what we submitted, are named "(submitted)", and the other ro
 ::: {#fig-ebola-si-decomposition-retrospective}
 ![](build/figures/si/ebola-si-decomposition-retrospective.png)
 
-Ebola forecasting hub, our models on the retrospective rounds, before the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the retrospective rounds, before the synthetic reporting model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-decomposition-prospective}
 ![](build/figures/si/ebola-si-decomposition-prospective.png)
 
-Ebola forecasting hub, our models on the prospective rounds, from the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the prospective rounds, from the synthetic reporting model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-hub-development}
@@ -1299,7 +1299,7 @@ One row per model, ranked by (A) within the real-time rows, the hub's teams and 
 ::: {#fig-ebola-si-variants}
 ![](build/figures/si/ebola-si-variants.png)
 
-Ebola forecasting hub, variants of our models in the layout of @fig-ebola-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
+Ebola forecasting hub, variants of our models in the layout of @fig-ebola-si-results-development: the random walk nowcast, the synthetic reporting model, zero-shot Chronos-3 and the synthetic reporting model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
 The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -1361,7 +1361,7 @@ Ebola: the layout of @fig-ebola-si-results-development for every model of ours t
 ::: {#fig-ebola-si-hub-energy}
 ![](build/figures/si/ebola-si-hub-energy.png)
 
-Ebola forecasting hub, the models that give sample trajectories, scored jointly over places by the fair energy score on log(x + 1) counts, each pair of models on the places both forecast, one row per model ranked by (A) within the real-time rows and, below them, within our final models' retrospective rows, with filled markers for the retrospective rounds, before the fine-tuned model's first submission, and open markers for the prospective rounds, from it.
+Ebola forecasting hub, the models that give sample trajectories, scored jointly over places by the fair energy score on log(x + 1) counts, each pair of models on the places both forecast, one row per model ranked by (A) within the real-time rows and, below them, within our final models' retrospective rows, with filled markers for the retrospective rounds, before the synthetic reporting model's first submission, and open markers for the prospective rounds, from it.
 (A) Pairwise relative energy score against the random walk nowcast, on a log scale; (B) the same by horizon; (C) the rounds each model forecast, shaded by the share of the round's places it forecast; (D) the round and target weeks it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -1393,7 +1393,7 @@ Ebola forecasting hub scores by target and level, with WIS, coverage and the num
 
 ### Checkpoint curve
 
-- We compare the checkpoints of the fine-tuned model's run (`finetuned`), fine-tuned on {{< meta results.training.checkpoints >}} simulations.
+- We compare the checkpoints of the synthetic reporting model's run (`finetuned`), fine-tuned on {{< meta results.training.checkpoints >}} simulations.
 - They share the grid, the data order and the recipe, as checkpoints of one run.
 - @fig-progress-finetuned gives its progress over the checkpoints, in the panels every run's progress figure has.
 - Its loss panel gives the trainer's training loss and the validation loss by source and by level, and marks the reported checkpoint, the one with the lowest validation loss.
@@ -1406,12 +1406,12 @@ Ebola forecasting hub scores by target and level, with WIS, coverage and the num
 - The learning rate falls linearly to zero over the {{< meta results.training.simulations >}} simulations, so the earlier checkpoints are taken at {{< meta results.training.first_rate >}} ({{< meta results.training.first >}}) to {{< meta results.training.penultimate_rate >}} ({{< meta results.training.penultimate >}}) of the starting rate, and only the {{< meta results.training.simulations >}} checkpoint is annealed, so the reported checkpoint may be an earlier, unannealed one.
 - The reported checkpoint, with the lowest validation loss, is the {{< meta results.training.reported >}} checkpoint, with validation loss {{< meta results.training.reported_loss >}}.
 
-![Progress of the fine-tuned model's run (`finetuned`) over its checkpoints. Loss: the trainer's training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint's simulations marked and the reported checkpoint drawn solid. BDBV check: relative CRPS against `randomwalknowcast` on the hub's releases, in a paper run only. German rows: WIS (on each model's own quantiles) relative to `randomwalknowcast` by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-3 base on the reporting-triangle layout (dashed) and on complete data (dotted) and `randomwalknowcast` at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-3 base by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. {{< meta evidence.live.label >}} Development data only.](build/figures/si/progress-finetuned.png){#fig-progress-finetuned}
+![Progress of the synthetic reporting model's run (`finetuned`) over its checkpoints. Loss: the trainer's training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint's simulations marked and the reported checkpoint drawn solid. BDBV check: relative CRPS against `randomwalknowcast` on the hub's releases, in a paper run only. German rows: WIS (on each model's own quantiles) relative to `randomwalknowcast` by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-3 base on the reporting-triangle layout (dashed) and on complete data (dotted) and `randomwalknowcast` at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-3 base by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. {{< meta evidence.live.label >}} Development data only.](build/figures/si/progress-finetuned.png){#fig-progress-finetuned}
 
 ::: {#tbl-live-summary}
 {{< include build/tables/si/live-summary.md >}}
 
-Zero-shot Chronos-3 base and the newest scored checkpoint of the fine-tuned model: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss, with each cell's simulations in brackets. @tbl-checkpoints gives every checkpoint. {{< meta evidence.live.label >}} Development data only.
+Zero-shot Chronos-3 base and the newest scored checkpoint of the synthetic reporting model: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss, with each cell's simulations in brackets. @tbl-checkpoints gives every checkpoint. {{< meta evidence.live.label >}} Development data only.
 :::
 
 ::: {#tbl-checkpoints}
@@ -1441,8 +1441,8 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 
 ### Real-data fine-tune against synthetic
 
-- We fine-tune Chronos-3 base on the German development period, the BDBV releases and the Sierra Leone Ebola line list [@Fang2016] (`realdata`), and compare it with the fine-tuned model (`finetuned`).
-- We also repeat the real-data fine-tune from the fine-tuned model's reported checkpoint (`realdata-finetuned`), and compare four models: zero-shot, `finetuned`, `realdata` and `realdata-finetuned`.
+- We fine-tune Chronos-3 base on the German development period, the BDBV releases and the Sierra Leone Ebola line list [@Fang2016] (`realdata`), and compare it with the synthetic reporting model (`finetuned`).
+- We also repeat the real-data fine-tune from the synthetic reporting model's reported checkpoint (`realdata-finetuned`), and compare four models: zero-shot, `finetuned`, `realdata` and `realdata-finetuned`.
 - `realdata-finetuned` against `realdata` tests whether our fine-tune is the better start, and against `finetuned` whether real data adds to the simulations.
 - The real-data runs' BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score them only on Ebola rounds after that release.
 - They saw the German development period, so we score them on the test period only.
@@ -1455,22 +1455,22 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 
 ![Progress of the real-data run (`realdata`) over its checkpoints: the trainer's training loss (a rolling mean of 50 logged steps) and the validation loss on the held-out real dates at the start and at each checkpoint, with each checkpoint marked by its share of the passes and the reported one drawn solid. Development data only.](build/figures/si/progress-realdata.png){#fig-progress-realdata}
 
-![Progress of the real-data run from the fine-tuned model (`realdata-finetuned`) over its checkpoints: the trainer's training loss (a rolling mean of 50 logged steps) and the validation loss on the held-out real dates at the start and at each checkpoint, with each checkpoint marked by its share of the passes and the reported one drawn solid. Development data only.](build/figures/si/progress-realdata-finetuned.png){#fig-progress-realdata-finetuned}
+![Progress of the real-data run from the synthetic reporting model (`realdata-finetuned`) over its checkpoints: the trainer's training loss (a rolling mean of 50 logged steps) and the validation loss on the held-out real dates at the start and at each checkpoint, with each checkpoint marked by its share of the passes and the reported one drawn solid. Development data only.](build/figures/si/progress-realdata-finetuned.png){#fig-progress-realdata-finetuned}
 
 ::: {#tbl-real-finetune}
 {{< include build/tables/si/real-finetune.md >}}
 
-Chronos-3 base zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`), fine-tuned on real data (`foundation_real`) and fine-tuned on simulations then real data (`foundation_finetuned_real`), by level: WIS on the German test period and on Ebola rounds after the real-data models' last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
+Chronos-3 base zero-shot, fine-tuned on simulations (Synthetic reporting), on real data (Real data) and on both in turn (Synthetic reporting, then real data), by level: WIS on the German test period and on Ebola rounds after the real-data models' last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
 :::
 
 ### Attention biases against none
 
-- We compare the fine-tuned model with the ablation without the attention biases (`nobiases`), which groups the block as Chronos-3 alone does (Methods, *Attention biases*).
+- We compare the synthetic reporting model with the ablation without the attention biases (`nobiases`), which groups the block as Chronos-3 alone does (Methods, *Attention biases*).
 - Both runs share the grid, the data order, the recipe and the checkpoints.
 - @fig-compare-nobiases shows the trainer's validation loss and German development-period relative scores of both runs by checkpoint and level.
-- @fig-progress-nobiases gives the ablation's own progress, as @fig-progress-finetuned does for the fine-tuned model.
-- We forecast the ablation's reported checkpoint in the same way as the fine-tuned model, and scored it relative to the fine-tuned model on the forecasts both made.
-- During development we scored it on the German development period, from the same checkpoint scoring as the fine-tuned model, and on the retrospective Ebola rounds.
+- @fig-progress-nobiases gives the ablation's own progress, as @fig-progress-finetuned does for the synthetic reporting model.
+- We forecast the ablation's reported checkpoint in the same way as the synthetic reporting model, and scored it relative to the synthetic reporting model on the forecasts both made.
+- During development we scored it on the German development period, from the same checkpoint scoring as the synthetic reporting model, and on the retrospective Ebola rounds.
 - At the paper run we also scored it on the simulated test set, the German test period and the prospective Ebola rounds.
 - @tbl-synthetic-ablations and @tbl-germany-ablations give the scores on the simulations and the German hub.
 
@@ -1481,13 +1481,13 @@ Chronos-3 base zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`fo
 ::: {#tbl-synthetic-ablations}
 {{< include build/tables/si/synthetic-ablations.md >}}
 
-Held-out synthetic data: the ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data: the ablation's reported checkpoint against the synthetic reporting model, WIS relative to the synthetic reporting model on the forecasts both made, by period where the study is split. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-germany-ablations}
 {{< include build/tables/si/germany-ablations.md >}}
 
-German nowcast hub: the ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub: the ablation's reported checkpoint against the synthetic reporting model, WIS relative to the synthetic reporting model on the forecasts both made, by period where the study is split. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 :::: {.content-visible when-meta="results.ebola.shown"}
@@ -1496,7 +1496,7 @@ German nowcast hub: the ablation's reported checkpoint against the fine-tuned mo
 ::: {#tbl-ebola-ablations}
 {{< include build/tables/si/ebola-ablations.md >}}
 
-Ebola hub: the ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola hub: the ablation's reported checkpoint against the synthetic reporting model, WIS relative to the synthetic reporting model on the forecasts both made, by period where the study is split. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 ::::
 
@@ -1542,14 +1542,14 @@ TODO: build this table in the pipeline from the runs' timings and scores.
 - A development build uses the retrospective rounds only in this section.
 - The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.
 - The median rolling $\rho_p$ between provinces is [X] for `randomwalknowcast`, with [X] of [X] nowcasts falling back to the prior.
-- @tbl-coupling scores the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell's draws shuffled on its own (independent) and sorted (comonotone), by level.
+- @tbl-coupling scores the synthetic reporting model's retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell's draws shuffled on its own (independent) and sorted (comonotone), by level.
 
 ![Each score of `randomwalknowcast` with the rolling $\rho_p$ relative to no pairing on the Ebola hub, by level: CRPS and 90% coverage of each cell, where the national level is the sum of the provinces, and the energy score (ES) of each level's places and weeks on the log scale.](build/figures/si/copula-impact.png){#fig-copula-impact}
 
 ::: {#tbl-coupling}
 {{< include build/tables/si/coupling.md >}}
 
-Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn by its Gaussian copula: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
+Ebola hub, by level: the synthetic reporting model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn by its Gaussian copula: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
 :::
 
 ### Renewal model variants
@@ -1570,7 +1570,7 @@ Renewal model variants on the Ebola hub rounds: the WIS of each model relative t
 ## Chronos-2
 
 - We first developed and explored the method with Chronos-2 [@Ansari2025], and switched to Chronos-3 when it was released.
-- Our fine-tuned Ebola hub submissions were fine-tuned Chronos-2 from 5 December 2026 to @placeholder (Methods, *Case study 2*).
+- Our synthetic reporting Ebola hub submissions were fine-tuned Chronos-2 from 5 December 2026 to @placeholder (Methods, *Case study 2*).
 - This section gives how we adapted Chronos-2 and the comparisons we made with it.
 
 ### Chronos-2 model

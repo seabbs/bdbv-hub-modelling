@@ -215,13 +215,6 @@ REAL_FINETUNE_MODELS: Final = (
 table's order: zero-shot, fine-tuned on simulations, on real data, and on
 simulations then real data."""
 
-REAL_FINETUNE_LABELS: Final = {
-    "foundation_finetuned_real": (
-        "Fine-tuned on simulations, then real data (reporting triangle)"
-    ),
-}
-"""Names of the comparison's models that `model_label` has none for."""
-
 
 def figure_names(study: str, part: str) -> tuple[str, ...]:
     """Return the figure names of `study` for `part`, `main` or `si`."""
@@ -1068,18 +1061,13 @@ def _breakdown_column(study: str, column: str) -> str:
 def to_markdown(table: pd.DataFrame, digits: int = 3) -> str:
     """Return a table as a Markdown pipe table, numbers to `digits`.
 
-    Models are shown by their display names (`evaluation.labels`,
-    `REAL_FINETUNE_LABELS`).
+    Models are shown by their display names (`nowcasteval.labels`).
     """
     # Model ids are shown by their display names; missing ones stay blank.
     table = table.assign(
         **{
             c: table[c].map(
-                lambda m: (
-                    REAL_FINETUNE_LABELS.get(m, model_label(m))
-                    if isinstance(m, str)
-                    else m
-                )
+                lambda m: model_label(m) if isinstance(m, str) else m
             )
             for c in table.columns
             if c in ("model", "Model")

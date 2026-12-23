@@ -39,10 +39,7 @@ def test_checkpoints_real_data_and_hub_teams() -> None:
         model_label("foundation@2000")
         == "Synthetic reporting (reporting triangle), 2,000 outbreaks"
     )
-    assert (
-        model_label("foundation_real")
-        == "Real data (reporting triangle)"
-    )
+    assert model_label("foundation_real") == "Real data (reporting triangle)"
     assert (
         model_label("foundation_finetuned_real")
         == "Synthetic reporting, then real data (reporting triangle)"
@@ -226,8 +223,8 @@ def _oklab(rgb: np.ndarray) -> np.ndarray:
 
 def test_zero_shots_meet_the_palette_validator_against_the_main_models():
     # Zero-shot (green) and Zero-shot complete data (purple) are
-    # clearly distinct from Synthetic reporting (reporting triangle) and Random walk
-    # nowcast:
+    # clearly distinct from Synthetic reporting (reporting triangle) and
+    # Random walk nowcast:
     # the dataviz validator's thresholds, OKLab Delta E x 100 of at least 8
     # under simulated deuteranopia and protanopia and 15 under normal
     # vision, for every pair of the four.

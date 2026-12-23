@@ -466,7 +466,7 @@ def stack(
 # models; the gutter the models' links run down; panel B.
 ROOT_W = 52.0
 SPLIT_X = 80.0
-MID_X, MID_W = 102.0, 72.0
+MID_X, MID_W = 92.0, 82.0
 LEAF_X, LEAF_W = 186.0, 130.0
 FRAME_PAD = 4.0
 GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 354.0)
@@ -557,7 +557,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         mid_y,
         MID_W,
         mid_h,
-        "Fine-tuned",
+        "Synthetic reporting",
         ["simulated data", f"{TRAIN_SIMS:,} simulations"],
     )
     node(
