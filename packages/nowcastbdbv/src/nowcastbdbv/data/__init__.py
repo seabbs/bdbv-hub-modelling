@@ -4,5 +4,4 @@
 - `tidy`: download the hub's data streams and tidy and load them.
 - `delays`: empirical onset-to-report delays.
 - `zones`: the hub's health-zone codes and weekly zone counts.
-- `zone_map`: the health-zone map.
 """

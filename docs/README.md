@@ -1,7 +1,7 @@
 # docs
 
 The source of the [docs site](https://samabbott.co.uk/bdbv-hub-modelling/), built with MkDocs (`mkdocs.yml` at the root).
-The site shows the models, their backtests, the comparison with the hub's teams, the German benchmark and the paper.
+The site shows the models, the hub submission, the German benchmark and the paper.
 To preview it while editing, run `task serve` (after `task bdbvhub:results` once).
 
 In this project the Site workflow (`.github/workflows/pages.yml`) builds it with the stored fits and the paper and publishes it to `gh-pages`.

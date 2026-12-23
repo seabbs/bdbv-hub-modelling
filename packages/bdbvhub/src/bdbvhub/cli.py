@@ -2646,7 +2646,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     from bdbvhub.submission.rounds import make_round_pages
 
-    done = make_round_pages(args.ledger, generated=args.generated)
+    done = make_round_pages(args.ledger)
     print(f"Round pages: {len(done)} submitted rounds.")
     return 0
 

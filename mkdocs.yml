@@ -39,9 +39,6 @@ nav:
       - Implementation: methods/implementation.md
   - Hub submission:
       - hub/index.md
-      - Nowcast: nowcast.md
-      - Backtest: backtest.md
-      - Comparison with hub forecasts: comparison.md
       - Data:
           - Hub data: data.md
           - Data methods: methods/data.md
@@ -49,7 +46,6 @@ nav:
           - Foundation models: methods/foundation.md
           - Baseline models: methods/baselines.md
           - Evaluation: methods/evaluation.md
-          - Pairing sensitivity: pairing.md
       - Submission:
           - Workflow: submission/workflow.md
           - Hub specification: submission/hub-spec.md
@@ -128,9 +124,6 @@ extra_javascript:
   - javascripts/explorer.js
   - javascripts/scorechart.js
   - javascripts/scoresummary.js
-  - javascripts/checkschart.js
-  - javascripts/nowcastchart.js
-  - javascripts/zonereview.js
   - https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js
 
 markdown_extensions:
@@ -168,7 +161,11 @@ plugins:
       redirect_maps:
         model-development/model-building.md: renewal/methods.md
         model-development/log.md: renewal/index.md
-        model-development/score-history.md: backtest.md
+        model-development/score-history.md: hub/index.md
+        nowcast.md: hub/index.md
+        backtest.md: hub/index.md
+        comparison.md: hub/index.md
+        pairing.md: methods/evaluation.md
         reference/baselinenowcast.md: https://samabbott.co.uk/bdbv-hub-modelling/nowcastbaselines/reference/
         packages/nowcastutils.md: https://samabbott.co.uk/bdbv-hub-modelling/nowcastutils/
         packages/nowcasteval.md: https://samabbott.co.uk/bdbv-hub-modelling/nowcasteval/

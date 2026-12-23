@@ -287,7 +287,6 @@ files = [
 # matplotlib's date locators and formatters are untyped.
 module = [
   "nowcasteval.plots",
-  "nowcasteval.nowcast_plots",
   "bdbvhub.reporting.data_plots",
   "bdbvhub.reporting.warn_plots",
 ]

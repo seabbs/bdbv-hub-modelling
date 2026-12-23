@@ -20,14 +20,14 @@ The workflow scores fine-tuned checkpoints with it (`workflow/flowlib/`), and th
 - [`score_history`](src/nowcasteval/score_history.py): backtest scores over time, one point per deploy of the site.
 - [`nowcast`](src/nowcasteval/nowcast.py): nowcast tasks and their truth.
 - [`coupling`](src/nowcasteval/coupling.py): trajectories coupled across places and scored on what was reported.
-- [`marginals`](src/nowcasteval/marginals.py), [`ppc`](src/nowcasteval/ppc.py), [`checks`](src/nowcasteval/checks.py): marginal summaries, predictive checks and model checks.
+- [`marginals`](src/nowcasteval/marginals.py), [`ppc`](src/nowcasteval/ppc.py): marginal summaries and predictive checks.
 - [`pairing`](src/nowcasteval/pairing.py): scores of the walk models' draws under each pairing.
-- [`labels`](src/nowcasteval/labels.py), [`plots`](src/nowcasteval/plots.py), [`tables`](src/nowcasteval/tables.py), [`scorechart`](src/nowcasteval/scorechart.py), [`scoresummary`](src/nowcasteval/scoresummary.py), [`nowcast_plots`](src/nowcasteval/nowcast_plots.py), [`pairing_plots`](src/nowcasteval/pairing_plots.py), [`explorer`](src/nowcasteval/explorer.py): display names, figures, tables of scores and the forecast explorer's data.
+- [`labels`](src/nowcasteval/labels.py), [`plots`](src/nowcasteval/plots.py), [`tables`](src/nowcasteval/tables.py), [`scorechart`](src/nowcasteval/scorechart.py), [`scoresummary`](src/nowcasteval/scoresummary.py), [`explorer`](src/nowcasteval/explorer.py): display names, figures, tables of scores and the forecast explorer's data.
 
 ## Next
 
 - [How it is used in the workflow](https://samabbott.co.uk/bdbv-hub-modelling/nowcasteval/workflow/).
-- The scores in use: [Evaluation](https://samabbott.co.uk/bdbv-hub-modelling/methods/evaluation/) and [Backtest](https://samabbott.co.uk/bdbv-hub-modelling/backtest/).
+- The scores in use: [Evaluation](https://samabbott.co.uk/bdbv-hub-modelling/methods/evaluation/).
 
 ## Install
 

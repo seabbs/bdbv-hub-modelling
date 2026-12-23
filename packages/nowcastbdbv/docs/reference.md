@@ -16,8 +16,6 @@ The nowcastbdbv API.
 
 ::: nowcastbdbv.data.zones
 
-::: nowcastbdbv.data.zone_map
-
 ::: nowcastbdbv.backtest
 
 ::: nowcastbdbv.zones

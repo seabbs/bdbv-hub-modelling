@@ -40,11 +40,8 @@ def test_each_deploy_s_scores_reach_the_score_history(tmp_path: Path) -> None:
     res.mkdir()
     for name in ("nowcast-scores", "zone-scores"):
         shutil.copy(FIXTURES / f"{name}.csv", res)
-    energy = pd.DataFrame(
-        columns=["model", "target", "origin", "truth_vintage", "scale"]
-    )
     for name in ("nowcast-energy", "zone-energy"):
-        energy.to_csv(res / f"{name}.csv", index=False)
+        shutil.copy(FIXTURES / "zone-energy.csv", res / f"{name}.csv")
     real = pd.DataFrame({"location": ["CD"], "location_name": ["DRC"]})
     names = ["randomwalk", "randomwalknowcast"]
     report._score_summaries(fig, res, real, names)

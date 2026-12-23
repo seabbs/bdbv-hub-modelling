@@ -37,7 +37,7 @@ The three projects:
 
 -   [![](assets/logos/hub-submission/logo-mark.svg#only-light){ width="32" height="32" }![](assets/logos/hub-submission/logo-mark-dark.svg#only-dark){ width="32" height="32" } **Hub submission**](hub/index.md)
 
-    The weekly submission to the BDBV Modeling Hub, its backtest and the comparison with the hub teams.
+    The weekly submission to the BDBV Modeling Hub, with its data, methods and log.
 
 </div>
 
@@ -82,7 +82,8 @@ For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakS
 We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
 Every model is scored against the two random walk baselines and compared with the other hub teams.
 The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
-See the [backtest](backtest.md), [comparison with hub forecasts](comparison.md) and [German benchmark](germany.md) pages.
+See the [German benchmark](germany.md) page.
+The scores on the hub's data are in each round's [release](https://github.com/seabbs/bdbv-hub-modelling/releases).
 
 ## Data credit
 
