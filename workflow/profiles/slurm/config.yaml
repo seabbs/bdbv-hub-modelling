@@ -122,6 +122,13 @@ set-resources:
   # The comparison with Mantis 2, one model on one study.
   - mantis_forecasts:runtime=240
   - mantis_comparison:runtime=30
+  # The paper's other GPU forecasts, not yet timed on a cluster.
+  - forecasts:runtime=240
+  - pairing_ebola:runtime=240
+  - ebola_backtest:runtime=240
+  - ebola_backtest_draws:runtime=240
+  - ebola_ablation_development:runtime=240
+  - synthetic_forecasts_development:runtime=240
   # Reports and summaries.
   - round_summaries:runtime=60
   - grid_figures:runtime=60

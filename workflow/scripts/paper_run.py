@@ -33,7 +33,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
 
-from flowlib import localconfig, machine, monitor, notify  # noqa: E402
+from flowlib import (  # noqa: E402
+    localconfig,
+    machine,
+    monitor,
+    notify,
+    paperstage,
+)
 
 RENDERS = ("development", "paper")
 
@@ -55,6 +61,40 @@ STORED_DIR = "output/paper-stored"
 
 STORED_CONFIG = f"{STORED_DIR}/pages.yaml"
 """The overlay pointing the paper workflow at them (`paperpipe.stored`)."""
+
+
+PUBLISHED_FROM = paperstage.PUBLISHED_FROM
+"""Records whose results paper/build/ holds, under the checkout: the
+`PAPER_CONFIG` they were made with, `default` without one, and nothing
+while they are replaced."""
+
+
+def results_args(renders: bool) -> list[str]:
+    """Return the Snakemake arguments for the results the paper is of.
+
+    `PAPER_CONFIG` in the environment names a config file over the
+    paper's, which puts its results elsewhere (workflow/scripts/
+    run_all.py). paper/build/ is one folder, and its rule reruns by file
+    times alone, so a render from other results than the last one's
+    publishes them again.
+    """
+    given = os.environ.get("PAPER_CONFIG", "")
+    args = ["--configfile", given] if given else []
+    mark = ROOT / PUBLISHED_FROM
+    last = mark.read_text().strip() if mark.is_file() else "default"
+    if renders and last != (given or "default"):
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("")
+        args += ["--forcerun", "publish_paper"]
+    return args
+
+
+def published() -> None:
+    """Record whose results the paper was rendered from."""
+    mark = ROOT / PUBLISHED_FROM
+    given = os.environ.get("PAPER_CONFIG", "")
+    if given or mark.is_file():
+        mark.write_text(given or "default")
 
 
 def render(target: str, cfg: Mapping[str, str], *, pages: bool = False) -> int:
@@ -103,7 +143,11 @@ def render(target: str, cfg: Mapping[str, str], *, pages: bool = False) -> int:
             "uv", "run", "--group", "paper", "--group", "chronos",
             "snakemake", "-s", "workflow/Snakefile", "render",
             "--config", f"render={target}",
-            *(["--configfile", PAGES_CONFIG, STORED_CONFIG] if pages else []),
+            *(
+                ["--configfile", PAGES_CONFIG, STORED_CONFIG]
+                if pages
+                else results_args(renders=True)
+            ),
             "--cores", cores,
             "--resources", "heavy=1", "--rerun-triggers", "mtime",
             "--show-failed-logs",
@@ -111,6 +155,8 @@ def render(target: str, cfg: Mapping[str, str], *, pages: bool = False) -> int:
         ],
         cwd=ROOT, env=env, check=True,
     )  # fmt: skip
+    if not pages:
+        published()
     paper, docs = ROOT / "paper", ROOT / "docs" / "paper"
     (docs / "figures").mkdir(parents=True, exist_ok=True)
     for name in PAPER_OUTPUTS:
@@ -171,6 +217,7 @@ def main(argv: list[str]) -> int:
             "heavy=1",
             "--rerun-triggers",
             "mtime",
+            *results_args("render" in targets),
             *monitor.args(cfg),
         ]
         where = ROOT
@@ -192,6 +239,8 @@ def main(argv: list[str]) -> int:
             stdout=out,
             stderr=subprocess.STDOUT,
         ).returncode
+    if not rc and "render" in argv[1:]:
+        published()
     if rc:
         say(f"FAILED {name} (exit {rc}): {first_error(log)}", cfg)
     else:

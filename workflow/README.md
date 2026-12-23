@@ -74,7 +74,9 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, where the run lives (see [Where the run lives](#where-the-run-lives)). Any other name is an error. |
-| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
+| `task workflow:fetch-paper` | Fetch what the paper stage reads, where there is internet. |
+| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order, then the paper stage (see [The paper stage](#the-paper-stage)). |
+| `task workflow:paper-development` | Make the development paper's results and stored inputs from finished runs. |
 | `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the run, where it lives. |
 | `task workflow:setup` | Ready the checkout the run lives in. |
 | `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` | Bring finished simulation rounds to a new ROOT, where the run lives. |
@@ -908,7 +910,7 @@ A run can also change what the fine-tune trains, with these `finetune` settings:
 
 `VARIANT=update-size` compares them on Chronos-3 tiny.
 
-On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
+On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref and `ROOT=<folder there>` to run in another folder ([a run in a new folder](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/#a-run-in-a-new-folder)):
 
 ```sh
 task workflow:finetuned REF=my-branch VARIANT=half-lr
@@ -917,7 +919,7 @@ task workflow:stop VARIANT=half-lr
 ```
 
 A `REF` runs in a worktree of its own beside the cluster's checkout (`<checkout>-<commit>`), so refs do not move each other's code.
-One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit waits for the first (Slurm's `singleton`); give a ref its own `ROOT` to run it alongside.
+One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit is refused while the first's controller is queued or running, and changes nothing; give a ref its own `ROOT` to run it alongside.
 
 ## Scheduled runs
 
@@ -989,11 +991,15 @@ It looks at how the run stands where it lives, and does what is left.
   Interrupt it, close the laptop or lose the connection, and the run on the host goes on.
   Call it again to pick up from there.
 - It never submits beside a live run of the same `ROOT`, even when two calls are made at once.
-- `RUNS`, `REF`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
+- `RUNS`, `REF`, `ROOT`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
   A finished run of other `RUNS` or another `VARIANT` counts as not started.
   A finished run at another commit counts as finished: it names the commit, and `RESTART=1` trains what the new code asks for.
-- `ROOT=` names another folder for a run on this machine.
-  With `CLUSTER` set it is refused: that host's `config/local.env` sets its `ROOT`.
+- `ROOT=<folder>` is the run's folder where it lives.
+  From a host its results come home to a folder of their own, beside this machine's `ROOT` (`<ROOT>-<folder's name>-<key>`), and the paper is built from it.
+  So a run never meets one of the same name kept here, and what the paper made from that one stays too.
+  Only the rendered paper is shared: `paper/build/`, `paper/main.*`, `paper/si.*` and `docs/paper/` hold the last paper built.
+  `task paper` then builds this machine's own again.
+  Give it again on each call: without it the command looks at the `ROOT` that host's `config/local.env` sets.
 - `FRESH` moves training aside, so give it to `task workflow:train` first.
 - It reads no held-out data and uploads nothing.
   `AUTO_RELEASE` is off for the runs it starts, whatever the host's `config/local.env` says.
@@ -1017,6 +1023,26 @@ It looks at how the run stands where it lives, and does what is left.
 
 </details>
 
+### The paper stage
+
+On Slurm, `task workflow:train` runs two targets in turn: `finetune`, then `paper-development` (`flowlib.paperstage`).
+The second starts once every run is trained and scored, and makes the development paper's results and stored inputs.
+Rendering stays on the laptop (`task workflow:render`).
+
+- With `RUNS`, `VARIANT` or `TARGET=finetune` there is no paper stage.
+- `TARGET=paper-development` runs it alone, as after a failure.
+- A failure in it leaves training and scores finished.
+  `task workflow:status` names the stage that failed and those finished.
+- It does not start if its plan has any job of training or scoring.
+- It reads no held-out data and uploads nothing.
+- Its jobs have no internet, so its data is fetched before the submit.
+  The login node fetches the hospital data, the hub and the weights of the models compared with (`task workflow:fetch-paper`).
+  The laptop fetches the hub rounds' releases, which need `gh`, and sends them.
+  A failed fetch warns, and only the paper stage waits for it.
+- It writes in the run's checkout: `paper/results/`, `paper/build/`, `results/germany/`, `results/forecasts.csv.gz`, `output/paper/synthetic-dev.csv.gz` and `output/endpoints/paper-*/`.
+  `task workflow:results` copies them to the same places on the laptop, never over a newer file.
+  With `ROOT=` they go into that ROOT's own folder.
+
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
@@ -1038,6 +1064,7 @@ There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a
 Until the reference unit is made, the German study runs on dummy data, as its randomwalknowcast is the German baseline.
 A run on one machine holds its jobs to the machine's memory budget when the command line gives none (`flowlib.machine.pool_mem_mb`), so German scoring shards that each want most of it run one at a time.
 It never overwrites a newer file here but a key's or a link, deletes nothing, and it stops, naming the run, where a run here has checkpoints of other settings than the host's.
+With `ROOT=<folder>` it goes into a folder of that ROOT's own instead (see [From training to the paper](#from-training-to-the-paper)), and nothing kept here is touched.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
