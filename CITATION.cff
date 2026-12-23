@@ -37,7 +37,7 @@ keywords:
   - simulation
   - Bundibugyo virus disease
 license: MIT
-version: 0.2.0
+version: 0.2.1
 doi: 10.5281/zenodo.23942616
 repository-code: "https://github.com/seabbs/bdbv-hub-modelling"
 url: "https://samabbott.co.uk/bdbv-hub-modelling/"
