@@ -2231,8 +2231,8 @@
 <h1 id="using-the-fine-tuned-model">Using the fine-tuned model<a class="headerlink" href="#using-the-fine-tuned-model" title="Permanent link">&para;</a></h1>
 <p class="page-subtitle">How to nowcast your own reporting triangle with the Chronos-3 checkpoints we fine-tuned on simulated outbreaks.</p>
 <p>This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-3.
-Install the package, then call <code>chronos_ft.load("tiny")</code> or <code>chronos_ft.load("mini")</code>, and <code>chronos_ft.forecast_triangle</code>.</p>
-<p>Those two sizes are on the <a href="../../foundation/#use-the-models-and-data">Hugging Face Hub</a>, under Apache-2.0.
+Install the package, then call <code>chronos_ft.load</code> with <code>"tiny"</code>, <code>"mini"</code> or <code>"base"</code>, and <code>chronos_ft.forecast_triangle</code>.</p>
+<p>Those three sizes are on the <a href="../../foundation/#use-the-models-and-data">Hugging Face Hub</a>, under Apache-2.0.
 Load them with this package.
 PEFT alone drops the attention biases with a warning, and the forecasts are then wrong.</p>
 <p>Each fine-tuning run's selected checkpoint is a GitHub release of this repository, <code>checkpoint-&lt;run&gt;</code>.
@@ -2261,7 +2261,7 @@ Set <code>GH_TOKEN</code> or <code>GITHUB_TOKEN</code> to a GitHub token if you 
 <h2 id="load-a-checkpoint">Load a checkpoint<a class="headerlink" href="#load-a-checkpoint" title="Permanent link">&para;</a></h2>
 <p><code>chronos_ft.load</code> takes one of:</p>
 <ul>
-<li><code>"tiny"</code> or <code>"mini"</code>, the default: that size's adapter on the Hugging Face Hub, at the commit this package pins;</li>
+<li><code>"tiny"</code>, <code>"mini"</code> or <code>"base"</code>, the default: that size's adapter on the Hugging Face Hub, at the commit this package pins;</li>
 <li><code>"latest"</code>: the main fine-tuning run's release, which holds its selected checkpoint;</li>
 <li><code>checkpoint-&lt;run&gt;</code>: a run's released checkpoint;</li>
 <li>a settings hash, which pins that checkpoint, staged on this machine or held by the main run's release.</li>
@@ -2275,7 +2275,7 @@ Pin a hash for reproducible work, and record the SHA-256 in <code>model.checkpoi
 A process resolves <code>"latest"</code> once, so restart it to pick up a newer release.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation</span><span class="w"> </span><span class="kn">import</span> <span class="n">checkpoints</span> <span class="k">as</span> <span class="n">chronos_ft</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">chronos_ft</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"mini"</span><span class="p">)</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">chronos_ft</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"base"</span><span class="p">)</span>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">model</span><span class="o">.</span><span class="n">checkpoint</span><span class="o">.</span><span class="n">hash</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">adapter</span>
 </code></pre></div>
 <h2 id="forecast-a-reporting-triangle">Forecast a reporting triangle<a class="headerlink" href="#forecast-a-reporting-triangle" title="Permanent link">&para;</a></h2>

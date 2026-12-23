@@ -2130,6 +2130,11 @@ This section is for readers of the paper and for anyone who wants to use the fin
 <td>Apache-2.0</td>
 </tr>
 <tr>
+<td>Base model</td>
+<td><a href="https://huggingface.co/seabbs/chronos-3-base-nowcast">chronos-3-base-nowcast</a></td>
+<td>Apache-2.0</td>
+</tr>
+<tr>
 <td>Simulated outbreaks</td>
 <td><a href="https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting">simulated-outbreak-reporting</a></td>
 <td>CC-BY-4.0</td>
@@ -2157,7 +2162,7 @@ With a <code>triangle</code> that has one row per date and one column per report
 <li>The dataset holds the training and validation simulations. The test simulations are held back.</li>
 </ul>
 <h2 id="run-the-demo">Run the demo<a class="headerlink" href="#run-the-demo" title="Permanent link">&para;</a></h2>
-<p>The demo is a web page that nowcasts and forecasts example data or your own reporting triangle with the tiny and mini models.
+<p>The demo is a web page that nowcasts and forecasts example data or your own reporting triangle with the tiny, mini and base models.
 It runs on your own computer and needs only <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>, with no clone and no GPU:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uvx<span class="w"> </span>-p<span class="w"> </span><span class="m">3</span>.12<span class="w"> </span>--from<span class="w"> </span><span class="s2">"https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface"</span><span class="w"> </span>nowcast-demo
 </code></pre></div>
