@@ -29,6 +29,7 @@ import pandas as pd
 import baseline
 import chart
 import model
+import panel
 import score
 import triangle
 
@@ -327,7 +328,7 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
 }
 #screen { display: flex; flex-flow: column nowrap; gap: 8px;
   height: max(var(--screen, 100vh), 560px); min-height: max-content;
-  padding: 12px 0 20px; }
+  padding: 10px 0 8px; }
 #screen > * { flex: 0 0 auto; }
 #about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
 #about p { font-size: 14px; margin: 0; color: var(--muted); }
@@ -338,7 +339,7 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
 #bar .block { padding: 0; }
 #example { flex: 0 0 264px; min-width: 0 !important; }
 #dates { flex: 1 1 0; min-width: 0 !important; }
-#where { flex: 0 1 29% !important; position: relative; }
+#where { flex: 0 1 21% !important; position: relative; }
 #which { position: absolute; top: 0; right: 0; width: max-content;
   gap: 10px; flex-wrap: nowrap; }
 #which button { border: 0 !important; background: none;
@@ -387,27 +388,59 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 .said.note { color: var(--muted); font-size: 13px; }
 #screen:has(.stale) #plot, #screen:has(.stale) #key,
 #screen:has(.stale) #results { opacity: 0.3; }
-#under { display: flex; flex-flow: row nowrap; align-items: flex-end;
-  gap: 24px !important; }
-#under > * { min-width: 0 !important; }
-#key { flex: 1 1 0; min-width: 34% !important; }
-#results { flex: 0 1 auto; width: auto !important; }
+#under { display: flex; flex-flow: column; gap: 6px !important; }
+#under > * { flex: 0 0 auto !important; min-width: 0 !important;
+  width: 100%; }
 .key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
   color: var(--ink); }
 .key em { color: var(--muted); font-style: normal; }
 #screen:has(.rows-4) { height: max(var(--screen, 100vh), 860px); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
-#results table { font-size: 13px; border-collapse: collapse; margin: 0;
-  color: var(--ink); }
-#results table, #results tr, #results tbody, #results thead {
+.kinds { display: flex; gap: 40px; }
+#results table { flex: 1 1 0; width: 100%; table-layout: fixed; margin: 0;
+  font-size: 13px; border-collapse: collapse; color: var(--ink); }
+#results table, #results tr, #results tbody, #results thead, #results tfoot {
   border: 0 !important; background: none !important; }
-#results th, #results td { padding: 1px 0 1px 20px; text-align: right;
-  font-weight: 400; border: 0 !important;
-  white-space: nowrap; font-variant-numeric: tabular-nums; }
-#results th { color: var(--muted); }
-#results thead th { white-space: normal; max-width: 250px;
-  vertical-align: bottom; line-height: 1.25; }
-#results td { font-weight: 600; }
+#results th, #results td { padding: 0 0 0 16px; height: 19px;
+  font-weight: 400; border: 0 !important; line-height: 1.2;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+#results tr > :first-child { padding-left: 0; width: 132px;
+  text-align: left; }
+#results thead th { color: var(--muted); font-size: 12px; text-align: left; }
+#results thead b { color: var(--ink); font-size: 13px; font-weight: 600; }
+#results tr > :nth-child(n+4) { width: 104px; text-align: right; }
+#results tbody td:nth-child(n+4) { font-weight: 600; }
+#results tfoot td { height: 16px; }
+.track { position: relative; height: 14px; border-left: 1px solid var(--line);
+  background: linear-gradient(var(--grid), var(--grid)) 0 50% / 100% 1px
+  no-repeat; }
+.track.bars { display: flex; background: none; }
+.track > .dot { position: absolute; top: 2px; margin-left: -5px; }
+.track > .aim { position: absolute; top: 0; height: 14px; }
+.dot { display: inline-block; box-sizing: border-box; width: 10px;
+  height: 10px; border-radius: 50%; border: 2px solid var(--c, var(--ink));
+  background: var(--c, var(--ink)); }
+.dot.open { background: #fff; }
+.aim { display: inline-block; width: 0; height: 12px;
+  border-left: 1px dashed var(--muted); }
+.bar { display: inline-block; height: 12px; margin-top: 1px;
+  box-sizing: border-box; background: var(--c, var(--ink)); }
+.bar.low { background: repeating-linear-gradient(45deg,
+  var(--c, var(--ink)) 0 2px, #fff 2px 5px); }
+.bar.high { background: repeating-linear-gradient(-45deg,
+  var(--c, var(--ink)) 0 2px, #fff 2px 5px); }
+.bar.low, .bar.high { box-shadow: inset 0 0 0 1px var(--c, var(--ink)); }
+.axis { position: relative; height: 14px; font-size: 11px;
+  color: var(--muted); border-top: 1px solid var(--line); }
+.axis span { position: absolute; top: 3px; transform: translateX(-50%); }
+.axis span::before { content: ""; position: absolute; top: -3px; left: 50%;
+  height: 3px; border-left: 1px solid var(--line); }
+#results .legend { display: flex; flex-wrap: wrap; gap: 2px 24px;
+  font-size: 12px; margin-bottom: 2px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend b { color: var(--ink); font-weight: 600; }
+.legend .bar { width: 16px; height: 10px; margin: 0 0 0 4px; }
+.legend .dot, .legend .aim { margin-left: 4px; }
 #results p { margin: 0; font-size: 13px; color: var(--muted); }
 #screen > #plot { flex: 1 1 0; min-height: 225px; padding: 0; contain: size;
   height: auto !important; }
@@ -439,11 +472,11 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   #where { flex: 1 1 100% !important; }
   #screen:has(.rows-4) { height: auto; }
   #bar > button { flex: 1 1 40%; margin-top: 0; }
-  #under > * { flex: 0 0 auto; }
-  #under { flex-direction: column; align-items: stretch; gap: 8px; }
-  #results table { width: 100%; }
-  #results th, #results td { white-space: normal; }
-  #results th, #results td { padding-left: 8px; }
+  .kinds { flex-direction: column; gap: 10px; }
+  #results th, #results td { padding-left: 10px; }
+  #results tr > :first-child { width: 88px; white-space: normal; }
+  #results tr > :nth-child(n+4) { width: 62px; white-space: normal; }
+  #results thead th { font-size: 11px; }
   #screen > #plot { flex: 0 0 auto; contain: none; }
   #own, #options { flex-direction: column; }
 }
@@ -696,7 +729,7 @@ def _checked(
             "The longest delay must be a whole number of days or weeks."
         )
     if size not in SIZES:
-        raise wrong("Choose Tiny or Mini.")
+        raise wrong(f"Choose a model size: {', '.join(SIZES)}.")
     return ahead
 
 
@@ -900,7 +933,7 @@ def _show(
     notes = list(dict.fromkeys(n for tri in tris for n in tri.notes))
     status = "".join(_line("note", n) for n in notes[:2])
     if known:
-        results = score.strip(pairs, **paired, waiting=waiting, main=main)
+        results = panel.draw(pairs, **paired, waiting=waiting, main=main)
         detail = score.details(tris, pairs, **paired, main=main)
         scores = score.table(pairs, **paired)
     else:
@@ -1186,13 +1219,13 @@ def build() -> gr.Blocks:
                     value=2,
                     step=1,
                     label="Weeks to forecast",
-                    min_width=180,
+                    min_width=160,
                 )
                 size = gr.Radio(
                     list(SIZES),
                     value="Tiny",
                     label="Model size (larger is slower)",
-                    min_width=180,
+                    min_width=248,
                 )
                 which = gr.CheckboxGroup(
                     list(MODELS),

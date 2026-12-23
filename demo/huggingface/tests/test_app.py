@@ -12,6 +12,8 @@ from test_model import simulated
 import app
 import baseline
 import model
+import panel
+import score
 
 DAILY = "simulated-daily"
 DATES = app.OPENING[DAILY]
@@ -179,12 +181,14 @@ def models_of(out):
 def test_the_other_models_run_only_when_asked(ran):
     out = run()
     assert {c[0] for c in ran} == {"tiny", "simple"}
-    assert app.TRIANGLE not in out["results"] + out["detail"]
+    assert panel.SHORT["base"] not in out["results"]
+    assert app.TRIANGLE not in out["detail"]
     every = run(which=list(app.MODELS))
     assert {c[0] for c in ran} == {"tiny", "simple", "base", "complete"}
     # In the order of the control, whatever the order they were ticked in.
-    for shown in (every["results"], every["key"]):
-        at = [shown.index(name) for name in app.MODELS]
+    short = [f'<tr class="{k}"' for k in score.NAMES]
+    for shown, names in ((every["results"], short), (every["key"], app.MODELS)):
+        at = [shown.index(name) for name in names]
         assert at == sorted(at)
     assert run(which=list(app.MODELS)[::-1])["results"] == every["results"]
     assert "scored only" not in every["detail"]
@@ -212,10 +216,11 @@ def test_each_other_model_is_shown_alone(ran, which, ran_as, called, tag):
     name = getattr(app, which)
     out = run(which=[name])
     assert {c[0] for c in ran} == {ran_as, "simple"}
-    assert name in out["results"]
+    assert panel.SHORT[ran_as] in out["results"]
     assert name in out["key"]
     assert "random walk" in out["results"]
-    assert app.OURS not in out["results"] + out["key"]
+    assert panel.SHORT["ours"] not in out["results"]
+    assert app.OURS not in out["key"]
     assert models_of(out) == {f"Chronos-3 {called}", "Random walk nowcast"}
     names = {t.name for t in out["plot"].data}
     assert f"{tag}: nowcast median" in names
@@ -227,7 +232,7 @@ def test_two_models_are_shown_side_by_side(ran):
     assert "tiny" not in {c[0] for c in ran}
     names = {t.name for t in out["plot"].data}
     assert {"complete: nowcast median", "before: nowcast median"} <= names
-    assert app.OURS not in out["results"]
+    assert panel.SHORT["ours"] not in out["results"]
 
 
 def test_the_models_shown_share_one_call_for_what_is_not_held(ran):
@@ -362,7 +367,7 @@ def test_the_locations_chosen_are_those_shown(ran):
         ({"weeks": None}, "from 1 to 4 weeks"),
         ({"delay": "1.5"}, "whole number"),
         ({"delay": "ten"}, "whole number"),
-        ({"size": "Huge"}, "Tiny or Mini"),
+        ({"size": "Huge"}, "Tiny, Mini, Base"),
         ({"data": "a,b\n1,2"}, "Missing column"),
     ],
 )

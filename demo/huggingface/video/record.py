@@ -322,7 +322,7 @@ class Film:
     def scores(self) -> None:
         """Point at the scores."""
         row = self.page.locator("#results tbody tr").last
-        self.to(row, 0.93, 0.95)
+        self.to(row.locator("td").nth(2), 0.7, 0.95)
         self.changed = self.frames
 
     def show(self) -> None:

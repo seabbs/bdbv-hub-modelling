@@ -41,6 +41,7 @@ FILES: Final = (
     "baseline.py",
     "chart.py",
     "model.py",
+    "panel.py",
     "score.py",
     "triangle.py",
     "opening.csv",
