@@ -132,7 +132,8 @@ def test_the_model_given_complete_counts_has_a_style_of_its_own(tri):
     assert list(line.x) == list(tri.dates[-3:])
     assert named(figure, "complete: forecast 90%")
     names = [t.name for t in figure.data if "median" in t.name]
-    first = [names.index(f"{k}nowcast median") for k in ("complete: ", "before: ", "")]  # fmt: skip
+    tags = ("complete: ", "before: ", "")
+    first = [names.index(f"{tag}nowcast median") for tag in tags]
     assert first == sorted(first)
     alone = chart.draw([tri], [late], main="complete")
     assert named(alone, "complete: nowcast 50%")

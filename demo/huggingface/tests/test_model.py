@@ -424,8 +424,8 @@ def test_the_block_is_the_one_the_hub_model_builds(name, seen):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("size", list(model.CHECKPOINTS))
-@pytest.mark.parametrize("which", ["ours", "base", "complete"])
-def test_the_quantiles_are_the_hub_model_s_own(size, which, monkeypatch):
+@pytest.mark.parametrize("tuned", [True, False])
+def test_the_quantiles_are_the_hub_model_s_own(size, tuned, monkeypatch):
     from nowcastutils.base import ForecastTask
 
     from nowcastfoundation import checkpoints
@@ -437,11 +437,7 @@ def test_the_quantiles_are_the_hub_model_s_own(size, which, monkeypatch):
         date=app.OPENING["simulated-weekly"][1],
     )
     ahead = 2
-    tuned = which == "ours"
-    if which == "complete":
-        (ours,) = model.complete([tri], ahead, size)
-    else:
-        (ours,) = model.forecast([tri], ahead, size, tuned=tuned)
+    (ours,) = model.forecast([tri], ahead, size, tuned=tuned)
     # The registered zero-shot model is this with no checkpoint.
     monkeypatch.setenv("CHRONOS_SIZE", size)
     history = releases(tri).assign(location="CD")
@@ -462,16 +458,12 @@ def test_the_quantiles_are_the_hub_model_s_own(size, which, monkeypatch):
         locations=(),
         target_end_dates=tuple(str(d.date()) for d in ends),
         target_history=history,
-        # The random walk's releases, which `complete` reads its start from.
-        daily_history=baseline.task(tri, ahead)[0].daily_history.assign(
-            location="CD"
-        ),
     )
     pin = model.CHECKPOINTS[size]
     hub = fc.FoundationModel(
         name="foundation",
         source="weekly",
-        layout="complete" if which == "complete" else "ragged",
+        layout="ragged",
         checkpoint=fc.hub_checkpoint(pin.repo, pin.revision) if tuned else None,
         coupling=False,
     )
@@ -483,6 +475,61 @@ def test_the_quantiles_are_the_hub_model_s_own(size, which, monkeypatch):
         full = hub.quantiles(task, model.LEVELS)
     want = full.sort_values(["target_end_date", "quantile"])["value"]
     np.testing.assert_array_equal(ours["value"], want)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", list(model.CHECKPOINTS))
+def test_the_complete_counts_model_is_the_hub_s_own(size, monkeypatch):
+    from nowcastutils.base import ForecastTask
+
+    from nowcastfoundation import checkpoints
+    from nowcastfoundation import forecaster as fc
+
+    # The hub's task is a country and its provinces, here one the same as it.
+    name = "simulated-weekly"
+    head, *rows = app.example(name).splitlines()
+    text = [f"{head},location"]
+    text += [f"{row},{place}" for place in "AB" for row in rows]
+    tri = tr.read("\n".join(text), date=app.OPENING[name][1])
+    ahead = 2
+    (ours,) = model.complete([tri], ahead, size)
+    monkeypatch.setenv("CHRONOS_SIZE", size)
+    given, _ = baseline.task(tri, ahead)
+    weekly, daily = releases(tri), given.daily_history
+    for history in (weekly, daily):
+        names = dict(
+            zip(sorted(set(history["location"])), ("CD", "CD-NK"), strict=True)
+        )
+        history["location"] = history["location"].map(names)
+    task = ForecastTask(
+        vintage=given.vintage,
+        reference_date=given.reference_date,
+        kind="real",
+        cutoff=given.cutoff,
+        target=weekly[weekly["vintage"] == given.cutoff],
+        delays=None,
+        locations=("CD-NK",),
+        target_end_dates=given.target_end_dates[-(ahead + 6) :],
+        target_history=weekly,
+        daily_history=daily,
+    )
+    hub = fc.FoundationModel(
+        name="foundation_zeroshot_complete", source="weekly", layout="complete"
+    )
+    fc._chronos.cache_clear()
+    with checkpoints._settings("cpu"):
+        full = hub.quantiles(task, model.LEVELS)
+    ends = pd.to_datetime(full["target_end_date"])
+    start = ours["reference_date"].min()
+    # What the hub's model gives before that are the counts as reported.
+    early = full[ends < start]
+    assert len(early)
+    assert (early.groupby(["location", "target_end_date"])["value"].nunique()
+            == 1).all()  # fmt: skip
+    want = full[ends >= start].sort_values(
+        ["location", "target_end_date", "quantile"]
+    )
+    np.testing.assert_array_equal(ours["value"], want["value"])
 
 
 @pytest.mark.slow

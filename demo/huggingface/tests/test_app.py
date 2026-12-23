@@ -193,8 +193,8 @@ def test_the_other_models_run_only_when_asked(ran):
 @pytest.mark.parametrize(
     ("which", "ran_as", "called", "tag"),
     [
-        ("COMPLETE", "complete tiny", "Chronos-3 Tiny, complete counts", "complete"),
-        ("TRIANGLE", "base", "Chronos-3 Tiny", "before"),
+        ("COMPLETE", "complete tiny", "Tiny, complete counts", "complete"),
+        ("TRIANGLE", "base", "Tiny", "before"),
     ],
 )  # fmt: skip
 def test_each_other_model_is_shown_alone(ran, which, ran_as, called, tag):
@@ -205,7 +205,7 @@ def test_each_other_model_is_shown_alone(ran, which, ran_as, called, tag):
     assert name in out["key"]
     assert "random walk" in out["results"]
     assert app.OURS not in out["results"] + out["key"]
-    assert models_of(out) == {called, "Random walk nowcast"}
+    assert models_of(out) == {f"Chronos-3 {called}", "Random walk nowcast"}
     names = {t.name for t in out["plot"].data}
     assert f"{tag}: nowcast median" in names
     assert "nowcast median" not in names

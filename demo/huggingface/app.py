@@ -63,8 +63,10 @@ SHOWN = {
 OPEN_PLACES = 6
 """Most locations shown before the visitor adds more."""
 
-OURS, BEFORE, BOTH = "Fine-tuned", "Chronos-3 before fine-tuning", "Both"
-"""Which model the page shows."""
+MODELS = tuple(score.NAMES.values())
+"""The models the page can show, in order."""
+
+COMPLETE, TRIANGLE, OURS = MODELS
 
 OPENED = Path(__file__).parent / "opening.csv"
 """The first example's results with Tiny, made by `make_opening.py`."""
@@ -164,6 +166,7 @@ The results of several locations need not add up to a total.
 
 **Models.**
 [Tiny](https://huggingface.co/{model.CHECKPOINTS["tiny"].repo}) and [Mini](https://huggingface.co/{model.CHECKPOINTS["mini"].repo}) are LoRA adapters of Amazon's Chronos-3, all under Apache-2.0.
+Chronos-3 can also be shown without fine-tuning, given either the reporting triangle or only the counts that are complete.
 The code is [on GitHub]({REPO}) under the MIT licence.
 
 **Examples.**
@@ -699,7 +702,7 @@ def refresh(
     weeks: float | None,
     size: str,
     draw_simple: bool,
-    which: str,
+    which: list[str] | None,
     narrow: str,
     visit: Visit,
 ) -> Iterator[tuple[Any, ...]]:
@@ -726,7 +729,7 @@ def refresh(
             weeks,
             size,
             draw_simple,
-            which,
+            which or [],
             narrow == "yes",
             visit,
             (
@@ -771,13 +774,16 @@ def _refresh(
     weeks: float | None,
     size: str,
     draw_simple: bool,
-    which: str,
+    which: list[str],
     narrow: bool,
     visit: Visit,
     settings: tuple[Any, ...],
 ) -> Iterator[tuple[Any, ...]]:
     triangle.look(source(data, counts))
     n_weeks = _checked(dates, places, weeks, size, delay)
+    chosen = [k for k, name in score.NAMES.items() if name in which]
+    if not chosen:
+        raise triangle.SettingError("Choose at least one model.")
     read, shown = _triangles(data, counts, dates, places)
     ahead = n_weeks * (1 if read[0].step == "week" else 7)
     lag = _whole(delay)
@@ -799,20 +805,30 @@ def _refresh(
             out.append(table)
         return out
 
-    def forecast(what: str, tuned: bool) -> list[pd.DataFrame | None]:
-        by = (size, lag)
+    def forecast(what: str) -> list[pd.DataFrame | None]:
+        # The longest delay does not change the complete counts.
+        by = (size,) if what == "complete" else (size, lag)
         todo = [t for t in read if keyed(what, t, *by) not in held]
         if todo:
-            tables = model.forecast(todo, ahead, SIZES[size], lag, tuned)
+            tables = (
+                model.complete(todo, ahead, SIZES[size])
+                if what == "complete"
+                else model.forecast(
+                    todo, ahead, SIZES[size], lag, what == "ours"
+                )
+            )
             for tri, table in zip(todo, tables, strict=True):
                 held[keyed(what, tri, *by)] = table
         return of(what, *by)
 
-    main = "base" if which == BEFORE else "ours"
-    ours = forecast(main, tuned=main == "ours")
-    others: dict[str, list[pd.DataFrame | None]] = {}
-    if which == BOTH:
-        others["base"] = forecast("base", tuned=False)
+    *rest, main = chosen
+    others = {k: forecast(k) for k in rest}
+    ours = forecast(main)
+    if all(table is None for table in ours):
+        raise triangle.SettingError(
+            "There are not enough complete counts by these nowcast dates for "
+            "this model. Choose later dates or another model."
+        )
     checkable = bool(score.scored(shown, ours))
     todo = [t for t in read if keyed("simple", t) not in held]
     if (checkable or draw_simple) and todo:
@@ -848,7 +864,7 @@ def _key(
 def _show(
     data: str,
     tris: list[triangle.Triangle],
-    ours: list[pd.DataFrame],
+    ours: list[pd.DataFrame | None],
     others: dict[str, list[pd.DataFrame | None]],
     size: str,
     narrow: bool,
@@ -858,21 +874,20 @@ def _show(
 ) -> tuple[Any, ...]:
     """Return what `refresh` yields for these results.
 
-    `ours` is the main model's, Chronos-3 before fine-tuning if `main` is
-    `base`.
+    `ours` is the main model's, `main` in `score.NAMES`.
     """
-    drawn = {k: v for k, v in others.items() if k == "base" or draw_simple}
+    drawn = {k: v for k, v in others.items() if k != "simple" or draw_simple}
     pairs = [score.pair(t, o) for t, o in zip(tris, ours, strict=True)]
     paired = {
         k: [score.pair(t, o) for t, o in zip(tris, v, strict=True)]
         for k, v in others.items()
     }
-    known = any(len(p) for p in pairs)
+    known = any(p is not None and len(p) for p in pairs)
     notes = list(dict.fromkeys(n for tri in tris for n in tri.notes))
     status = "".join(_line("note", n) for n in notes[:2])
     if known:
         results = score.strip(pairs, **paired, waiting=waiting, main=main)
-        detail = score.details(tris, pairs, **paired)
+        detail = score.details(tris, pairs, **paired, main=main)
         scores = score.table(pairs, **paired)
     else:
         results = f"<p>{escape(score.unknown(tris))}</p>"
@@ -881,6 +896,7 @@ def _show(
         "ours": f"Fine-tuned {size}",
         "simple": "Random walk nowcast",
         "base": f"Chronos-3 {size}",
+        "complete": f"Chronos-3 {size}, complete counts",
     }
     long = [
         t.assign(nowcast_date=tri.cutoff, model=name)
@@ -907,11 +923,13 @@ def _show(
 
 
 def summary(
-    tables: Sequence[pd.DataFrame], tris: Sequence[triangle.Triangle]
+    tables: Sequence[pd.DataFrame | None], tris: Sequence[triangle.Triangle]
 ) -> pd.DataFrame:
     """Return each date's median and intervals, with any final count."""
     parts = []
     for tri, table in zip(tris, tables, strict=True):
+        if table is None:
+            continue
         index = ["location", "reference_date", "type"]
         wide = table.pivot(
             index=index, columns="quantile_level", values="value"
@@ -987,7 +1005,7 @@ def warm() -> None:
     for name, dates in OPENING.items():
         places = triangle.look(example(name)).places
         ran = (name, NEW, dates, places, "", _mark(name), 2, "Tiny")
-        for _ in refresh(*ran, False, OURS, "", Visit()):
+        for _ in refresh(*ran, False, [OURS], "", Visit()):
             pass
 
 
@@ -1079,7 +1097,7 @@ def build() -> gr.Blocks:
         2,
         "Tiny",
         False,
-        OURS,
+        [OURS],
         "",
         Visit(),
     )
@@ -1162,9 +1180,9 @@ def build() -> gr.Blocks:
                     label="Model size (Mini is slower)",
                     min_width=180,
                 )
-                which = gr.Radio(
-                    [OURS, BEFORE, BOTH],
-                    value=OURS,
+                which = gr.CheckboxGroup(
+                    list(MODELS),
+                    value=[OURS],
                     label="Model",
                     min_width=260,
                     elem_id="which-model",
