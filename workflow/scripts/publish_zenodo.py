@@ -1,19 +1,23 @@
 """Deposit a record on Zenodo (`task workflow:publish-zenodo WHAT=...`).
 
     python workflow/scripts/publish_zenodo.py WHAT [--publish] [--dry-run]
+        [--test-round] [--real-data]
 
 WHAT is one of three records (workflow/README.md, "Zenodo records"):
 
-- `sims`: every round of the current grid (`grid_rounds`: validation,
-  training and test), one uncompressed archive per round,
-  `sims-r<N>.tar`, of its batches, their manifest rows and the round's
-  manifest. A round with a batch not recorded, or one of a retired
-  grid's rounds (`flowlib.grids`), is refused. Its version is the grid
-  file's hash, so a new grid is a new version.
+- `sims`: the current grid's training and validation rounds
+  (`grid_rounds`), one uncompressed archive per round, `sims-r<N>.tar`,
+  of its batches, their manifest rows and the round's manifest. The test
+  round is left out, and not read, unless `--test-round` (TEST_ROUND=1).
+  An incomplete round (`round_members`), or one of a retired grid's rounds
+  (`flowlib.grids`), is refused. Its version is the grid file's hash,
+  with `-test` when it holds the test round, so a new grid, or the test
+  round joining, is a new version.
 - `checkpoints`: every saved checkpoint of each run in `train_runs`,
   one archive per run, `checkpoints-<run>.tar`, each checkpoint with its
   adapter, settings, training data record and validation losses, and the
-  run's selection record. A run with no reported checkpoint is refused.
+  run's selection record. A run trained on real data is left out unless
+  `--real-data` (REAL_DATA=1). A run with no reported checkpoint is refused.
   Its version is the hash of each checkpoint's settings hash.
 - `outputs`: each staged paper set (`paperpipe.stored`), as
   `paper-<set>.tar.gz`. A set not staged is refused. Its version is the
@@ -32,6 +36,7 @@ step calls this.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import sys
@@ -47,6 +52,7 @@ from flowlib import grids, localconfig, runs, segments, zenodo  # noqa: E402
 
 from nowcastfoundation import selection, sidecar  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
+from nowcastfoundation.finetune.realdata import is_real  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
 
 PAPER_SETS = ("synthetic", "finetune", "simulations", "germany")
@@ -99,22 +105,37 @@ def _links() -> str:
     return "\n".join(lines)
 
 
-def _verify() -> str:
+def _verify(what: str) -> str:
+    """Return the README's lines on record `what`'s sums and licence."""
     return (
         "Check the files with `sha256sum -c sha256sums.txt`. Licence: "
-        "CC-BY-4.0."
+        f"{zenodo.LICENCE_NAMES[zenodo.licence(what)]}."
     )
 
 
 # Simulations ---------------------------------------------------------------
 
 
-def round_members(rounds: Path, round_: int, seeds: list[int]) -> dict:
-    """Return a complete round's files by their name in its archive.
+RECORDED = "recorded"
+"""The check of a round whose manifest holds its batches' SHA-256."""
 
-    Raises SystemExit naming each batch not recorded.
+
+def round_members(
+    rounds: Path, round_: int, seeds: list[int]
+) -> tuple[dict[str, Path], str]:
+    """Return a complete round's files by archive name, and its check.
+
+    A round with a manifest needs each batch's record, and its counts and
+    settings must have the SHA-256 the manifest holds (`RECORDED`). A
+    round with neither manifest nor records needs every batch, holding
+    exactly the outbreaks of the round that a run trained on
+    (`trained_by`); its check is then the run's name.
+
+    Raises SystemExit naming each batch missing or changed.
     """
     here = rounds / f"r{round_}"
+    if not (here / "manifest.csv").exists() and not (here / "records").exists():
+        return _unrecorded(rounds, round_, seeds)
     members: dict[str, Path] = {}
     missing = []
     for seed in seeds:
@@ -142,35 +163,153 @@ def round_members(rounds: Path, round_: int, seeds: list[int]) -> dict:
         raise SystemExit(
             f"{here} is not complete: {what}, so nothing is deposited."
         )
+    with (here / "manifest.csv").open(newline="") as file:
+        held = {int(row["seed"]): row for row in csv.DictReader(file)}
+    changed = [
+        seed
+        for seed in seeds
+        if any(
+            zenodo.sha256(members[f"r{round_}/sims/{name}"])
+            != held.get(seed, {}).get(column)
+            for name, column in (
+                (f"counts-{seed}.csv.gz", "counts_sha256"),
+                (f"settings-{seed}.csv", "settings_sha256"),
+            )
+        )
+    ]
+    if changed:
+        raise SystemExit(
+            f"{here}: batches {', '.join(map(str, changed))} do not have "
+            "the SHA-256 in its manifest.csv, so nothing is deposited."
+        )
     members[f"r{round_}/manifest.csv"] = here / "manifest.csv"
-    return members
+    return members, RECORDED
 
 
-def sims_record(config: Mapping[str, Any], rounds: Path, out: Path) -> Record:
-    """Return the simulations record: every round of the grid."""
-    table = config["grid_rounds"]
-    every = grids.all_rounds(table)
+def trained_by(runs_dir: Path, seeds: list[int], ids: set[str]) -> str | None:
+    """Return a run that trained on exactly `ids` of the batches `seeds`.
+
+    From what each saved checkpoint of each run records it trained on
+    (`<run>/train/n<N>/outbreaks.txt`).
+    """
+    batches = {str(s) for s in seeds}
+    for path in sorted(runs_dir.glob("*/train/n*/outbreaks.txt")):
+        trained = path.read_text().split()
+        if {i for i in trained if i.split("-")[0] in batches} == ids:
+            return path.parents[2].name
+    return None
+
+
+def _unrecorded(
+    rounds: Path, round_: int, seeds: list[int]
+) -> tuple[dict[str, Path], str]:
+    """Return `round_members` of a round with no manifest or records."""
+    sims = rounds / f"r{round_}" / "sims"
+    names = {s: (f"counts-{s}.csv.gz", f"settings-{s}.csv") for s in seeds}
+    missing = [
+        s for s in seeds if not all((sims / n).is_file() for n in names[s])
+    ]
+    if missing:
+        raise SystemExit(
+            f"{sims.parent} is not complete: it has no manifest and no "
+            f"batches {', '.join(map(str, missing))}, so nothing is "
+            "deposited."
+        )
+    ids: set[str] = set()
+    # A vector setting can be longer than the default limit.
+    limit = csv.field_size_limit(10**9)
     try:
-        grids.check_release(every, table, config.get("retired_rounds"))
+        for seed in seeds:
+            with (sims / f"settings-{seed}.csv").open(newline="") as file:
+                ids |= {row["outbreak"] for row in csv.DictReader(file)}
+    finally:
+        csv.field_size_limit(limit)
+    run_ = trained_by(rounds.parent / "runs", seeds, ids)
+    if run_ is None:
+        raise SystemExit(
+            f"{sims.parent} has no manifest, and no run under "
+            f"{rounds.parent / 'runs'} trained on exactly its outbreaks, so "
+            "it cannot be checked and nothing is deposited."
+        )
+    return {
+        f"r{round_}/sims/{n}": sims / n for s in seeds for n in names[s]
+    }, run_
+
+
+def _listed(rounds: list[int]) -> str:
+    """Return rounds as text: `Round 1`, `Rounds 1, 2 and 3`."""
+    if len(rounds) == 1:
+        return f"Round {rounds[0]}"
+    head = ", ".join(map(str, rounds[:-1]))
+    return f"Rounds {head} and {rounds[-1]}"
+
+
+def checked(checks: Mapping[int, str]) -> str:
+    """Return the lines on how each round was checked (`round_members`)."""
+    lines = []
+    for check in dict.fromkeys(checks.values()):
+        which = [r for r, c in checks.items() if c == check]
+        its = "its" if len(which) == 1 else "their"
+        lines.append(
+            f"- {_listed(which)}: "
+            + (
+                "the SHA-256 of each batch's counts and settings is the one "
+                "recorded when it was simulated."
+                if check == RECORDED
+                else f"{its} outbreaks are those the run `{check}` trained "
+                "on. No record of the SHA-256 was kept."
+            )
+        )
+    return "\n".join(lines)
+
+
+def round_seeds(config: Mapping[str, Any], every: list[int]) -> dict:
+    """Return the batch seeds of each round of `every`.
+
+    Raises SystemExit if a round is a retired grid's.
+    """
+    try:
+        grids.check_release(
+            every, config["grid_rounds"], config.get("retired_rounds")
+        )
     except ValueError as err:
         raise SystemExit(str(err)) from err
     sim = config["simulate"]
-    seeds = {
+    return {
         r: segments.round_seeds(r, sim["seed_base"], sim["batches"])
         for r in every
     }
-    members = {r: round_members(rounds, r, seeds[r]) for r in every}
+
+
+def sims_record(
+    config: Mapping[str, Any],
+    rounds: Path,
+    out: Path,
+    *,
+    test_round: bool = False,
+) -> Record:
+    """Return the simulations record: the grid's rounds.
+
+    Without `test_round`, the test round is left out and never read.
+    """
+    role = grids.roles(config["grid_rounds"])
+    if not test_round:
+        role = {r: name for r, name in role.items() if name != "test"}
+    every = list(role)
+    sim = config["simulate"]
+    seeds = round_seeds(config, every)
+    found = {r: round_members(rounds, r, seeds[r]) for r in every}
+    members = {r: files for r, (files, _) in found.items()}
     out.mkdir(parents=True, exist_ok=True)
     files = [zenodo.archive(out / f"sims-r{r}.tar", members[r]) for r in every]
     grid = Path(sim["grid_file"])
     grid_path = grid if grid.is_absolute() else ROOT / grid
     grid_hash = zenodo.sha256(grid_path)
-    role = dict.fromkeys(table["rounds"], "training")
-    role[table["validation_round"]] = "validation"
-    if table.get("test_round") is not None:
-        role[table["test_round"]] = "test"
-    if table.get("topup_round") is not None:
-        role[table["topup_round"]] = "top-up"
+    held = (
+        "The grid's test round is included."
+        if test_round
+        else "The grid's test round is held back."
+    )
     rows = "\n".join(
         f"| {r} | {role[r]} | {seeds[r][0]} to {seeds[r][-1]} | "
         f"`sims-r{r}.tar` |"
@@ -178,8 +317,9 @@ def sims_record(config: Mapping[str, Any], rounds: Path, out: Path) -> Record:
     )
     readme = f"""# Simulated outbreaks for fine-tuning Chronos-3
 
-Every round of one simulation grid: the outbreaks the fine-tuned models
-trained on, validated on and were tested on.
+The rounds of one simulation grid, the outbreaks the fine-tuned models
+trained on and validated on.
+{held}
 
 - Grid: `{sim["grid_file"]}`, SHA-256 `{grid_hash}`.
 - Each round is {sim["batches"]} batches of {sim["batch"]} outbreaks, each
@@ -197,22 +337,26 @@ Each `sims-r<N>.tar` holds `r<N>/`:
 - `sims/counts-<seed>.csv.gz`: each outbreak's reported counts.
 - `sims/settings-<seed>.csv`: each outbreak's drawn settings.
 - `records/record-<seed>.csv`: the batch's manifest row (each file's
-  SHA-256, the commit, the host and the time).
-- `manifest.csv`: the round's manifest, in seed order.
+  SHA-256, the commit, the host and the time), where kept.
+- `manifest.csv`: the round's manifest, in seed order, where kept.
+
+Before they were archived, the rounds were checked:
+
+{checked({r: check for r, (_, check) in found.items()})}
 
 ## Links
 
 {_links()}
 
-{_verify()}
+{_verify("sims")}
 """
     return _finish(
         "sims",
         "Simulated outbreaks for fine-tuning Chronos-3 to nowcast "
         "Bundibugyo virus disease",
-        "Every round (validation, training and test) of the simulation "
-        f"grid with SHA-256 {grid_hash}, one archive per round.",
-        f"grid-{grid_hash[:12]}",
+        "The training and validation rounds of the simulation grid with "
+        f"SHA-256 {grid_hash}, one archive per round. {held}",
+        f"grid-{grid_hash[:12]}{'-test' if test_round else ''}",
         files,
         readme,
         out,
@@ -255,12 +399,44 @@ def run_members(train: Path, name: str) -> tuple[dict, list[str], str]:
     return members, hashes, chosen
 
 
+def _refuse_real(members: Mapping[str, Path], name: str) -> None:
+    """Raise SystemExit if a run has a checkpoint trained on real data."""
+    for path in members.values():
+        if path.name == "settings.json" and is_real(
+            json.loads(path.read_text())
+        ):
+            raise SystemExit(
+                f"{path} of run {name} was trained on real data, so nothing "
+                "is deposited."
+            )
+
+
 def checkpoints_record(
-    config: Mapping[str, Any], root: Path, out: Path
+    config: Mapping[str, Any],
+    root: Path,
+    out: Path,
+    *,
+    real_data: bool = False,
 ) -> Record:
-    """Return the checkpoints record: every checkpoint of each run."""
+    """Return the checkpoints record: every checkpoint of each run.
+
+    Without `real_data`, a run trained on real data (`data: real` in
+    `runs`) is left out, as the terms of the real line lists do not
+    clearly allow it to be published.
+    """
     names = list(config.get("train_runs") or config.get("runs") or [])
+    if not real_data:
+        runs_ = config.get("runs") or {}
+        names = [n for n in names if (runs_.get(n) or {}).get("data") != "real"]
     found = {n: run_members(root / "runs" / n / "train", n) for n in names}
+    if not real_data:
+        for n in names:
+            _refuse_real(found[n][0], n)
+    held = (
+        ""
+        if real_data
+        else "\nCheckpoints trained on real data are not in this record.\n"
+    )
     out.mkdir(parents=True, exist_ok=True)
     files = [
         zenodo.archive(out / f"checkpoints-{n}.tar", found[n][0]) for n in names
@@ -281,7 +457,7 @@ ablations.
 | Run | Checkpoints (simulations trained on) | Reported checkpoint |
 |---|---|---|
 {rows}
-
+{held}
 Each run reports the checkpoint with the lowest validation loss
 (`selected.json`). The fine-tuned models of the paper and the hub
 submissions load the main run's reported checkpoint; the ablations
@@ -301,7 +477,7 @@ Each `checkpoints-<run>.tar` holds `<run>/`:
 
 {_links()}
 
-{_verify()}
+{_verify("checkpoints")}
 """
     return _finish(
         "checkpoints",
@@ -354,7 +530,7 @@ date or Ebola row.
 
 {_links()}
 
-{_verify()}
+{_verify("outputs")}
 """
     return _finish(
         "outputs",
@@ -387,6 +563,8 @@ def run(
     *,
     dry_run: bool,
     publish: bool,
+    test_round: bool = False,
+    real_data: bool = False,
     config: Mapping[str, Any] | None = None,
     local: Mapping[str, str] | None = None,
     zsettings: Mapping[str, Any] | None = None,
@@ -405,9 +583,11 @@ def run(
     root = Path(local["ROOT"])
     out = root / "zenodo" / what
     if what == "sims":
-        record = sims_record(config, root / "rounds", out)
+        record = sims_record(
+            config, root / "rounds", out, test_round=test_round
+        )
     elif what == "checkpoints":
-        record = checkpoints_record(config, root, out)
+        record = checkpoints_record(config, root, out, real_data=real_data)
     else:
         record = outputs_record(endpoints.local_root(), out)
     held = (zsettings["records"].get(what) or {}).get("record")
@@ -439,8 +619,29 @@ def main(argv: list[str]) -> int:
     parser.add_argument("what", choices=zenodo.RECORDS)
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--test-round",
+        action="store_true",
+        help="Include the grid's test round in `sims`, left out by default",
+    )
+    parser.add_argument(
+        "--real-data",
+        action="store_true",
+        help="Include runs trained on real data in `checkpoints`, left out "
+        "by default",
+    )
     args = parser.parse_args(argv)
-    run(args.what, dry_run=args.dry_run, publish=args.publish)
+    if args.test_round and args.what != "sims":
+        parser.error("--test-round is for sims only")
+    if args.real_data and args.what != "checkpoints":
+        parser.error("--real-data is for checkpoints only")
+    run(
+        args.what,
+        dry_run=args.dry_run,
+        publish=args.publish,
+        test_round=args.test_round,
+        real_data=args.real_data,
+    )
     return 0
 
 

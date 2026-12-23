@@ -5,7 +5,7 @@ description = "Shared pieces for nowcasting and forecasting: release dates, snap
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Sam Abbott", email = "sam.abbott@lshtm.ac.uk" }]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
   "numpy>=1.26,<3",
   "pandas>=2.1,<4",
