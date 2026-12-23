@@ -76,7 +76,8 @@ On the host the run lives on (sent by `train`):
 In the controller job:
 
     hpc.py controller [TARGET]  run the target, again while work is
-                     left, so every run of train_runs trains in turn
+                     left, so every run of train_runs trains in turn,
+                     recording how it stands (flowlib.controllerstate)
 
 On Slurm the login node runs only these steps and the fetches, which need
 the internet the nodes lack. Snakemake runs in the controller job and
@@ -88,12 +89,15 @@ and `login-submit` says so.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import inspect
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import textwrap
@@ -106,7 +110,14 @@ from typing import Any
 CHECKOUT = Path(__file__).parents[2]
 sys.path.insert(0, str(CHECKOUT / "workflow"))
 
-from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
+from flowlib import (  # noqa: E402
+    codestate,
+    compute,
+    controllerstate,
+    doctor,
+    localconfig,
+    markers,
+)
 from flowlib.dashboard import publish, serve, site  # noqa: E402
 
 CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
@@ -310,6 +321,7 @@ def submit(
     runs: str = "",
     parallel_runs: str = "",
     fresh: str = "",
+    once: bool = False,
 ) -> int:
     """Bring the cluster to a commit and submit the run (laptop).
 
@@ -319,7 +331,8 @@ def submit(
     once (`PARALLEL_RUNS`), and `variant` and `runs` are the local tasks'
     VARIANT and RUNS (flowlib.variants); empty: the cluster's settings.
     `fresh` names the runs whose training starts afresh, once, at the
-    submit (`login_submit`).
+    submit (`login_submit`). `once` submits only where no run is live
+    (`submit_once`).
     """
     host, path = cluster(localconfig.read())
     commit, url = pushed_commit(ref or "HEAD")
@@ -334,6 +347,7 @@ def submit(
         ("VARIANT", variant),
         ("RUNS", runs),
         ("FRESH", fresh),
+        (ONCE, "1" if once else ""),
     )
     env = "".join(f"{k}={shlex.quote(v)} " for k, v in given if v)
     command = (
@@ -343,6 +357,11 @@ def submit(
     return subprocess.run(
         ["ssh", host, f"bash -lc {shlex.quote(command)}"]
     ).returncode
+
+
+ONCE = "SUBMIT_ONCE"
+"""Set in a submit's environment, it submits only where no run is live
+(`submit_once`)."""
 
 
 def controller_name(root: str) -> str:
@@ -615,14 +634,25 @@ def planned_jobs(text: str) -> dict[str, int]:
     return {rule: int(n) for rule, n in rows if rule != "total"}
 
 
-def controller(target: str, run: Any = subprocess.run) -> int:
+STOP_FILE = "output/coordinator.stop"
+"""What `stop` touches in the checkout to end a run outside Slurm."""
+
+STOPPED = 4
+"""The code of a controller that ended at the stop file."""
+
+
+def controller(
+    target: str, run: Any = subprocess.run, stop: Path | None = None
+) -> int:
     """Run `target` again while it has work left (the controller job).
 
     A run's turn comes once the run before it ends, so its work is
     planned only by a pass after (flowlib.training `turn_come`): one
     controller trains every run of `train_runs` in turn. It stops when a
     pass fails, when a dry run plans nothing, or when a pass leaves the
-    same jobs planned as before it.
+    same jobs planned as before it. It returns 0 only where nothing is
+    left to do. With `stop`, it ends after the pass in which that file
+    appears (`STOPPED`).
     """
     task = ["task", f"workflow:{target}"]
     before: dict[str, int] | None = None
@@ -649,8 +679,116 @@ def controller(target: str, run: Any = subprocess.run) -> int:
             )
             return 1
         before = jobs
+        if stop is not None and stop.exists():
+            stop.unlink()
+            print(f"stopped by {stop}, with work left: {jobs}")
+            return STOPPED
         print(f"more work planned, another pass: {jobs}")
-    return 0
+    print(f"work is left after {PASSES} passes: {before}", file=sys.stderr)
+    return 1
+
+
+def recorded(target: str) -> int:
+    """Run the controller, recording how the run stands under its ROOT.
+
+    `flowlib.controllerstate` reads the record. A controller that is
+    killed leaves it `running`, which says it stopped once it is gone.
+    """
+    cfg = localconfig.read()
+    commit = os.environ.get("BDBV_CODE_COMMIT", "")
+    if not commit:
+        with contextlib.suppress(OSError, subprocess.CalledProcessError):
+            commit = _git("rev-parse", "HEAD")
+    about = {
+        "target": target,
+        "runs": os.environ.get("RUNS", "").split(),
+        "variant": os.environ.get("VARIANT", ""),
+        "commit": commit,
+        "checkout": str(CHECKOUT),
+    }
+    # On Slurm a stop cancels the job, and the file is a coordinator's.
+    stop = None if slurm(cfg) else CHECKOUT / STOP_FILE
+    if stop is not None:
+        stop.unlink(missing_ok=True)
+    controllerstate.write(cfg["ROOT"], "running", **about)
+    try:
+        code = controller(target, stop=stop)
+    except Exception:
+        controllerstate.write(cfg["ROOT"], "failed", **about)
+        raise
+    state = {0: "finished", STOPPED: "stopped"}.get(code, "failed")
+    controllerstate.write(cfg["ROOT"], state, code=code, **about)
+    return code
+
+
+def state_shell() -> str:
+    """Return the shell printing how this checkout's ROOT's run stands.
+
+    What `flowlib.controllerstate.read` finds, on any backend, whatever
+    commit the checkout is at. It fails where Slurm does not answer.
+    """
+    listed = (
+        f"set -o pipefail; {jobs_shell('%i %j %T')} "
+        f"|| exit {controllerstate.UNSEEN}; "
+        "jobs=$(printf '%s\\n' \"$jobs\" | "
+        f'awk \'$1 == "ours" && $3 ~ /^{JOB_PREFIX}-controller/ '
+        "{print $2, $4}')"
+    )
+    return controllerstate.shell(on_slurm(listed), ROOT_OF_HERE)
+
+
+def submit_once(target: str) -> int:
+    """Submit the run unless one of this ROOT is live (`ONCE`).
+
+    One such submit at a time looks and submits, so two calls never start
+    two runs. Nothing it starts uploads a checkpoint, whatever
+    AUTO_RELEASE says. On a host without Slurm it starts the controller,
+    which ends with the run, not the coordinator, which does not.
+    """
+    cfg = localconfig.read()
+    record = Path(cfg["ROOT"]).expanduser() / controllerstate.RECORD
+    record.parent.mkdir(parents=True, exist_ok=True)
+    os.environ["AUTO_RELEASE"] = "off"
+    with record.with_name(".submit.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        got = subprocess.run(
+            ["bash", "-c", state_shell()],
+            cwd=CHECKOUT, capture_output=True, text=True,
+        )  # fmt: skip
+        found = controllerstate.parse(got.stdout or "")
+        if got.returncode or found is None:
+            print(
+                f"not submitted: the run's state is not known: {got.stderr}",
+                file=sys.stderr,
+            )
+            return 1
+        if controllerstate.stage(found) in (
+            *controllerstate.LIVE,
+            "coordinator",
+        ):
+            print("A run of this ROOT is live already: not submitted again.")
+            return 0
+        before = record.read_text() if record.exists() else None
+        controllerstate.write(
+            cfg["ROOT"],
+            "submitted",
+            target=target,
+            runs=os.environ.get("RUNS", "").split(),
+            variant=os.environ.get("VARIANT", ""),
+            checkout=str(CHECKOUT),
+        )
+        code = 1
+        try:
+            if slurm(cfg):
+                code = login_submit(target)
+            else:
+                code = start_coordinator(cfg, target, until_done=True)
+        finally:
+            if code and before is None:
+                record.unlink()
+            elif code and before is not None:
+                record.write_text(before)
+    return code
 
 
 def jobs_can_submit(cfg: Mapping[str, str]) -> bool:
@@ -705,13 +843,17 @@ def clean_markers(
     return None
 
 
-def start_coordinator(cfg: Mapping[str, str], target: str) -> int:
+def start_coordinator(
+    cfg: Mapping[str, str], target: str, until_done: bool = False
+) -> int:
     """Start the run on a host without Slurm: its coordinator, detached.
 
     After the doctor, the runs `FRESH` names move aside (`start_afresh`),
     then `task workflow:run TARGET=<target>` starts in a session of its
     own, logging to `<ROOT>/logs/controller-<time>.log` (`logs` reads
-    it); `stop` ends it after its running tick.
+    it); `stop` ends it after its running tick. With `until_done`, the
+    controller starts in its place, which ends once no work is left
+    (`recorded`).
     """
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
     text, code = doctor.report(doctor.checks())
@@ -724,11 +866,16 @@ def start_coordinator(cfg: Mapping[str, str], target: str) -> int:
     logs = root / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / f"controller-{int(time.time())}.log"
-    print(f"The run's coordinator starts here; its log: {log}")
+    what = "controller" if until_done else "coordinator"
+    print(f"The run's {what} starts here; its log: {log}")
+    command = (
+        [sys.executable, "workflow/scripts/hpc.py", "controller", target]
+        if until_done
+        else ["task", "workflow:run", f"TARGET={target}"]
+    )
     with log.open("w") as out:
         subprocess.Popen(
-            ["task", "workflow:run", f"TARGET={target}"],
-            cwd=CHECKOUT, stdout=out, stderr=subprocess.STDOUT,
+            command, cwd=CHECKOUT, stdout=out, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, start_new_session=True,
         )  # fmt: skip
     return 0
@@ -992,13 +1139,15 @@ def rsync_stamps(host: str, root: str, local: Path, run: str = "") -> list[str]:
     ]
 
 
-def results(run: str = "") -> int:
+def results(run: str = "", checkout: str = "") -> int:
     """Copy what the run on its host keeps into this machine's ROOT.
 
     Run `run`'s alone if given, then the code keys and the runs' links
     with the host's times (`rsync_stamps`), then its checkpoints' staged
-    copies (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
-    here has checkpoints of other settings than the host's (`clashes`).
+    copies (`ENDPOINTS`), which the paper loads, from `checkout` on the
+    host where the run was in another than CLUSTER's (REF). Nothing is
+    copied where a run here has checkpoints of other settings than the
+    host's (`clashes`).
     """
     cfg = localconfig.read()
     host, path = cluster(cfg)
@@ -1028,7 +1177,9 @@ def results(run: str = "") -> int:
         return done.returncode
     staged = CHECKOUT / ENDPOINTS
     staged.mkdir(parents=True, exist_ok=True)
-    return subprocess.run(rsync_staged(host, path, tags, staged)).returncode
+    return subprocess.run(
+        rsync_staged(host, checkout or path, tags, staged)
+    ).returncode
 
 
 def release_command(run: str, ck: str = "", **flags: bool) -> list[str]:
@@ -1310,7 +1461,7 @@ def stop_shell(variant: str = "", everything: bool = False) -> str:
     """
     return on_slurm(
         stop_command(variant, everything),
-        "mkdir -p output && touch output/coordinator.stop",
+        f"mkdir -p output && touch {STOP_FILE}",
     )
 
 
@@ -1493,6 +1644,8 @@ def _options(rest: list[str]) -> argparse.Namespace:
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--yes", action="store_true")
+    # `train`: only where no run is live (workflow/scripts/run_all.py).
+    p.set_defaults(once=False)
     return p.parse_args(rest)
 
 
@@ -1512,6 +1665,20 @@ def config_runs(path: Path | None = None) -> list[str]:
         key = re.match(r"^  ([A-Za-z0-9_.-]+):", line)
         if inside and key:
             names.append(key[1])
+    return names
+
+
+def config_train_runs(path: Path | None = None) -> list[str]:
+    """Return the workflow config's `train_runs`, read as text too."""
+    names, inside = [], False
+    for line in (path or CONFIG).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            inside = line.rstrip() == "train_runs:"
+            continue
+        if inside and (item := re.match(r"^ +- ([A-Za-z0-9_.-]+)", line)):
+            names.append(item[1])
     return names
 
 
@@ -1559,6 +1726,7 @@ def train(o: argparse.Namespace) -> int:
             runs,
             o.parallel_runs,
             o.fresh,
+            o.once,
         )
     given = (
         ("RUNS", runs),
@@ -1611,9 +1779,11 @@ def main(argv: list[str] | None = None) -> int:
     what, rest = (args[0], args[1:]) if args else ("", [])
     target = rest[0] if rest else "finetune"
     if what == "login-submit":
+        if os.environ.pop(ONCE, ""):
+            return submit_once(target)
         return login_submit(target)
     if what == "controller":
-        return controller(target)
+        return recorded(target)
     if what == "runs":
         print(runs_summary(localconfig.read()["ROOT"]))
         return 0
@@ -1644,6 +1814,9 @@ def main(argv: list[str] | None = None) -> int:
     if what == "stop" and o.all and o.variant:
         print("stop takes --all or --variant, not both", file=sys.stderr)
         return 2
+    if what == "dashboard":
+        # Ended by `task workflow:all`, it ends its own server first.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     return commands[what](o)
 
 
