@@ -71,6 +71,11 @@ fi
 cd "$REPO"
 state=$(python3 workflow/flowlib/codestate.py env)
 eval "$state"
+# Chronos-3 where the workflow's jobs read it, unless HF_HOME is given.
+if [ -z "${HF_HOME:-}" ]; then
+  HF_HOME=$(python3 workflow/flowlib/machine.py hf-home)
+  export HF_HOME
+fi
 export HF_HUB_OFFLINE=1
 CORES=${SLURM_CPUS_PER_TASK:-4}
 limit() { if command -v timeout >/dev/null; then timeout "$@"; else "${@:2}"; fi; }

@@ -558,7 +558,8 @@ def main() -> None:
     }
     live = out / "state"
     resume_from(live, args.prev, until)
-    state = fs.load_state(live, model, optimiser, scaler)
+    recipe = {"lora": update.recipe()}
+    state = fs.load_state(live, model, optimiser, scaler, recipe)
     check_start(state, init.get("init_adapter"))
     for group, base_lr in zip(
         optimiser.param_groups,
@@ -579,6 +580,7 @@ def main() -> None:
             "position": 0,
             "start": start,
             "history": [{"step": 0, "held_out_loss": start["loss"]}],
+            "recipe": recipe,
             **init,
         }
         log(f"validation loss at the start {start['loss']:.4f}")

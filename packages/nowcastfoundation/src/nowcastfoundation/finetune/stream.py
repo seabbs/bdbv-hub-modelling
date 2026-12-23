@@ -2861,9 +2861,16 @@ def resume_progress(
 
 
 def load_state(
-    where: Path, model: Any, optimiser: Any, scaler: Any = None
+    where: Path,
+    model: Any,
+    optimiser: Any,
+    scaler: Any = None,
+    recipe: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Load the trainer's saved state into the model and optimiser.
+
+    With a `recipe`, a state saved with another is refused before any of
+    its weights load (`check_recipe`).
 
     If a save stopped between its renames, the last state is in `.old`.
     A gradient `scaler` takes the saved scale if there is one, and
@@ -2876,6 +2883,9 @@ def load_state(
         where = where.with_suffix(".old")
     if not (where / "state.json").exists():
         return None
+    state: dict[str, Any] = json.loads((where / "state.json").read_text())
+    if recipe is not None:
+        check_recipe(state, recipe, where)
     saved = torch.load(where / "adapter.pt", weights_only=True)
     pairs = series_bias.pairs_in(saved)
     check_pairs(model, pairs, where)
@@ -2891,7 +2901,6 @@ def load_state(
         )
     # A state saved without the random state resumes without it.
     load_rng(where)
-    state: dict[str, Any] = json.loads((where / "state.json").read_text())
     return state
 
 
@@ -2924,17 +2933,16 @@ def check_recipe(
     batch, the learning rates, the block limit, the precision); `auto`
     resolves by the device's memory, so a run resumed on another card
     may differ. An entry the state's recipe lacks is refused too, as the
-    state was saved before it was kept. A state saved without a recipe is
-    not checked.
+    state was saved before it was kept, and so is a state with no recipe.
 
     Raises
     ------
     ValueError
         If any realised value differs from the state's or is not in it.
     """
-    saved = (state or {}).get("recipe")
-    if not saved:
+    if state is None:
         return
+    saved = state.get("recipe") or {}
     differ = [
         f"{k} {saved[k]}, not {recipe.get(k)}"
         if k in saved
@@ -3643,7 +3651,6 @@ def _main(root: Path | None = None) -> None:
     }
     consumed = out / "consumed.txt"
     state_dir = out / "state"
-    state = load_state(state_dir, model, optimiser, scaler)
     recipe = {
         "batch_size": args.batch_size,
         "learning_rate": args.learning_rate,
@@ -3653,7 +3660,7 @@ def _main(root: Path | None = None) -> None:
         "lora": update.recipe(),
         **release_recipe(ft.RELEASE_LAYER),
     }
-    check_recipe(state, recipe, state_dir)
+    state = load_state(state_dir, model, optimiser, scaler, recipe)
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,
