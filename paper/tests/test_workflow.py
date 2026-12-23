@@ -118,7 +118,7 @@ def test_development_writes_main_and_si_outputs(development: Path) -> None:
         assert list((development / "tables" / "si").glob(f"{study}-*.csv"))
     assert (development / "tables" / "main" / "synthetic-grid.csv").is_file()
     # The SI includes these whatever the run's studies.
-    for name in ("coupling", "renewal-variants"):
+    for name in ("coupling", "renewal-variants", "mantis-comparison"):
         assert (development / "tables" / "si" / f"{name}.md").is_file()
     # Fair scores are the Ebola study's only.
     assert not (development / "tables" / "main" / "synthetic-joint.md").exists()
@@ -879,3 +879,22 @@ def test_a_development_build_waits_on_an_unselected_ablation(
     for rule in DEV_RULES:
         assert _jobs(log, rule) == 0, rule
     assert "--ablation nobiases:" not in dev.stdout + dev.stderr
+
+
+def test_the_mantis_comparison_is_a_job_for_each_model_and_study(
+    tmp_path: Path,
+) -> None:
+    base, cfg, _ = _ablation_config(tmp_path)
+    models = CONFIG["mantis_comparison"]["models"]
+    for mode in ("development", "paper"):
+        out = _snakemake(mode, "-n", "-p", "--configfile", base, str(cfg))
+        assert out.returncode == 0, out.stderr
+        log = (out.stdout + out.stderr).splitlines()
+        assert _jobs(log, "mantis_weights") == 1
+        assert _jobs(log, "mantis_comparison") == 1
+        # The fine-tuned base run is the only one of the sizes selected.
+        n = 3 * (len(models) + 1)
+        assert _jobs(log, "mantis_forecasts") == n
+        mine = [ln for ln in log if "mantis_comparison.py forecast" in ln]
+        held = [ln for ln in mine if "--held-out" in ln]
+        assert len(held) == (len(models) + 1 if mode == "paper" else 0)
