@@ -10,6 +10,7 @@ import yaml
 
 import app
 import make_examples as me
+import model
 import triangle as tr
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -26,8 +27,12 @@ def test_the_simulated_seed_is_in_no_round_of_the_grid():
     assert base + 100 * 1000 < me.SEED
 
 
-def test_the_german_example_holds_nothing_of_the_held_out_half():
-    text = (me.OUT / "german-hospitalisations.csv").read_text()
+GERMAN = ["german-hospitalisations", "german-states"]
+
+
+@pytest.mark.parametrize("name", GERMAN)
+def test_the_german_examples_hold_nothing_of_the_held_out_half(name):
+    text = (me.OUT / f"{name}.csv").read_text()
     rows = [r.split(",") for r in text.splitlines()[1:]]
     germany = tomllib.loads(
         (ROOT / "packages/nowcastgermany/config/germany.toml").read_text()
@@ -36,8 +41,23 @@ def test_the_german_example_holds_nothing_of_the_held_out_half():
     assert split == me.SPLIT_DATE
     assert max(r[1] for r in rows) == me.GERMAN_DATES[1] < split
     # Nor does the forecast shown, at its longest.
-    end = pd.Timestamp(max(app.OPENING["german-hospitalisations"]))
+    end = pd.Timestamp(max(app.OPENING[name]))
     assert end + pd.Timedelta(weeks=4) < pd.Timestamp(split)
+
+
+def test_the_examples_offer_several_locations():
+    held = {n: tr.look(app.example(n)).places for n in app.EXAMPLES.values()}
+    assert len(held["simulated-places"]) == 6
+    assert len(held["german-hospitalisations"]) == 7
+    assert "All ages" in held["german-hospitalisations"]
+    assert len(held["german-states"]) == 16
+
+
+@pytest.mark.parametrize("name", GERMAN)
+def test_the_german_examples_nowcast_as_far_back_as_their_delays(name):
+    # Reports settle in 43 days, so the lags must not be cut short of that.
+    tri = tr.read(app.example(name), date=min(app.OPENING[name]))
+    assert model._lags(tri, None) > tri.settles
 
 
 @pytest.mark.parametrize("name", list(app.EXAMPLES.values()))

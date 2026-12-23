@@ -123,9 +123,9 @@ def test_a_longest_delay_the_model_cannot_take_says_what_it_can():
     long = slow_reports(200, 1, 5)
     with pytest.raises(tr.SettingError, match="from 1 to 126 days"):
         one(long, ahead=1, size="tiny", delay=127)
-    many = slow_reports(200, 10, 5)
-    with pytest.raises(tr.SettingError, match="from 1 to 49 days"):
-        one(many, ahead=1, size="tiny", delay=50)
+    many = slow_reports(200, 20, 5)
+    with pytest.raises(tr.SettingError, match="from 1 to 100 days"):
+        one(many, ahead=1, size="tiny", delay=101)
 
 
 @pytest.mark.parametrize(

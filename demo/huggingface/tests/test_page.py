@@ -208,7 +208,7 @@ def files(tmp_path_factory):
         "count"
     ].cumsum()
     both.to_csv(folder / "totals.csv", index=False)
-    many = pd.concat([rows.assign(location=f"Area {k:02d}") for k in range(12)])
+    many = pd.concat([rows.assign(location=f"Area {k:02d}") for k in range(22)])
     many[many["report_date"] <= "2026-04-30"].to_csv(
         folder / "many.csv", index=False
     )
@@ -217,7 +217,7 @@ def files(tmp_path_factory):
 
 
 @pytest.mark.parametrize("size", [(1280, 720), (1440, 900)])
-@pytest.mark.parametrize("name", ["daily", "weekly", "German"])
+@pytest.mark.parametrize("name", ["daily", "weekly", "by age", "by state"])
 def test_the_whole_plot_is_on_screen_at_opening(server, browser, size, name):
     page = Page(browser, server[0], size)
     if name != "daily":
@@ -226,7 +226,8 @@ def test_the_whole_plot_is_on_screen_at_opening(server, browser, size, name):
     for part in ("#plot .main-svg >> nth=0", "#results", "#key", "#bar"):
         box = page.page.locator(part).bounding_box()
         assert box["y"] >= 0
-        assert box["y"] + box["height"] <= size[1]
+        # With a little room below.
+        assert box["y"] + box["height"] <= size[1] - 12
         assert box["x"] + box["width"] <= size[0]
     plot = page.page.locator("#plot").bounding_box()
     assert plot["height"] > 0.55 * size[1]
@@ -238,7 +239,7 @@ def test_the_whole_plot_is_on_screen_at_opening(server, browser, size, name):
 
 def test_a_phone_shows_the_controls_then_the_plot_uncut(server, browser):
     page = Page(browser, server[0], (390, 844))
-    page.example("German")
+    page.example("by age")
     wide = "document.documentElement.scrollWidth"
     assert page.page.evaluate(wide) <= 390
     bar = page.page.locator("#bar").bounding_box()
@@ -253,7 +254,7 @@ def test_a_phone_shows_the_controls_then_the_plot_uncut(server, browser):
     [
         ("daily", "25 May 2026", "2026-05-25"),
         ("weekly", "30 May 2026", "2026-05-30"),
-        ("German", "15 Nov 2021", "2021-11-15"),
+        ("by age", "15 Nov 2021", "2021-11-15"),
     ],
 )
 def test_choosing_a_date_draws_it(page, name, date, at):
@@ -346,7 +347,7 @@ def test_the_menus_open_in_full_and_close_on_a_click_away(page):
 
 def test_switching_example_drops_the_choices_of_the_last(page):
     page.pick("#dates", "20 May 2026")
-    page.example("German")
+    page.example("by age")
     assert page.chosen("#dates") == ["6 Oct 2021", "3 Nov 2021", "1 Dec 2021"]
     assert len(page.chosen("#locations")) == 3
     page.drop("#locations", "Age 80+")
@@ -374,7 +375,7 @@ def test_the_last_of_several_quick_changes_wins(page):
 
 
 def test_changing_example_during_a_run_shows_the_last(page):
-    page.example("German")
+    page.example("by age")
     page.pick("#dates", "20 Nov 2021", settle=False)
     page.page.locator("#example input").click()
     page.page.get_by_role("option", name="weekly").click()
@@ -484,18 +485,46 @@ def test_a_file_that_cannot_be_read_says_why_and_keeps_the_plot(page, files):
     assert page.lines() == app.OPENING["simulated-daily"]
 
 
-def test_many_locations_stay_on_screen(page, files):
+def test_locations_are_added_removed_and_chosen_all_at_once(page):
+    page.example("by state")
+    assert page.text("#locations label, #locations .container > span") == (
+        "3 of 16 locations shown"
+    )
+    page.pick("#locations", "Hamburg")
+    assert "Hamburg" in page.chosen("#locations")
+    assert "4 of 16" in page.text("#locations")
+    kept = [r for r in page.quantiles() if r["location"] == "Hamburg"]
+    page.press("Select all")
+    page.settle()
+    assert len(page.chosen("#locations")) == 16
+    assert "16 of 16" in page.text("#locations")
+    # Hiding or showing the others changes nothing.
+    assert [r for r in page.quantiles() if r["location"] == "Hamburg"] == kept
+    bar = page.page.locator("#bar").bounding_box()
+    assert bar["height"] < 110
+    page.press("Clear")
+    page.settle()
+    assert page.chosen("#locations") == []
+    assert "at least one location" in page.said()
+    assert page.drawn()
+    page.pick("#locations", "Berlin")
+    assert page.said() == ""
+
+
+def test_many_locations_of_one_s_own_stay_on_screen(page, files):
     page.press("Use your own data")
     page.upload(files / "many.csv")
-    assert len(page.chosen("#locations")) == 10
+    assert len(page.chosen("#locations")) == 6
     page.press("Use your own data")
     plot = page.page.locator("#plot").bounding_box()
     assert plot["y"] + plot["height"] <= LAPTOP[1]
-    page.pick("#locations", "Area 11")
-    assert "at most 10 locations" in page.said()
+    page.press("Select all")
+    page.settle()
+    assert len(page.chosen("#locations")) == 20
+    page.pick("#locations", "Area 21")
+    assert "at most 20 locations" in page.said()
     page.drop("#locations", "Area 00")
     assert page.said() == ""
-    assert "Area 11" in page.chosen("#locations")
 
 
 def test_pasted_data_and_the_template_are_read(page, tmp_path):

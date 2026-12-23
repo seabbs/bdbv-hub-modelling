@@ -298,12 +298,12 @@ def many(n):
 
 
 def test_a_file_over_the_location_limit_is_read_for_those_chosen():
-    text = many(12)
+    text = many(22)
     # The first ten until others are chosen.
-    assert tr.read(text).places == [f"P{k:02d}" for k in range(10)]
+    assert tr.read(text).places == [f"P{k:02d}" for k in range(20)]
     assert tr.read(text, places=["P11", "P02"]).places == ["P02", "P11"]
-    with pytest.raises(tr.SettingError, match="at most 10"):
-        tr.read(text, places=[f"P{k:02d}" for k in range(11)])
+    with pytest.raises(tr.SettingError, match="at most 20"):
+        tr.read(text, places=[f"P{k:02d}" for k in range(21)])
 
 
 def test_choosing_fewer_locations_in_the_limit_still_reads_them_all():
@@ -317,7 +317,7 @@ def test_choosing_fewer_locations_in_the_limit_still_reads_them_all():
 
 
 def test_what_was_loaded_says_what_can_be_chosen():
-    has = tr.look(many(12))
+    has = tr.look(many(22))
     assert has.step == "day"
     assert len(has.places) == 12
     # Every report date with ten days up to it.

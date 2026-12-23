@@ -232,7 +232,7 @@ def test_the_locations_chosen_are_those_shown(ran):
         ({"dates": [f"2026-05-0{d}" for d in range(1, 8)]}, "at most 6"),
         ({"dates": ["2027-01-01"]}, "13 August 2026"),
         ({"places": []}, "at least one location"),
-        ({"places": [f"P{k}" for k in range(11)]}, "at most 10"),
+        ({"places": [f"P{k}" for k in range(21)]}, "at most 20"),
         ({"weeks": 5}, "from 1 to 4 weeks"),
         ({"weeks": None}, "from 1 to 4 weeks"),
         ({"delay": "1.5"}, "whole number"),
@@ -305,13 +305,36 @@ def test_more_locations_than_the_limit_are_offered_not_refused():
     text = "\n".join(
         [
             f"{head},location",
-            *(f"{r},P{k:02d}" for k in range(12) for r in rows),
+            *(f"{r},P{k:02d}" for k in range(22) for r in rows),
         ]
     )
     _, places, *_, said = app.settle(text, app.NEW, None, None, None, None)
-    assert len(places["choices"]) == 12
-    assert len(places["value"]) == 10
-    assert "12 locations" in said
+    assert len(places["choices"]) == 22
+    assert places["value"] == [f"P{k:02d}" for k in range(app.OPEN_PLACES)]
+    assert places["label"] == "6 of 22 locations shown"
+    assert "22 locations" in said
+
+
+def test_every_location_can_be_chosen_or_cleared_at_once():
+    offered = app.everywhere("german-states", app.NEW)
+    assert len(offered["value"]) == 16
+    label = app.counted("german-states", app.NEW, offered["value"])["label"]
+    assert label == "16 of 16 locations shown"
+    assert app.counted(DAILY, app.NEW, ["All"])["label"] == "One location"
+
+
+def test_the_colours_are_one_bird_s():
+    import chart
+
+    # birdcolors 1.0.1's Blue_Pitta, in its order.
+    assert (
+        *("#2D43AB", "#EFCC48", "#E2682A"),
+        *("#D4301F", "#866929", "#070708"),
+    ) == chart.BLUE_PITTA
+    used = {chart.NOWCAST, chart.FORECAST, chart.INK, chart.ALERT}
+    assert used <= set(chart.BLUE_PITTA)
+    readme = (Path(app.__file__).parent / "README.md").read_text()
+    assert "birdcolors" in readme
 
 
 def test_the_template_is_in_the_format_read():
