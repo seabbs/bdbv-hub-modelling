@@ -152,3 +152,52 @@ def test_a_start_waits_for_the_run_s_selection(train, tmp_path):
     (run / "selected.json").unlink()
     with pytest.raises(FileNotFoundError, match="no checkpoint selected"):
         train(tmp_path / "tuned", 1000, "--start-from", run)
+
+
+BIAS = "adapter_model.safetensors"
+
+
+def _biases(where):
+    """Return a checkpoint's series bias tensors, by name."""
+    from safetensors.torch import load_file
+
+    weights = load_file(str(where / "finetuned-ckpt" / BIAS))
+    return {k: v for k, v in weights.items() if series_bias.BIAS_MODULE in k}
+
+
+def _per_head(where):
+    """Rewrite a checkpoint's biases as one value per layer and head."""
+    from safetensors.torch import load_file, save_file
+
+    path = str(where / "finetuned-ckpt" / BIAS)
+    heads = tiny_model(aggregation=True).config.num_heads
+    step = 0.01 * torch.arange(heads)
+    weights = load_file(path)
+    for name in _biases(where):
+        weights[name] = weights[name][:, None] + step
+    save_file(weights, path, metadata={"format": "pt"})
+
+
+@pytest.mark.parametrize("per_head", [False, True])
+def test_a_start_loads_biases_by_layer_or_by_layer_and_head(
+    train, tmp_path, per_head
+):
+    run = _finetuned(tmp_path / "finetuned")
+    if per_head:
+        _per_head(run / "n200")
+    start = _biases(run / "n200")
+    assert start
+    assert {v.ndim for v in start.values()} == {1 + per_head}
+    if per_head and not hasattr(series_bias, "adapter_per_head"):
+        # A model with one bias per layer stops on them, never averages.
+        with pytest.raises((RuntimeError, ValueError), match="size mismatch"):
+            train(tmp_path / "tuned", 1000, "--start-from", run)
+        return
+    got = _biases(train(tmp_path / "tuned", 1000, "--start-from", run))
+    assert got.keys() == start.keys()
+    for name, value in start.items():
+        # A model with a bias per head starts each at a shared value.
+        wide = value if got[name].ndim == value.ndim else value[:, None]
+        assert got[name].shape[: value.ndim] == value.shape
+        # Two short steps move them little from where they started.
+        assert torch.allclose(got[name], wide.expand_as(got[name]), atol=5e-3)
