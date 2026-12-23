@@ -992,6 +992,10 @@ It looks at how the run stands where it lives, and does what is left.
   A finished run of other `RUNS` or another `VARIANT` counts as not started.
   A finished run at another commit counts as finished: it names the commit, and `RESTART=1` trains what the new code asks for.
 - `ROOT=<folder>` is the run's folder where it lives.
+  From a host its results come home to a folder of their own, beside this machine's `ROOT` (`<ROOT>-<folder's name>-<key>`), and the paper is built from it.
+  So a run never meets one of the same name kept here, and what the paper made from that one stays too.
+  Only the rendered paper is shared: `paper/build/`, `paper/main.*`, `paper/si.*` and `docs/paper/` hold the last paper built.
+  `task paper` then builds this machine's own again.
   Give it again on each call: without it the command looks at the `ROOT` that host's `config/local.env` sets.
 - `FRESH` moves training aside, so give it to `task workflow:train` first.
 - It reads no held-out data and uploads nothing.
@@ -1037,6 +1041,7 @@ There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a
 Until the reference unit is made, the German study runs on dummy data, as its randomwalknowcast is the German baseline.
 A run on one machine holds its jobs to the machine's memory budget when the command line gives none (`flowlib.machine.pool_mem_mb`), so German scoring shards that each want most of it run one at a time.
 It never overwrites a newer file here but a key's or a link, deletes nothing, and it stops, naming the run, where a run here has checkpoints of other settings than the host's.
+With `ROOT=<folder>` it goes into a folder of that ROOT's own instead (see [From training to the paper](#from-training-to-the-paper)), and nothing kept here is touched.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
