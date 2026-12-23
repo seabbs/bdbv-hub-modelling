@@ -7,7 +7,7 @@ The CI workflows and the Snakemake rules run the package through the `bdbvhub` c
 - [Submit to the BDBV hub](https://github.com/seabbs/bdbv-hub-modelling/blob/main/.github/workflows/submit.yml) reaches the rest of the repository only through the `bdbvhub` command.
 - [Site](https://github.com/seabbs/bdbv-hub-modelling/blob/main/.github/workflows/pages.yml) loads the stored fits, compares them with the hub's forecasts and builds the hub pages of the docs site (`bdbvhub fit-store load`, `bdbvhub compare-hub`, `bdbvhub report`).
 
-In the [workflow](https://github.com/seabbs/bdbv-hub-modelling/tree/main/workflow), the `hub_data`, `hub_comparison`, `rt_check`, `this_round`, `ft_check_forecast` and `ft_check_page` rules call it, as does `ablation_forecast`.
+In the [workflow](https://github.com/seabbs/bdbv-hub-modelling/tree/main/workflow), the `hub_data`, `hub_comparison`, `rt_check`, `this_round`, `ft_check_forecast`, `ft_check_scores` and `ft_check_page` rules call it, as does `ablation_forecast`.
 The paper's workflow reads the hub's releases with `bdbvhub data`.
 
 How a week's submission runs is on the main site: [Submission workflow](https://samabbott.co.uk/bdbv-hub-modelling/submission/workflow/).
