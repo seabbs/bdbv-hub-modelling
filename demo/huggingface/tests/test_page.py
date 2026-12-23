@@ -535,6 +535,16 @@ def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
         assert box["height"] < 170
 
 
+def test_the_open_own_data_panel_pushes_the_rest_down(page):
+    page.press("Use your own data")
+    page.page.wait_for_timeout(500)
+    below = page.page.get_by_role("button", name="About these results")
+    top = below.bounding_box()["y"]
+    for part in ("#key", "#results"):
+        box = page.page.locator(part).bounding_box()
+        assert box["y"] + box["height"] <= top
+
+
 def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):
     page.press("Use your own data")
     assert page.page.get_by_text("could identify anyone").first.is_visible()
