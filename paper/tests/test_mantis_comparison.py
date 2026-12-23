@@ -72,8 +72,7 @@ def test_no_forecasts_leave_a_note_in_place_of_the_table(
     out = tmp_path / "scores.csv"
     monkeypatch.setattr(
         "sys.argv",
-        ["mantis_comparison.py", "score", "--out", str(out)]
-        + ["--table", str(table)],
+        [str(SCRIPT), "score", "--out", str(out), "--table", str(table)],
     )
     script.main()
     assert table.read_text() == script.WAITING
