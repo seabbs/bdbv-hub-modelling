@@ -136,9 +136,11 @@ def test_an_upload_needs_the_media_and_a_token(tmp_path, monkeypatch):
     assert sent == [(out, "seabbs/chronos-3-nowcast", "t")]
 
 
-def test_the_video_is_uploaded_where_the_readmes_link_it():
-    for path in (ROOT / "README.md", DEMO / "README.md"):
-        text = path.read_text()
-        assert f"spaces/{release.SPACE}/resolve/main/media/" in text
-        linked = set(re.findall(r"main/(\S+?\.mp4)", text))
-        assert linked <= set(release.MEDIA)
+def test_the_video_is_uploaded_where_the_site_and_the_cards_find_it():
+    site = (ROOT / "docs/hooks/demo_video.py").read_text()
+    cards = ROOT / "packages/nowcastfoundation/src/nowcastfoundation"
+    assert f"spaces/{release.SPACE}/resolve/main/media/" in site
+    for text in (site, (cards / "modelcard.py").read_text()):
+        linked = set(re.findall(r"nowcast-demo\.(?:mp4|png)", text))
+        assert linked
+        assert linked <= {Path(name).name for name in release.MEDIA}
