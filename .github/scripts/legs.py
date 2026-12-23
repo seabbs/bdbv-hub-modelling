@@ -3,11 +3,11 @@
 Each package's job runs its own `packages/<name>/tests`; the root
 `tests/` (workflow, repo and cross-package checks) runs in integration.
 A change runs the jobs of the packages whose source it touches and of
-every package that imports one of them (declared dependencies and the
-import-linter contract's listed upward imports), so each change is
-checked by every package's tests that can see it. A changed test runs
-its own package's job only. A change to the shared test setup or the
-lock file runs every job.
+every package that imports one of them (declared dependencies, extras
+included, and the import-linter contract's listed upward imports), so
+each change is checked by every package's tests that can see it. A
+changed test runs its own package's job only. A change to the shared
+test setup or the lock file runs every job.
 
 Usage: git diff --name-only ... | python .github/scripts/legs.py
            (a JSON list of packages)
@@ -19,6 +19,7 @@ import json
 import re
 import sys
 import tomllib
+from itertools import chain
 from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
@@ -54,7 +55,8 @@ def importers() -> dict[str, set[str]]:
         project = tomllib.loads(
             (ROOT / "packages" / name / "pyproject.toml").read_text()
         )["project"]
-        for dep in project["dependencies"]:
+        extras = project.get("optional-dependencies", {}).values()
+        for dep in chain(project["dependencies"], *extras):
             dep_name = re.split(r"[\[<>=; ]", dep, maxsplit=1)[0]
             if dep_name in out:
                 out[dep_name].add(name)

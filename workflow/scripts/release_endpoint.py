@@ -31,20 +31,20 @@ calls this.
 `hf` builds RUN's reported checkpoint's Hugging Face Hub repository,
 `<checkpoint>/huggingface/` (`release_hf`): the adapter, its settings,
 `sha256sums.txt` and the model card. Unless `--dry-run`, it uploads it to
-`[huggingface] repo` in packages/nowcastfoundation/config/finetune.toml
-as the revision tagged with the checkpoint's spec, with the token in
-`HF_TOKEN`.
+the repository of its Chronos-3 size (`[huggingface.<size>] repo` in
+packages/nowcastfoundation/config/finetune.toml) as the revision tagged
+with the checkpoint's spec, with the token in `HF_TOKEN` or the one
+`hf auth login` stored. `--card-only` (CARD_ONLY=1) changes the card of
+the published revision alone.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -56,16 +56,13 @@ import pandas as pd  # noqa: E402
 from flowlib import grids, localconfig, runs, segments, zenodo  # noqa: E402
 
 from nowcastfoundation import hubpublish, selection  # noqa: E402
-from nowcastfoundation.finetune import realdata  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
-from nowcastfoundation.forecaster import checkpoint_spec  # noqa: E402
+from nowcastfoundation.forecaster import (  # noqa: E402
+    FINETUNED_CONFIG,
+    checkpoint_spec,
+)
 from nowcastfoundation.modelcard import citation_bibtex  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
-
-FINETUNE_CONFIG = (
-    ROOT / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
-)
-"""Where the Hub repository is set (`[huggingface] repo`)."""
 
 
 def _config() -> dict:
@@ -168,46 +165,47 @@ def auto_release(
 def release_hf(
     where: Path,
     *,
-    repo: str,
     dry_run: bool,
     scores: Path | None = None,
     checkpoints_doi: str = "",
+    dataset: str = "",
+    card_only: bool = False,
 ) -> dict[str, Any]:
     """Build staged checkpoint `where`'s Hub repository and upload it.
 
     The folder `<where>/huggingface` holds the adapter (its series biases
     are in its weights), `settings.json`, `sha256sums.txt` and the model
     card (`nowcastfoundation.hubpublish.build_folder`). Unless a dry run,
-    it is uploaded to `repo` as the revision tagged with the checkpoint's
-    spec (`hubpublish.upload`), with the token from `hubpublish.
-    HF_TOKEN_ENV`, which is never written out. A real-data checkpoint is
-    refused, as the card describes one trained on simulations.
+    it is uploaded to its size's repository (`hubpublish.repository`) as
+    the revision tagged with the checkpoint's spec (`hubpublish.upload`),
+    with the token of `hubpublish.hub_token`, which is never written
+    out. With `card_only` the card alone is uploaded, to a repository that
+    holds that revision (`hubpublish.refresh_card`). A real-data
+    checkpoint is refused (`hubpublish.refuse_real`).
 
     Returns
     -------
     dict
-        The folder, the tag, the settings hash and whether it was a dry
-        run; for an upload also the repository and the commit.
+        The folder, the tag, the settings hash, the repository and whether
+        it was a dry run; for an upload also the commit (`revision`, or
+        `card_revision` for the card alone).
     """
     settings = json.loads((where / "settings.json").read_text())
-    if realdata.is_real(settings):
-        raise SystemExit(
-            f"{where} was trained on real data alone; the Hub card describes "
-            "a checkpoint trained on simulations, so it is not released there."
-        )
+    try:
+        hubpublish.refuse_real(settings)
+    except ValueError as err:
+        raise SystemExit(f"{where}: {err}") from err
+    repo = hubpublish.repository(settings)
     token = ""
     if not dry_run:
         if not repo:
             raise SystemExit(
-                "No Hub repository: set [huggingface] repo in "
-                f"{FINETUNE_CONFIG.relative_to(ROOT)}, or pass DRY_RUN=1."
+                f"No Hub repository: set [huggingface.{settings.get('size')}]"
+                f" repo in {FINETUNED_CONFIG}, or pass DRY_RUN=1."
             )
-        token = os.environ.get(hubpublish.HF_TOKEN_ENV, "")
+        token = hubpublish.hub_token()
         if not token:
-            raise SystemExit(
-                f"Set {hubpublish.HF_TOKEN_ENV} to a Hub token with write "
-                "access to upload, or pass DRY_RUN=1."
-            )
+            raise SystemExit(f"{hubpublish.NO_TOKEN}, or pass DRY_RUN=1.")
     citation = ROOT / "CITATION.cff"
     folder = hubpublish.build_folder(
         where,
@@ -215,26 +213,23 @@ def release_hf(
         pd.read_csv(scores) if scores else None,
         citation_bibtex(citation) if citation.is_file() else "",
         checkpoints_doi,
+        dataset,
     )
     tag = checkpoint_spec(settings)
     record: dict[str, Any] = {
         "folder": str(folder),
         "tag": tag,
         "hash": settings["hash"],
+        "repo": repo,
         "dry_run": dry_run,
     }
-    if not dry_run:
-        record |= {
-            "repo": repo,
-            "revision": hubpublish.upload(folder, repo, tag, token),
-        }
+    if not dry_run and card_only:
+        record["card_revision"] = hubpublish.refresh_card(
+            folder, repo, tag, token
+        )
+    elif not dry_run:
+        record["revision"] = hubpublish.upload(folder, repo, tag, token)
     return record
-
-
-def _hf_repo() -> str:
-    """Return the Hub repository, `[huggingface] repo` in finetune.toml."""
-    conf = tomllib.loads(FINETUNE_CONFIG.read_text())
-    return str(conf.get("huggingface", {}).get("repo", ""))
 
 
 def _release_hf(args: argparse.Namespace) -> int:
@@ -248,16 +243,21 @@ def _release_hf(args: argparse.Namespace) -> int:
     scores = hf.get("scores") or None
     record = release_hf(
         where,
-        repo=_hf_repo(),
         dry_run=args.dry_run,
         scores=Path(scores) if scores else None,
         checkpoints_doi=zenodo.concept_doi("checkpoints"),
+        dataset=hf.get("dataset", ""),
+        card_only=args.card_only,
     )
     print(json.dumps(record))
     if args.dry_run:
-        print(f"dry run: {record['folder']} built, nothing uploaded")
+        print(
+            f"dry run: {record['folder']} built for {record['repo']}, "
+            "nothing uploaded"
+        )
     else:
-        print(f"{record['tag']} uploaded to {record['repo']}")
+        what = "the card of " if args.card_only else ""
+        print(f"{what}{record['tag']} uploaded to {record['repo']}")
     return 0
 
 
@@ -335,6 +335,11 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--card-only",
+        action="store_true",
+        help="hf: replace the published revision's card, nothing else",
+    )
     # `auto`: the AUTO_RELEASE mode, and the record it writes.
     parser.add_argument("--mode", default="off")
     parser.add_argument("--out", type=Path)

@@ -17,7 +17,7 @@ dependencies = [
   "nowcastutils",
   "nowcasteval",
   "nowcastbaselines",
-  "nowcastfoundation",
+  "nowcastfoundation[train]",
   "nowcastrenewal",
   "nowcastgermany",
   "nowcastbdbv",

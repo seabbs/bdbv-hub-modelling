@@ -5,7 +5,7 @@ description = "Foundation-model nowcasts and forecasts: Chronos-3 forecasters, f
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Sam Abbott", email = "sam.abbott@lshtm.ac.uk" }]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 # Chronos-3, torch, peft and safetensors are imported by `forecaster`,
 # `series_bias` and `checkpoint` but stay in the workspace's `chronos`
 # dependency group, so the runtime export every fit key holds leaves them
@@ -17,8 +17,14 @@ dependencies = [
   "pyyaml>=6",
   "scipy>=1.11,<2",
   "nowcastutils",
-  "nowcasteval",
   "nowcastbaselines",
+]
+
+[project.optional-dependencies]
+# What simulating, training and the checkpoint pages need as well, on
+# Python 3.13, PyRenew's own minimum. The workspace installs it.
+train = [
+  "nowcasteval",
   "nowcastrenewal[model]",
 ]
 

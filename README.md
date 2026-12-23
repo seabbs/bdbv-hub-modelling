@@ -157,3 +157,4 @@ The views expressed are those of the author(s) and not necessarily those of the 
 ## Licence
 
 The code is under the MIT licence, see [LICENSE](LICENSE).
+The [fine-tuned models and simulated outbreaks](https://samabbott.co.uk/bdbv-hub-modelling/foundation/#use-the-models-and-data) on the Hugging Face Hub are under Apache-2.0 and CC-BY-4.0.
