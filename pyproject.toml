@@ -1,6 +1,6 @@
 [project]
 name = "bdbv-hub-modelling"
-version = "0.1.0"
+version = "0.2.0"
 description = "Renewal-model nowcasts and forecasts for the BDBV Modeling Hub, with data tools and a backtest harness"
 readme = "README.md"
 license = "MIT"
