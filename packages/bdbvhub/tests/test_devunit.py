@@ -8,6 +8,7 @@ later.
 """
 
 import gzip
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -734,3 +735,51 @@ def test_a_release_with_no_truth_yet_stores_its_forecasts_alone(
     got = fs.score_folder(checkpoints["n100"], FIXTURE_DATA, late)
     assert not len(got["scores"])
     assert len(got["forecasts"])
+
+
+@pytest.mark.parametrize("origins", [None, ["2026-10-24"]])
+def test_the_check_page_stops_where_two_models_gave_the_same_draws(
+    scored, tmp_path, origins
+):
+    # A checkpoint that loaded another model's weights gives its draws, at
+    # every release or at one. The page reads the stored scores alone.
+    from bdbvhub.reporting import ftcheck_report as page
+    from bdbvhub.reporting import ftcheck_scores as fs
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    refs, checkpoints, config = scored
+    walk = ReleaseForecasts.read([refs[0]])
+    own = ReleaseForecasts.read([checkpoints["n100"]])
+    here = own.samples["origin"].isin(origins or set(own.samples["origin"]))
+    own.samples.loc[here, "value"] = walk.samples.loc[here, "value"]
+    twin = tmp_path / "twin"
+    own.write(twin)
+    files = [
+        fs.store(f, FIXTURE_DATA, tmp_path / f"{f.name}.pkl.gz", config)
+        for f in (*refs, twin)
+    ]
+    shutil.rmtree(twin)
+    first = origins[0] if origins else "2026-10-17"
+    with pytest.raises(
+        ValueError,
+        match=f"randomwalknowcast and foundation gave identical .*{first}",
+    ):
+        page.skill_tables(files, FIXTURE_DATA, "randomwalknowcast")
+
+
+def test_a_model_s_draws_digest_is_of_their_values_in_order(scored):
+    from bdbvhub.reporting import ftcheck_scores as fs
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    samples = ReleaseForecasts.read([scored[1]["n100"]]).samples
+    one = fs.draw_digests(samples)
+    assert list(one.columns) == ["model", "origin", "draws"]
+    assert len(one) == samples["origin"].nunique() == one["draws"].nunique()
+    # Not of the model's name, nor of whole counts kept as integers.
+    other = fs.draw_digests(
+        samples.assign(model="b", value=samples["value"].astype(int))
+    )
+    assert list(other["draws"]) == list(one["draws"])
+    moved = samples.copy()
+    moved.loc[0, "value"] += 1
+    assert (fs.draw_digests(moved)["draws"] != one["draws"]).sum() == 1
