@@ -1,7 +1,5 @@
 """Lay a music track under a finished video.
 
-    python video/music.py VIDEO TRACK OUT
-
 The video's picture is copied as it is. The track is trimmed to its
 length, or repeated to fill it, and is quiet: `LOUDNESS`, with a fade at
 each end.
@@ -9,12 +7,15 @@ each end.
 
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import imageio_ffmpeg
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+CREDIT = "Music: Celtic Rhythm by Sascha Ende, CC BY 4.0"
+"""The track's credit on the last card. Change it, and the full credit in
+`docs/demo.md`, with the track."""
+
 LOUDNESS = -20.0
 """The track's integrated loudness, in LUFS."""
 
@@ -44,7 +45,3 @@ def lay(video: Path, track: Path, out: Path) -> None:
     command += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     command += ["-t", str(seconds), "-movflags", "+faststart", str(out)]
     subprocess.run(command, check=True)
-
-
-if __name__ == "__main__":
-    lay(*map(Path, sys.argv[1:4]))

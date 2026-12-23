@@ -6,9 +6,10 @@ Serves the page, drives it in Chromium and writes `nowcast-demo.mp4`,
 `nowcast-demo-loop.gif` and `nowcast-demo-still.png`. Every frame is a
 screenshot of the page: the pointer and captions are added after, and
 waits for the models are cut. Every caption stays for the time `needed`
-gives a slow reader. With a track, `nowcast-demo-music.mp4` is the video
-with it laid under. Read the captions against the new scores,
-which it prints, before using a recording: they say what the plots show.
+gives a slow reader. With a track, the video has it laid under and its
+credit on the last card, and `nowcast-demo-silent.mp4` has neither. Read
+the captions against the new scores, which it prints, before using a
+recording: they say what the plots show.
 """
 
 import io
@@ -33,6 +34,7 @@ import music
 from score import NAMES
 
 NAME = "nowcast-demo"
+SUNG = f"{NAME}-credited"
 PORT = "7893"
 FPS = 30
 SCALE = 1.25
@@ -63,7 +65,7 @@ CLOSING = (
     (345, 58, "white", "Try the demo, or download"),
     (415, 58, "white", "the model and use it yourself"),
     (512, 46, "white", ADDRESS),
-    (585, 40, "white", "We are still improving it."),
+    (585, 40, "white", "We are still working on it."),
     (685, 34, "#c9ccd3", "Building general-purpose foundation models?"),
     (733, 34, "#c9ccd3", "We would love to hear from you."),
 )
@@ -120,7 +122,7 @@ def captioned(image: Image.Image, text: str) -> Image.Image:
 class Film:
     """A page being recorded."""
 
-    def __init__(self, page: Page, out: Path) -> None:
+    def __init__(self, page: Page, out: Path, *more: str) -> None:
         self.page = page
         self.out = out
         self.pointer = (640.0, 420.0)
@@ -138,14 +140,29 @@ class Film:
         command += ["-c:v", "libx264", "-preset", "slow", "-crf", "17"]
         command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
         command += ["-vf", "scale=out_color_matrix=bt709:out_range=tv"]
-        command += ["-colorspace", "bt709", str(out / f"{NAME}.mp4")]
-        self.ffmpeg = subprocess.Popen(command, stdin=subprocess.PIPE)
+        command += ["-colorspace", "bt709"]
+        self.takes = [
+            subprocess.Popen(
+                [*command, str(out / f"{name}.mp4")], stdin=subprocess.PIPE
+            )
+            for name in (NAME, *more)
+        ]
 
-    def write(self, image: Image.Image) -> None:
-        """Add one frame."""
-        assert self.ffmpeg.stdin is not None
-        self.ffmpeg.stdin.write(image.tobytes())
+    def write(self, *images: Image.Image) -> None:
+        """Add one frame, the last image to every take left."""
+        for k, take in enumerate(self.takes):
+            assert take.stdin is not None
+            take.stdin.write(images[min(k, len(images) - 1)].tobytes())
         self.frames += 1
+
+    def close(self) -> None:
+        """Finish every take."""
+        for take in self.takes:
+            assert take.stdin is not None
+            take.stdin.close()
+        ends = [take.wait() for take in self.takes]
+        if any(ends):
+            raise SystemExit("ffmpeg failed.")
 
     def shot(self) -> Image.Image:
         """Return the page as it is."""
@@ -289,13 +306,16 @@ class Film:
         self.shown.append(Shown(self.caption, self.look, seconds, after))
         print(f"{self.since / FPS:6.1f}s {seconds:5.1f}s  {self.caption}")
 
-    def card(self, image: Image.Image, text: str, least: float) -> None:
-        """Show a card in place of the page, for its text's time."""
+    def card(self, text: str, least: float, *images: Image.Image) -> None:
+        """Show a card in place of the page, for its text's time.
+
+        Each take has its own of the images, as `write` gives them.
+        """
         self.finish()
         self.caption, self.look = text, False
         self.since = self.changed = self.frames
         for _ in range(round(max(least, needed(text, False)) * FPS)):
-            self.write(image)
+            self.write(*images)
         self.note()
         self.caption = ""
 
@@ -321,8 +341,10 @@ def opening() -> Image.Image:
     return image
 
 
-def closing() -> Image.Image:
+def closing(credit: str = "") -> Image.Image:
     """Return the last card: where to try the demo, with its QR code.
+
+    `credit` is a small line below, for the music.
 
     It is all in the middle half, clear of a phone player's controls.
     """
@@ -330,6 +352,10 @@ def closing() -> Image.Image:
     draw = ImageDraw.Draw(image)
     for y, size, fill, line in CLOSING:
         draw.text((120, y), line, font=font(size), fill=fill, anchor="lm")
+    if credit:
+        draw.text(
+            (120, 812), credit, font=font(28), fill="#c9ccd3", anchor="lm"
+        )
     code = io.BytesIO()
     # Four light modules on each side, the whole quiet zone.
     made = segno.make(f"https://{ADDRESS}", error="m", micro=False)
@@ -367,7 +393,7 @@ def story(film: Film) -> dict[str, Image.Image]:
     options.click()
     time.sleep(1.2)
 
-    film.card(opening(), " ".join(OPENING), FIRST_CARD)
+    film.card(" ".join(OPENING), FIRST_CARD, opening())
     kept = {"complete": film.view()}
     film.say(LOW)
     film.say(FIRST)
@@ -417,9 +443,12 @@ def story(film: Film) -> dict[str, Image.Image]:
     with page.expect_download():
         film.button("Download a template")
     film.live(1.8)
-    last = closing()
-    last.save(film.out / f"{NAME}-closing.png")
-    film.card(last, " ".join(line for *_, line in CLOSING), LAST_CARD)
+    cards = [closing()]
+    if len(film.takes) > 1:
+        cards.append(closing(music.CREDIT))
+    cards[-1].save(film.out / f"{NAME}-closing.png")
+    said = " ".join(line for *_, line in CLOSING)
+    film.card(said, LAST_CARD, *cards)
     return kept
 
 
@@ -497,17 +526,17 @@ def main(out: Path, track: Path | None = None) -> None:
                 SCREEN,
             )
             time.sleep(4)
-            film = Film(page, out)
+            film = Film(page, out, *([SUNG] if track else []))
             kept = story(film)
-            assert film.ffmpeg.stdin is not None
-            film.ffmpeg.stdin.close()
-            if film.ffmpeg.wait():
-                raise SystemExit("ffmpeg failed.")
+            film.close()
         stills(kept, film)
         length = film.frames / FPS
         print(f"{length:.1f}s, with {film.cut:.1f}s of waiting cut")
         if track:
-            music.lay(out / f"{NAME}.mp4", track, out / f"{NAME}-music.mp4")
+            silent = (out / f"{NAME}.mp4").rename(out / f"{NAME}-silent.mp4")
+            credited = out / f"{SUNG}.mp4"
+            music.lay(credited, track, silent.with_name(f"{NAME}.mp4"))
+            credited.unlink()
         if length > LONGEST:
             raise SystemExit(f"The video is over {LONGEST} s.")
     finally:

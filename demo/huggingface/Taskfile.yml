@@ -58,7 +58,7 @@ tasks:
       - .venv/bin/python -m pytest -q -m slow tests/test_model.py
 
   record:
-    desc: "Record the demo's video, loop and still into OUT (output/demo-recording by default) from the page as it is, with the track AUDIO laid under a copy of the video if given"
+    desc: "Record the demo's video, loop and still into OUT (output/demo-recording by default) from the page as it is, with the track AUDIO under the video if given, and a copy without"
     deps: [setup]
     vars:
       OUT: '{{.OUT | default (printf "%s/output/demo-recording" .ROOT_DIR)}}'
