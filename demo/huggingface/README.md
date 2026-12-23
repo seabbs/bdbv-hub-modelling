@@ -47,7 +47,7 @@ task -d demo/huggingface setup
 task -d demo/huggingface run
 ```
 
-Then open <http://localhost:7860>.
+Then open the address it prints.
 Each model downloads when first used, about 140 MB for both.
 
 ## Checks shown
