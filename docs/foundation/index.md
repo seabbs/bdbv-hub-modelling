@@ -27,6 +27,7 @@ The fine-tuned models and the simulated outbreaks are on the Hugging Face Hub, f
 |---|---|---|
 | Tiny model | [chronos-3-tiny-nowcast](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) | Apache-2.0 |
 | Mini model | [chronos-3-mini-nowcast](https://huggingface.co/seabbs/chronos-3-mini-nowcast) | Apache-2.0 |
+| Base model | [chronos-3-base-nowcast](https://huggingface.co/seabbs/chronos-3-base-nowcast) | Apache-2.0 |
 | Simulated outbreaks | [simulated-outbreak-reporting](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) | CC-BY-4.0 |
 | Demo of both models | [chronos-3-nowcast](https://huggingface.co/spaces/seabbs/chronos-3-nowcast) | MIT |
 
@@ -51,7 +52,7 @@ forecast = checkpoints.forecast_triangle(triangle, horizon=2, model=model)
 
 ## Run the demo
 
-The demo is a web page that nowcasts and forecasts example data or your own reporting triangle with the tiny and mini models.
+The demo is a web page that nowcasts and forecasts example data or your own reporting triangle with the tiny, mini and base models.
 It runs on your own computer and needs only [uv](https://docs.astral.sh/uv/getting-started/installation/), with no clone and no GPU:
 
 ```sh

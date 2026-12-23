@@ -183,9 +183,9 @@ def test_a_missing_evaluation_says_so() -> None:
         evaluation=mc.CardEvaluation(),
         citation="",
     )
-    # The validation loss and the 7-day check; the scores say so themselves.
+    # The validation loss and the 7-day check.
     assert card.count(mc.NOT_EVALUATED) == 2
-    assert "This checkpoint has no scores on real data." in card
+    assert "**Real data:** not scored yet." in card
     assert "## Citation" not in card
 
 
@@ -216,58 +216,36 @@ def test_the_citation_is_the_repository_s() -> None:
     assert "Abbott, Sam" in bib
 
 
-def _section(card: str) -> str:
-    return card.split("### Scores on real data", 1)[1].split("\n## ", 1)[0]
+def _results(card: str) -> str:
+    return card.split("## Results", 1)[1].split("\n## ", 1)[0]
 
 
-def test_the_card_gives_nowcasts_and_forecasts_apart() -> None:
-    section = _section(_card())
-    nowcasts, forecasts = section.split("#### Nowcasts")[1].split(
-        "#### Forecasts"
-    )
-    assert "| Germany | National | 80 | 1.58 | 1.56 | 0.45 | 0.43 |" in nowcasts
-    assert "| Germany | National | 80 | 0.95 | 1.03 | 0.73 | 1.20 |" in (
-        forecasts
-    )
-    assert "80 dates of German hospitalisations." in section
+def test_the_results_are_early_and_point_to_the_paper() -> None:
+    results = _results(_card())
+    assert "Evaluation is still under way" in results
+    assert f"([draft]({mc.PAPER}))" in results
+    assert "|---" not in results
 
 
 def test_the_card_says_where_the_checkpoint_does_worse() -> None:
     assert (
-        "This model scores worse than the random walk nowcast in 2 of 2 "
+        "it scores worse than a simple random walk nowcast in 2 of 2 "
         "nowcast comparisons and 1 of 2 forecast comparisons, and worse than "
-        "raw Chronos-3 base in 0 of 2 and 1 of 2."
-    ) in _section(_card())
+        "Chronos-3 base before fine-tuning in 0 of 2 and 1 of 2."
+    ) in _results(_card())
 
 
-def test_the_card_says_raw_chronos_was_not_compared() -> None:
+def test_the_card_leaves_out_a_model_not_compared() -> None:
     scores = SCORES[SCORES["reference"] == mc.RANDOM_WALK]
-    section = _section(
-        _card(evaluation=mc.CardEvaluation(scores=scores)),
-    )
-    assert "| Germany | National | 80 | 1.58 | 1.56 |\n" in section
-    assert "nan" not in section
-    assert (
-        "The tables do not compare it with raw Chronos-3 base, whose "
-        "forecasts of these data were not to hand when they were made."
-    ) in section
-
-
-def test_the_card_warns_of_scores_on_few_dates() -> None:
-    few = "forecast scores rest on only 2 nowcast dates"
-    assert "rest on only" not in _section(_card())
-    scores = SCORES.assign(
-        origins=SCORES["part"].map({"nowcast": 80, "forecast": 2})
-    )
-    section = _section(_card(evaluation=mc.CardEvaluation(scores=scores)))
-    assert f"Its Germany {few}, so read them with care." in section
+    results = _results(_card(evaluation=mc.CardEvaluation(scores=scores)))
+    assert "1 of 2 forecast comparisons. These data" in results
 
 
 def test_the_limits_agree_with_what_was_scored() -> None:
     limits = _card().split("## Limitations", 1)[1]
     assert "Scored on real data from Germany only" in limits
     none = _card(evaluation=mc.CardEvaluation())
-    assert "This checkpoint has no scores on real data." in none
+    assert "**Real data:** not scored yet." in none
     assert "case studies" not in none
 
 

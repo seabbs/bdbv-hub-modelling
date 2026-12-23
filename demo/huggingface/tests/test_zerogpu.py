@@ -131,10 +131,10 @@ model.checkpoints._pipeline = loaded
 model.chronos3.load = loaded
 model.replace = lambda options, **_: options
 model.preload()
-print(len(read), placed == ["cuda"] * 4)
+print(len(read), placed == ["cuda"] * 6)
 """
     )
-    assert run(code, SPACES_ZERO_GPU="true") == "4 True"
+    assert run(code, SPACES_ZERO_GPU="true") == "6 True"
 
 
 def test_zerogpu_opens_on_a_result_computed_before():

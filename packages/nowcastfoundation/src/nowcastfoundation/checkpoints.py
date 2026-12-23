@@ -81,10 +81,15 @@ PUBLISHED: Final[Mapping[str, Published]] = {
         "96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc",
         "slots-7a2ba4b6d801",
     ),
+    "base": Published(
+        "seabbs/chronos-3-base-nowcast",
+        "b8e7281c0749e9f05fc056b0b6f5cbe54ce615fc",
+        "slots-248e22d5f971",
+    ),
 }
 """Each Chronos-3 size's published adapter, which `load` takes by size."""
 
-DEFAULT: Final = "mini"
+DEFAULT: Final = "base"
 """The size `load` takes by default, the largest in `PUBLISHED`."""
 
 
