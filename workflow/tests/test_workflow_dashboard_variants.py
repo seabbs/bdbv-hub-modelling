@@ -119,7 +119,7 @@ def test_the_variants_are_their_own_series(tmp_path):
     )
     two = got["foundation_baselinenowcast:abc123def456"]
     assert two["run"] == "ref"
-    assert two["label"] == "Synthetic reporting (baselinenowcast) n100"
+    assert two["label"] == f"{rs[0].label}, baselinenowcast n100"
 
 
 def test_the_variants_are_off_by_default(tmp_path):
