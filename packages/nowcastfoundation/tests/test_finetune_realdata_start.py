@@ -165,40 +165,42 @@ def _biases(where):
     return {k: v for k, v in weights.items() if series_bias.BIAS_MODULE in k}
 
 
-def _lay_out(where, per_head):
-    """Rewrite a checkpoint's biases by layer, or by layer and head."""
+def _lay_out(where, layout):
+    """Rewrite a checkpoint's biases in a layout, each value distinct."""
     from safetensors.torch import load_file, save_file
 
     path = str(where / "finetuned-ckpt" / BIAS)
-    heads = tiny_model(aggregation=True).config.num_heads
-    step = 0.01 * torch.arange(heads)
+    config = tiny_model(aggregation=True).config
+    layers, heads = config.num_layers, config.num_heads
+    shape = {
+        "layer": (layers,),
+        "layer and head": (layers, heads),
+        "head": (1, heads),
+    }[layout]
     weights = load_file(path)
     for name in _biases(where):
-        value = weights[name]
-        shared = value if value.ndim == 1 else value[:, 0].clone()
-        weights[name] = shared[:, None] + step if per_head else shared
+        values = 0.01 * torch.arange(1, int(np.prod(shape)) + 1)
+        weights[name] = values.reshape(shape)
     save_file(weights, path, metadata={"format": "pt"})
 
 
-@pytest.mark.parametrize("per_head", [False, True])
-def test_a_start_loads_biases_by_layer_or_by_layer_and_head(
-    train, tmp_path, per_head
+@pytest.mark.parametrize("layout", ["layer", "layer and head", "head"])
+def test_a_start_s_biases_load_as_they_are_or_stop_the_run(
+    train, tmp_path, layout
 ):
     run = _finetuned(tmp_path / "finetuned")
-    _lay_out(run / "n200", per_head)
+    own = {k: v.shape for k, v in _biases(run / "n200").items()}
+    _lay_out(run / "n200", layout)
     start = _biases(run / "n200")
     assert start
-    assert {v.ndim for v in start.values()} == {1 + per_head}
-    if per_head and not hasattr(series_bias, "adapter_per_head"):
-        # A model with one bias per layer stops on them, never averages.
-        with pytest.raises((RuntimeError, ValueError), match="size mismatch"):
+    if {k: v.shape for k, v in start.items()} != own:
+        # Another layout than the model's: an error, never an average.
+        with pytest.raises((RuntimeError, ValueError), match=r"shape|size mis"):
             train(tmp_path / "tuned", 1000, "--start-from", run)
+        assert not (tmp_path / "tuned/n1000/settings.json").exists()
         return
     got = _biases(train(tmp_path / "tuned", 1000, "--start-from", run))
     assert got.keys() == start.keys()
     for name, value in start.items():
-        # A model with a bias per head starts each at a shared value.
-        wide = value if got[name].ndim == value.ndim else value[:, None]
-        assert got[name].shape[: value.ndim] == value.shape
         # Two short steps move them little from where they started.
-        assert torch.allclose(got[name], wide.expand_as(got[name]), atol=5e-3)
+        assert torch.allclose(got[name], value, atol=5e-3)
