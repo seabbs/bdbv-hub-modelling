@@ -11,6 +11,9 @@ browsers check for a newer one, so a refresh shows the newest build.
 Without a snapshot, `/` goes to `/hub/`, or with `--waiting` says that
 this ROOT has none yet.
 
+An open fine-tuning page asks every minute for the parts a newer
+snapshot has changed (`/sections.json`, `parts`) and updates in place.
+
 Links between the pages are added as they are sent, as the pages are also
 read as files and published, where the others are not beside them.
 """
@@ -19,13 +22,15 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import html
+import json
 import re
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 REPORTS = {
     "this-round": "This round's forecasts",
@@ -63,6 +68,71 @@ def linked(doc: str, links: dict[str, str]) -> str:
     )
     line = f"<p>{each}</p>"
     return re.sub(r"<body[^>]*>", lambda m: m[0] + line, doc, count=1)
+
+
+PAGE = Path(__file__).parent / "page"
+"""The page's assets."""
+
+SECTION = re.compile(
+    r"<details class=sec id=([\w-]+)(?: open)?><summary><h2>.*?</h2></summary>"
+)
+"""The start of a section of the fine-tuning page (`page.render`)."""
+
+BAR = re.compile(r"(?<=<span id=livebar>).*?(?=</span></div>\n)", re.S)
+"""The status in its top bar."""
+
+
+def live(doc: str) -> str:
+    """Return the fine-tuning page asking for its changed parts as it is open.
+
+    A snapshot is written without the script that does (`page/live.js`),
+    as it is also read where nothing answers it.
+    """
+    if not SECTION.search(doc):
+        return doc
+    script = f"<script>{(PAGE / 'live.js').read_text()}</script>"
+    head, end, rest = doc.rpartition("</body>")
+    return head + script + end + rest
+
+
+def parts(doc: str) -> dict[str, str]:
+    """Return the parts of a written page that `page/live.js` updates.
+
+    As `page.sections` gives them, read back from the page, with `page`
+    for all that is outside them: when that changes the page is loaded
+    again.
+    """
+    starts = list(SECTION.finditer(doc))
+    if not starts:
+        return {}
+    ends = [m.start() for m in starts[1:]] + [
+        doc.rindex("</details><script>") + len("</details>")
+    ]
+    out, rest, last = {}, [], 0
+    spans = [("bar", m.start(), m.end()) for m in BAR.finditer(doc)][:1]
+    for m, end in zip(starts, ends, strict=True):
+        close = doc.rindex("</details>", m.end(), end)
+        spans.append((m[1], m.end(), close))
+    for key, start, end in spans:
+        out[key] = doc[start:end]
+        rest.append(doc[last:start])
+        last = end
+    return out | {"page": "".join([*rest, doc[last:]])}
+
+
+def changed(doc: str, have: str) -> dict[str, dict[str, str]]:
+    """Return each part's hash, and its html if `have` holds another.
+
+    `have` is `key:hash`, comma separated, as `dashboard.py` takes it.
+    """
+    known = dict(i.split(":", 1) for i in have.split(",") if ":" in i)
+    out = {}
+    for key, content in parts(doc).items():
+        digest = hashlib.sha256(content.encode()).hexdigest()[:16]
+        out[key] = {"hash": digest}
+        if known.get(key) != digest:
+            out[key]["html"] = "" if key == "page" else content
+    return out
 
 
 def report_file(hub: Path, name: str) -> Path | None:
@@ -167,11 +237,18 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send(doc.encode(), page)
             else:
                 self._send(found.read_bytes(), self.guess_type(str(found)))
+        elif path == "/sections.json":
+            asked = parse_qs(urlsplit(self.path).query).get("have", [""])[0]
+            file = Path(self.directory) / "index.html"
+            doc = file.read_text() if file.is_file() else ""
+            body = json.dumps(changed(doc, asked)).encode()
+            self._send(body, "application/json")
         elif path in LINKS:
             file = Path(self.directory) / path.lstrip("/")
             file = file if file.suffix else file / "index.html"
             if file.is_file():
-                self._send(linked(file.read_text(), LINKS[path]).encode(), page)
+                doc = live(file.read_text())
+                self._send(linked(doc, LINKS[path]).encode(), page)
             elif self.waiting:
                 self._send(
                     waiting_page(self.waiting, LINKS[path]).encode(), page

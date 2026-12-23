@@ -1,6 +1,9 @@
 """The dashboard's server also serves the two hub reports, at /hub/."""
 
 import http.client
+import json
+import shutil
+import subprocess
 import threading
 
 import pytest
@@ -168,3 +171,72 @@ def test_a_root_with_no_snapshot_yet_says_so(folders):
     finally:
         server.shutdown()
         server.server_close()
+
+
+SECTIONS = (
+    "<!doctype html><body><header><span id=livebar>{bar}</span></div>\n"
+    "<div id=selbar></div><script>{runs}</script></header>\n"
+    "<details class=sec id=status open><summary><h2>Status</h2></summary>"
+    "<details><summary>x</summary>{status}</details></details>\n"
+    "<details class=sec id=loss><summary><h2>Loss</h2></summary>loss"
+    "</details><script>code</script></body></html>"
+)
+
+
+def _built(folders, bar="b", runs="r", status="s"):
+    page = SECTIONS.format(bar=bar, runs=runs, status=status)
+    (folders[0] / "index.html").write_text(page)
+
+
+def _changed(get, have):
+    asked = ",".join(f"{k}:{v}" for k, v in have.items())
+    got = json.loads(get(f"/sections.json?have={asked}")[1])
+    return {k: v["hash"] for k, v in got.items()}, {
+        k: v["html"] for k, v in got.items() if "html" in v
+    }
+
+
+def test_an_open_page_gets_the_parts_a_new_copy_changed(get, folders):
+    _built(folders)
+    assert "sections.json?have=" in get("/")[1]
+    have, parts = _changed(get, {})
+    assert parts == {
+        "bar": "b",
+        "status": "<details><summary>x</summary>s</details>",
+        "loss": "loss",
+        "page": "",
+    }
+    assert _changed(get, have) == (have, {})
+    _built(folders, status="s2")
+    now, parts = _changed(get, have)
+    assert parts == {"status": "<details><summary>x</summary>s2</details>"}
+    # What no part holds, such as the runs listed, needs a new page.
+    _built(folders, status="s2", runs="r2")
+    assert set(_changed(get, now)[1]) == {"page"}
+
+
+def test_a_page_without_parts_or_a_copy_has_none_to_send(get, folders):
+    (folders[0] / "index.html").unlink()
+    assert _changed(get, {}) == ({}, {})
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("shown", "loads"), [("null", 1), ("true", 0)])
+def test_a_new_page_is_loaded_unless_a_card_is_full_screen(shown, loads):
+    script = f"""
+    let n=0,h=0,poll;
+    global.window={{}};
+    global.document={{querySelector:()=>{shown}}};
+    global.location={{reload:()=>n++}};
+    global.setInterval=(f)=>{{poll=f}};
+    global.fetch=()=>Promise.resolve(
+      {{json:()=>({{page:{{hash:String(h++),html:""}}}})}});
+    require(process.argv[1]);
+    setTimeout(()=>{{poll();setTimeout(()=>console.log(n),20)}},20);
+    """
+    js = site.PAGE / "live.js"
+    got = subprocess.run(
+        ["node", "-e", script, str(js)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert int(got.stdout) == loads
