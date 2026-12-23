@@ -907,7 +907,7 @@ A run can also change what the fine-tune trains, with these `finetune` settings:
 
 `VARIANT=update-size` compares them on Chronos-3 tiny.
 
-On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
+On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref and `ROOT=<folder there>` to run in another folder ([a run in a new folder](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/#a-run-in-a-new-folder)):
 
 ```sh
 task workflow:finetuned REF=my-branch VARIANT=half-lr
