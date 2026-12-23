@@ -757,6 +757,7 @@ Its groups are the synthetic validation set, Germany national, by age and by sta
 Germany's values are the relative WIS on the log scale from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
 Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
 The validation table scores no random walk nowcast, so that group has no bars, and Ebola's health zones are not scored.
+"Show runs" has a button for each set of runs in `dashboard.run_presets`; every run and reference has its own in the fold beside them, closed until opened.
 The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The LoRA update panels cover time attention, group attention, the output layer and, for a run with `lora_feed_forward`, the feed-forward layers.

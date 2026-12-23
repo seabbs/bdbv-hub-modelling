@@ -1664,6 +1664,21 @@ def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
     return "".join(out)
 
 
+def run_presets(ctx: Context) -> list[dict[str, Any]]:
+    """Return the selector's named sets of runs (`dashboard.run_presets`).
+
+    Each the runs it names that are shown, in its order, left out with
+    none of them.
+    """
+    shown = {r.key for r in ctx.runs}
+    out = []
+    for label, names in (ctx.view.get("presets") or {}).items():
+        runs = [k for k in names if k in shown]
+        if runs:
+            out.append({"label": label, "runs": runs})
+    return out
+
+
 def selector_data(
     ctx: Context,
     builts: Mapping[str, Any],
@@ -1676,7 +1691,8 @@ def selector_data(
     entry (`nowcasts.variant_group`), drawn at the run's chosen
     checkpoints, with each checkpoint's own series in its `fold`. A
     reference at another Chronos-3 size (`nowcasts.sized`) is listed
-    too, on where the reference it is a size of is.
+    too, on where the reference it is a size of is. The
+    presets are `run_presets`.
     """
     refs = [
         {
@@ -1728,6 +1744,7 @@ def selector_data(
             ],
             "refs": refs,
             "defaults": shown,
+            "presets": run_presets(ctx),
         }
     )
 

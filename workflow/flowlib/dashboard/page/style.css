@@ -64,7 +64,8 @@ border-bottom:1px solid var(--line);margin-bottom:6px}
 .bt{font-size:13px}.bt.ok b{color:var(--ok)}.bt.bad b{color:var(--bad)}
 .selbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px}
 .selbar .mut{font-size:11px;margin-left:6px}
-.selfold{display:inline-block}.selfold summary{cursor:pointer}.selfold .tog{margin:1px}
+.selfold{display:inline-block}.selfold summary{cursor:pointer;font-size:12px}.selfold .tog{margin:1px}
+.selfold[data-g="*"][open]{flex-basis:100%}.selrow{margin-top:4px}
 details.sec{margin:0 0 6px}details.sec>summary{cursor:pointer;list-style:none;
 display:flex;align-items:center}details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary::before{content:"▸";margin-right:6px;color:var(--mut)}

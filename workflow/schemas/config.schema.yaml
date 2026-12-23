@@ -384,6 +384,9 @@ properties:
       run_names:
         type: object
         additionalProperties: {type: string}
+      run_presets:
+        type: object
+        additionalProperties: {$ref: "#/$defs/labels"}
       studies:
         type: object
         additionalProperties: {type: string}
