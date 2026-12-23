@@ -330,7 +330,7 @@ Steps marked **upload** change what the public sees, so each needs a maintainer'
 2. Set its revision and hash in `PUBLISHED`, commit and push. `task demo:check` then lists what in the demo is out of date.
 3. Run `task demo:update COMMIT=<that commit's full hash>`. It sets the pins, remakes the first plot and checks that every model loads and forecasts.
 4. Run `task demo:test-slow`, which drives the page in two browsers.
-5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`. The video is not committed.
+5. Run `task demo:record`, with `AUDIO=<track>` for music under it, whose credit is in `demo/huggingface/video/music.py` and `docs/demo.md`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`. The video is not committed.
 6. Run `task demo:space MEDIA=<the recording's folder>` to write the Space's files.
 7. **Upload** them to a private Space first and run each example there, with several visitors at once, as no test here uses a real ZeroGPU card.
 8. **Upload** them with `task demo:space-upload UPLOAD=true`. The site copies the video at its next build, within six hours, or at once with `gh workflow run pages.yml --ref main`.
@@ -722,7 +722,7 @@ It is not a Snakemake job, so it never holds the workflow's lock.
 
 - **With a run.** `dashboard.serve: true` (the default) writes both dashboards as files when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`, on every backend alike. It writes `<DASHBOARD_ROOT>/reports/dashboard-snapshot/` every 5 minutes at the lowest priority, swapping each in whole, and stops when the coordinator stops.
 - **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. `ROOT=<folder>` shows the run in that folder on the host, copied to a folder of its own, and until that run has written a dashboard the page says so. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
-- **Updates.** An open page asks every minute for what a newer snapshot changed and updates in place, keeping selections and open sections. It loads again by itself when the runs listed change.
+- **Updates.** An open page asks every minute for what a newer snapshot changed and updates in place, keeping selections and open sections. Runs that start later join the selector.
 - **Hub reports.** `task workflow:dashboard` also serves this machine's two hub reports, `this-round.html` and `hub-rounds.html` in `<ROOT>/hub/`, at `/hub/` (`flowlib.dashboard.site`). It serves those pages and their data folders and nothing else there. It needs no fine-tuning run, and a refresh shows the newest build.
 - **Once.** `task workflow:dashboard-write` writes the snapshot once where the run lives (`RUN=` for one run).
 - **One file.** The rule `dashboard` renders the fine-tuning page as one file, `<ROOT>/reports/dashboard.html`, for a finished run or the record.

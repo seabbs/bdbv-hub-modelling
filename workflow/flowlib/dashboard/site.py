@@ -81,6 +81,11 @@ SECTION = re.compile(
 BAR = re.compile(r"(?<=<span id=livebar>).*?(?=</span></div>\n)", re.S)
 """The status in its top bar."""
 
+RUNS = re.compile(
+    r"(?<=<script type=\"application/json\" id=seldata>).*?(?=</script>)", re.S
+)
+"""The runs and references its selector lists."""
+
 
 def live(doc: str) -> str:
     """Return the fine-tuning page asking for its changed parts as it is open.
@@ -98,26 +103,19 @@ def live(doc: str) -> str:
 def parts(doc: str) -> dict[str, str]:
     """Return the parts of a written page that `page/live.js` updates.
 
-    As `page.sections` gives them, read back from the page, with `page`
-    for all that is outside them: when that changes the page is loaded
-    again.
+    As `page.sections` gives them, read back from the page, then `runs`,
+    the selector's data. A section the open page does not have, and its
+    link in the top bar, show once the page is loaded again.
     """
     starts = list(SECTION.finditer(doc))
     if not starts:
         return {}
-    ends = [m.start() for m in starts[1:]] + [
-        doc.rindex("</details><script>") + len("</details>")
-    ]
-    out, rest, last = {}, [], 0
-    spans = [("bar", m.start(), m.end()) for m in BAR.finditer(doc)][:1]
+    ends = [m.start() for m in starts[1:]]
+    ends.append(doc.rindex("</details><script>") + len("</details>"))
+    out = {"bar": m[0]} if (m := BAR.search(doc)) else {}
     for m, end in zip(starts, ends, strict=True):
-        close = doc.rindex("</details>", m.end(), end)
-        spans.append((m[1], m.end(), close))
-    for key, start, end in spans:
-        out[key] = doc[start:end]
-        rest.append(doc[last:start])
-        last = end
-    return out | {"page": "".join([*rest, doc[last:]])}
+        out[m[1]] = doc[m.end() : doc.rindex("</details>", m.end(), end)]
+    return out | ({"runs": m[0]} if (m := RUNS.search(doc)) else {})
 
 
 def changed(doc: str, have: str) -> dict[str, dict[str, str]]:
@@ -131,7 +129,7 @@ def changed(doc: str, have: str) -> dict[str, dict[str, str]]:
         digest = hashlib.sha256(content.encode()).hexdigest()[:16]
         out[key] = {"hash": digest}
         if known.get(key) != digest:
-            out[key]["html"] = "" if key == "page" else content
+            out[key]["html"] = content
     return out
 
 

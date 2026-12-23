@@ -4,11 +4,12 @@
 // A part with data (<script type=application/json>) gets only its new data
 // and an ftdata event, so its script redraws with its own state; a part
 // without is replaced, except while one of its cards is full screen.
-// A change outside the parts ("page", from site.py) loads the page again.
+// "runs" (from site.py) is the selector's runs and references: it keeps what
+// was selected, and comes last, so the panels have the new data.
 (function(){
  var have={},first=true;
  function apply(key,html){
-  if(key==="page"){if(document.querySelector(".fs"))return false;location.reload();return true}
+  if(key==="runs"){var d=JSON.parse(html);document.getElementById("seldata").textContent=html;window.ftSel.init(d);window.dispatchEvent(new Event("ftsel"));return true}
   if(key==="bar"){var b=document.getElementById("livebar");if(b)b.innerHTML=html;window.dispatchEvent(new Event("ftpart"));return true}
   var sec=document.getElementById(key);if(!sec)return true;
   var t=document.createElement("template");t.innerHTML=html;

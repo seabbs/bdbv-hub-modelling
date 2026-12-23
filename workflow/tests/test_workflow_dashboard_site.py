@@ -175,7 +175,8 @@ def test_a_root_with_no_snapshot_yet_says_so(folders):
 
 SECTIONS = (
     "<!doctype html><body><header><span id=livebar>{bar}</span></div>\n"
-    "<div id=selbar></div><script>{runs}</script></header>\n"
+    "<div id=selbar></div>"
+    '<script type="application/json" id=seldata>{runs}</script></header>\n'
     "<details class=sec id=status open><summary><h2>Status</h2></summary>"
     "<details><summary>x</summary>{status}</details></details>\n"
     "<details class=sec id=loss><summary><h2>Loss</h2></summary>loss"
@@ -204,15 +205,14 @@ def test_an_open_page_gets_the_parts_a_new_copy_changed(get, folders):
         "bar": "b",
         "status": "<details><summary>x</summary>s</details>",
         "loss": "loss",
-        "page": "",
+        "runs": "r",
     }
     assert _changed(get, have) == (have, {})
     _built(folders, status="s2")
     now, parts = _changed(get, have)
     assert parts == {"status": "<details><summary>x</summary>s2</details>"}
-    # What no part holds, such as the runs listed, needs a new page.
     _built(folders, status="s2", runs="r2")
-    assert set(_changed(get, now)[1]) == {"page"}
+    assert _changed(get, now)[1] == {"runs": "r2"}
 
 
 def test_a_page_without_parts_or_a_copy_has_none_to_send(get, folders):
@@ -221,22 +221,25 @@ def test_a_page_without_parts_or_a_copy_has_none_to_send(get, folders):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-@pytest.mark.parametrize(("shown", "loads"), [("null", 1), ("true", 0)])
-def test_a_new_page_is_loaded_unless_a_card_is_full_screen(shown, loads):
-    script = f"""
-    let n=0,h=0,poll;
-    global.window={{}};
-    global.document={{querySelector:()=>{shown}}};
-    global.location={{reload:()=>n++}};
-    global.setInterval=(f)=>{{poll=f}};
-    global.fetch=()=>Promise.resolve(
-      {{json:()=>({{page:{{hash:String(h++),html:""}}}})}});
+@pytest.mark.parametrize(
+    ("sent", "said"),
+    [('{"runs":["new"]}', ["init new", "ftsel"]), ("{broken", [])],
+)
+def test_a_run_added_since_joins_the_selector_of_an_open_page(sent, said):
+    script = """
+    const said=[],held={textContent:"old"};let poll,n=0;
+    global.window={ftSel:{init:d=>said.push("init "+d.runs)},
+      dispatchEvent:e=>said.push(e.type)};
+    global.document={getElementById:()=>held};
+    global.setInterval=f=>{poll=f};
+    global.fetch=()=>Promise.resolve({json:()=>(
+      {runs:{hash:String(n++),html:process.argv[2]}})});
     require(process.argv[1]);
-    setTimeout(()=>{{poll();setTimeout(()=>console.log(n),20)}},20);
+    setTimeout(()=>{poll();setTimeout(()=>console.log(
+      JSON.stringify([said,held.textContent])),20)},20);
     """
-    js = site.PAGE / "live.js"
     got = subprocess.run(
-        ["node", "-e", script, str(js)],
+        ["node", "-e", script, str(site.PAGE / "live.js"), sent],
         capture_output=True, text=True, check=True,
     )  # fmt: skip
-    assert int(got.stdout) == loads
+    assert json.loads(got.stdout) == [said, sent if said else "old"]
