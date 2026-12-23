@@ -23,9 +23,27 @@ NEW = {"jobs": [], "record": {}, "alive": False, "log": ""}
 QUEUED = {**NEW, "jobs": [["7", "PENDING"]]}
 LIVE = {**NEW, "jobs": [["7", "RUNNING"]]}
 RECORD = {"runs": [], "variant": "", "commit": "abc", "checkout": "/r/c-abc"}
-FINISHED = {**NEW, "record": {**RECORD, "state": "finished"}}
+FINISHED = {
+    **NEW,
+    "record": {
+        **RECORD,
+        "state": "finished",
+        "done": ["finetune", "paper-development"],
+    },
+}
+NO_PAPER = {
+    **NEW,
+    "record": {
+        **RECORD,
+        "state": "failed",
+        "stage": "paper-development",
+        "done": ["finetune"],
+    },
+    "log": "/r/l.log",
+}
 FAILED = {**NEW, "record": {**RECORD, "state": "failed"}, "log": "/r/l.log"}
 STOPPED = {**NEW, "record": {**RECORD, "state": "running"}}
+REAL_TRAIN = hpc.train
 DROP = run_all.UnseenError("Connection timed out")
 
 
@@ -97,7 +115,8 @@ def world(monkeypatch, tmp_path):
 
 PAPER = ("run", ["task", "workflow:paper", "MODE=development"])
 HOME = ("results", "", "/r/c-abc")
-TRAIN = ("train", "finetune", "", "", "", True)
+# No target: `train`'s own default, the paper stage with it.
+TRAIN = ("train", "", "", "", "", True)
 
 
 def test_one_call_goes_from_nothing_to_the_paper(world):
@@ -202,7 +221,7 @@ def test_the_options_are_train_s(world):
     world.looks = [NEW, LIVE, {**NEW, "record": record}]
     args = ["--runs", "tiny-finetuned", "--ref", "r1", "--variant", "half-lr"]
     assert run_all.main(args) == 0
-    sent = ("train", "finetune", "tiny-finetuned", "r1", "half-lr", True)
+    sent = ("train", "", "tiny-finetuned", "r1", "half-lr", True)
     assert world.did[0] == sent
     assert world.env["VARIANT"] == "half-lr"
 
@@ -212,6 +231,89 @@ def test_other_options_finished_here_start_a_run(world):
     world.looks = [other, LIVE, FINISHED]
     assert run_all.main([]) == 0
     assert world.did[0] == TRAIN
+
+
+@pytest.mark.parametrize(
+    ("args", "target"),
+    [
+        ([], "finetune paper-development"),
+        (["--runs", "tiny-finetuned"], "finetune"),
+        (["--variant", "half-lr"], "finetune"),
+    ],
+)
+def test_it_starts_the_targets_train_does(world, monkeypatch, args, target):
+    sent = []
+    monkeypatch.setattr(hpc, "train", REAL_TRAIN)
+    monkeypatch.setattr(hpc, "submit", lambda t, *a: sent.append((t, a[-1])))
+    record = {
+        **FINISHED["record"],
+        "variant": "half-lr" if "--variant" in args else "",
+    }
+    world.looks = [NEW, LIVE, {**NEW, "record": record}]
+    assert run_all.main(args) == 0
+    assert sent == [(target, True)]
+
+
+def test_a_failed_paper_stage_is_said_and_nothing_made_here(world):
+    world.looks = [LIVE, NO_PAPER, NO_PAPER]
+    with pytest.raises(SystemExit) as e:
+        run_all.main(["--ref", "r1"])
+    said = str(e.value)
+    assert "Training finished" in said
+    assert "paper stage failed" in said
+    assert "task workflow:train TARGET=paper-development REF=r1" in said
+    assert "/r/l.log" in said
+    assert world.did == []
+
+
+def test_the_offer_names_the_root_and_the_run_s_own_commit(world, monkeypatch):
+    monkeypatch.setenv(hpc.HOST_ROOT, "")
+    commit = "abcdef0123456789"
+    record = {
+        **NO_PAPER["record"],
+        "state": "running",
+        "commit": commit,
+        "checkout": "/r/c-abcdef012345",
+    }
+    world.looks = [{**NO_PAPER, "record": record}]
+    with pytest.raises(SystemExit) as e:
+        run_all.main(["--root", "/other"])
+    said = str(e.value)
+    assert f"TARGET=paper-development REF={commit} ROOT=/other" in said
+    assert "paper stage stopped" in said
+
+
+def test_a_run_trained_with_no_paper_stage_makes_none_here(world):
+    record = {**RECORD, "state": "finished", "target": "finetune"}
+    world.looks = [{**NEW, "record": record}]
+    with pytest.raises(SystemExit, match="paper stage has not run"):
+        run_all.main([])
+    assert world.did == []
+    # Some runs, or a variant's, have none to wait for.
+    world.looks = [{**NEW, "record": record}]
+    assert run_all.main(["--runs", "tiny-finetuned"]) == 0
+    assert world.did == [HOME, PAPER]
+
+
+def test_a_record_that_shows_late_is_not_a_failed_paper_stage(world):
+    world.looks = [LIVE, NO_PAPER, FINISHED]
+    assert run_all.main([]) == 0
+    assert world.did == [HOME, PAPER]
+
+
+@pytest.mark.parametrize("found", [FINISHED, NO_PAPER])
+def test_a_restart_of_a_trained_run_is_started_once(world, found):
+    world.looks = [found, LIVE, FINISHED]
+    assert run_all.main(["--restart"]) == 0
+    assert world.did == [TRAIN, HOME, PAPER]
+
+
+def test_an_old_end_is_not_the_end_of_a_restart_cut_short(world):
+    world.train_code = 255
+    world.looks = [FINISHED] * (run_all.LOOKS + 2)
+    with pytest.raises(SystemExit, match="did not start"):
+        run_all.main(["--restart"])
+    assert world.did == [TRAIN]
 
 
 def test_the_paper_here_trains_nothing_and_nothing_uploads(world, monkeypatch):
