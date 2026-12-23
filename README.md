@@ -148,12 +148,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![DOI](https://zenodo.org/badge/1435982169.svg)](https://doi.org/10.5281/zenodo.23942616)
 
-Holt C, Schmid N, Abbott S (2026). bdbv-hub-modelling: renewal-model nowcasts and forecasts for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
+Holt C, Schmid N, Abbott S (2026). bdbv-hub-modelling: nowcasts and forecasts for the BDBV Modeling Hub, and the models and evaluation behind them. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
 
 ```bibtex
 @software{holt_bdbv_hub_modelling,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbv-hub-modelling}: renewal-model nowcasts and forecasts for the {BDBV} Modeling Hub},
+  title = {{bdbv-hub-modelling}: nowcasts and forecasts for the {BDBV} Modeling Hub, and the models and evaluation behind them},
   year = {2026},
   publisher = {Zenodo},
   doi = {10.5281/zenodo.23942616},

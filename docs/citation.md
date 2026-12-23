@@ -11,7 +11,7 @@ The entry below is the repository as a whole ([CITATION.cff](https://github.com/
 ```bibtex
 @software{holt_bdbv_hub_modelling,
   author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbv-hub-modelling}: renewal-model nowcasts and forecasts for the {BDBV} Modeling Hub},
+  title = {{bdbv-hub-modelling}: nowcasts and forecasts for the {BDBV} Modeling Hub, and the models and evaluation behind them},
   year = {2026},
   publisher = {Zenodo},
   doi = {10.5281/zenodo.23942616},

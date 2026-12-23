@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "bdbv-hub-modelling: renewal-model nowcasts and forecasts for the BDBV Modeling Hub"
+title: "bdbv-hub-modelling: nowcasts and forecasts for the BDBV Modeling Hub, and the models and evaluation behind them"
 message: "Cite this entry for the repository as a whole. Each package (packages/<name>/CITATION.cff) and the paper (paper/CITATION.cff) has its own citation; cite those for one part."
 type: software
 authors:
@@ -17,20 +17,27 @@ abstract: >-
   Weekly nowcasts and forecasts of confirmed Bundibugyo virus disease cases
   in the Democratic Republic of the Congo for the BDBV Modeling Hub,
   nationally, by province and by health zone, with the data tools, backtest
-  and automated submission workflow behind them. Two hub models are
+  and automated submission workflow behind them. Three hub models are
   submitted. seabbs-rwnowcast is baselinenowcast with a random walk on top.
   seabbs-renewal carries one of three renewal models of daily onsets with a
   learnt reporting delay and the hub's imputation of missing onsets:
   renewal, with pooled Rt and gravity importation between provinces;
   renewalsp, renewal without importation; and renewalbvd, which adds the Rt
-  estimates of BVDOutbreakSize.
+  estimates of BVDOutbreakSize. seabbs-foundation is Chronos-3, a
+  general-purpose forecasting model, fine-tuned on simulated outbreaks with
+  reporting delays. The repository also holds the outbreak simulator, the
+  fine-tuning workflow, the evaluation on simulated outbreaks, German
+  COVID-19 hospitalisations and the Ebola outbreak, and the paper.
 keywords:
   - epidemiology
   - forecasting
   - nowcasting
   - hubverse
+  - foundation models
+  - simulation
   - Bundibugyo virus disease
 license: MIT
+version: 0.2.0
 doi: 10.5281/zenodo.23942616
 repository-code: "https://github.com/seabbs/bdbv-hub-modelling"
 url: "https://samabbott.co.uk/bdbv-hub-modelling/"
