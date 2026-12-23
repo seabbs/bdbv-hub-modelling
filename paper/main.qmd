@@ -282,7 +282,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - We cut up to 48 training blocks of different sizes from each simulated outbreak.
   - We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data.
   - Blocks can be daily, 3-day or weekly.
-  - In 15% of blocks the releases start late, so the first release fills in earlier reference dates, as the Ebola hub's first release did.
+  - In 15% of blocks the releases start late, at any time up to the cut-off, so the first release fills in earlier reference dates, as the Ebola hub's first release did.
     This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lagged values for earlier dates.
   - 5% of blocks have no delay information, so the model only sees counts up to the last complete date (as when only the latest release is available).
   - Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.

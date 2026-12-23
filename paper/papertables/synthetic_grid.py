@@ -208,8 +208,9 @@ def release_rows(release: dict[str, Any]) -> list[dict[str, str]]:
         out.append(
             {
                 "setting": "`start`",
-                "values": f"{start['share']:.0%} of blocks; delay "
-                f"{distribution(start['delay_days'])} days",
+                "values": f"{start['share']:.0%} of blocks; at "
+                f"{distribution(start['age_share'])} of the time from the "
+                "first report to the cut-off",
                 "why": RELEASE_WHY["start"],
             }
         )

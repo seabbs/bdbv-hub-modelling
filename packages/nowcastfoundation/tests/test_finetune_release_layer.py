@@ -42,45 +42,83 @@ def _blocks(layer, seed=0):
         ft.RELEASE_LAYER = old
 
 
-START_ALL = {
-    "start": {
-        "share": 1.0,
-        "delay_days": {"dist": "uniform", "lower": 40, "upper": 41},
-    }
-}
+HALF = {"dist": "uniform", "lower": 0.5, "upper": 0.5}
+START_ALL = {"start": {"share": 1.0, "age_share": HALF}}
+FIRST = pd.Timestamp("2026-01-03")
+
+
+def _half_the_age(block):
+    """Return half the block's age at its cut-off, in whole days."""
+    return (pd.Timestamp(block["cut_date"]) - FIRST).days // 2
+
+
+def _recipe():
+    return ft.read_release_layer(
+        ft.ROOT
+        / "packages"
+        / "nowcastfoundation"
+        / "config"
+        / "finetune"
+        / "release-layer.yaml"
+    )
 
 
 def test_a_late_start_drops_the_releases_before_it_and_keeps_the_cut():
     rng = np.random.default_rng(0)
     kept, delay = ft.release_start(DAYS, DAYS[0], START_ALL["start"], rng)
-    assert delay == 40
-    assert kept[0] == "2026-02-12"
-    assert kept == [d for d in DAYS if d >= "2026-02-12"]
+    # Half of the 118 days from the first report to the cut-off.
+    assert delay == 59
+    assert kept == [d for d in DAYS if d >= "2026-03-03"]
     assert kept[-1] == DAYS[-1]
 
 
-def test_a_start_past_the_cut_leaves_the_cut_s_release_alone():
-    spec = {
-        "share": 1.0,
-        "delay_days": {"dist": "uniform", "lower": 400, "upper": 401},
-    }
+def test_a_start_after_the_last_release_but_the_cut_s_leaves_it_alone():
+    # Weekly releases, and a start in the week before the cut-off.
+    weekly = DAYS[::-1][::7][::-1]
+    late = {"dist": "uniform", "lower": 0.99, "upper": 0.99}
+    spec = {"share": 1.0, "age_share": late}
     kept, delay = ft.release_start(
-        DAYS, DAYS[0], spec, np.random.default_rng(0)
+        weekly, DAYS[0], spec, np.random.default_rng(0)
     )
     assert kept == DAYS[-1:]
-    assert delay == 400
+    assert delay == 116
 
 
-def test_most_blocks_start_on_time_at_the_drawn_share():
-    spec = {
-        "share": 0.3,
-        "delay_days": {"dist": "uniform", "lower": 1, "upper": 182},
-    }
+def test_starts_spread_evenly_over_the_age_at_the_cut():
+    # The recipe's starts: 15% of blocks, each at a uniform share of the
+    # days from the first report to the cut-off, at any age.
+    spec = _recipe()["start"]
     rng = np.random.default_rng(1)
-    late = [
-        ft.release_start(DAYS, DAYS[0], spec, rng)[1] > 0 for _ in range(4000)
-    ]
-    assert abs(np.mean(late) - 0.3) < 0.03
+    for age in (40, 118, 300):
+        first = pd.Timestamp(DAYS[-1]) - pd.Timedelta(days=age)
+        days = [d.date().isoformat() for d in pd.date_range(first, DAYS[-1])]
+        drawn = [
+            ft.release_start(days, days[0], spec, rng) for _ in range(8000)
+        ]
+        assert all(kept[-1] == days[-1] for kept, _ in drawn)
+        delay = np.array([d for _, d in drawn])
+        assert delay.max() < age
+        # A start on the first day drops nothing.
+        late = delay[delay > 0] / age
+        assert abs(len(late) / len(drawn) - 0.15) < 0.015
+        np.testing.assert_allclose(
+            np.quantile(late, [0.1, 0.25, 0.5, 0.75, 0.9]),
+            [0.1, 0.25, 0.5, 0.75, 0.9],
+            atol=0.06,
+        )
+        assert late.min() < 0.05
+        assert late.max() > 0.95
+
+
+def test_the_same_seed_gives_the_same_blocks():
+    layer = {**_recipe(), "start": {**_recipe()["start"], "share": 0.5}}
+    one, again, other = (_blocks(layer, seed) for seed in (3, 3, 4))
+    starts = [[b["release_start_days"] for b in x] for x in (one, again, other)]
+    assert any(starts[0])
+    assert starts[0] == starts[1] != starts[2]
+    for a, b in zip(one, again, strict=True):
+        assert a["first_release"] == b["first_release"]
+        np.testing.assert_array_equal(a["context"], b["context"])
 
 
 def test_with_no_late_starts_the_blocks_are_as_without_the_layer():
@@ -112,9 +150,10 @@ def test_a_late_block_keeps_its_counts_and_loses_its_early_lag_cells():
     assert late
     for b in late:
         a = off[(b["source"], b["cut"])]
-        assert b["release_start_days"] == 40
-        # A block cut before its start day has the cut's release alone.
-        assert b["first_release"] >= "2026-02-12" or b["releases"] == 1
+        delay = _half_the_age(b)
+        assert b["release_start_days"] == delay
+        start = FIRST + pd.Timedelta(days=delay)
+        assert b["first_release"] >= start.date().isoformat()
         assert b["first_release"] <= b["cut_date"]
         # The counts row holds the whole history known at the cut, from
         # the first onset. Compared over the context both share: the lag
@@ -142,10 +181,24 @@ def test_the_layer_s_cadences_replace_the_block_design_s():
         {
             "start": {
                 "share": 1.5,
-                "delay_days": {"dist": "uniform", "lower": 1, "upper": 2},
+                "age_share": HALF,
             }
         },
-        {"start": {"share": 0.2, "delay_days": {"dist": "gamma"}}},
+        {"start": {"share": 0.2, "age_share": {"dist": "gamma"}}},
+        {"start": {"share": 0.2}},
+        # A share of the age is from 0 to 1.
+        {
+            "start": {
+                "share": 0.2,
+                "age_share": {"dist": "uniform", "lower": 7, "upper": 182},
+            }
+        },
+        {
+            "start": {
+                "share": 0.2,
+                "age_share": {"dist": "lognormal", "median": 0.5, "sdlog": 1},
+            }
+        },
         {"cadences": {"daily": {"fortnightly": 1.0}}},
         {"cadences": {"daily": {"daily": 0.5}}},
         {"cadences": {"hourly": {"daily": 1.0}}},
@@ -170,7 +223,10 @@ def test_the_proposed_layer_file_is_valid():
     # A third of daily-step blocks are released
     # weekly, and 15% of blocks start late.
     assert layer["cadences"]["daily"]["weekly"] == 1 / 3
-    assert layer["start"]["share"] == 0.15
+    assert layer["start"] == {
+        "share": 0.15,
+        "age_share": {"dist": "uniform", "lower": 0, "upper": 1},
+    }
 
 
 def test_each_block_s_releases_are_recorded_under_a_layer(tmp_path):
@@ -193,7 +249,9 @@ def test_each_block_s_releases_are_recorded_under_a_layer(tmp_path):
     assert "100% of" in line
     table = pd.read_csv(tmp_path / fs.RELEASES_FILE)
     assert len(table) == len(pairs)
-    assert set(table["release_start_days"]) == {40}
+    assert list(table["release_start_days"]) == [
+        _half_the_age(b) for _, b in pairs
+    ]
 
 
 def test_a_share_of_blocks_has_no_lag_rows():
@@ -211,7 +269,7 @@ def test_a_share_of_blocks_has_no_lag_rows():
 
 def test_no_lag_rows_combine_with_a_late_start():
     both = _blocks({**START_ALL, "no_lags": {"share": 1.0}})
-    assert all(b["release_start_days"] == 40 for b in both)
+    assert all(b["release_start_days"] == _half_the_age(b) for b in both)
     assert all(b["n_covariates"] == 0 for b in both)
 
 

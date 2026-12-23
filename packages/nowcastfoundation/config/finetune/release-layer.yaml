@@ -4,15 +4,16 @@
 # `finetune.release_layer` in workflow/config.yaml names this file, so
 # every run trains with it.
 #
-# start: the share of blocks whose releases start late (15%), and the delay in
-# days from the outbreak's first report to the first kept release. The
-# releases before it are dropped, so the first kept one backfills the
-# onsets before it, as the BDBV hub's first release of 2026-08-18 held
-# onsets from February. Beta(1, 3) on 7 to 182 days: short delays most
-# often, up to about six months.
+# start: the share of blocks whose releases start late (15%), and when, as
+# a share of the outbreak's age at the block's cut-off (the days from its
+# first report). The releases before the start are dropped, so the first
+# kept one backfills the onsets before it, as the BDBV hub's first release
+# of 2026-08-18 held onsets from February. Uniform on 0 to 1: any start is
+# as likely, from almost no release history missing to nearly all of it.
+# The cut-off's release is always kept.
 start:
   share: 0.15
-  delay_days: {dist: beta, a: 1, b: 3, lower: 7, upper: 182}
+  age_share: {dist: uniform, lower: 0, upper: 1}
 # no_lags: the share of blocks trained on their counts alone, with no lag
 # series, as when only the latest data are at hand: the
 # complete layout's blocks (counts to the last complete step).
