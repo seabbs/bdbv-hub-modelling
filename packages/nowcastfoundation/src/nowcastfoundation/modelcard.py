@@ -64,6 +64,9 @@ TAGS: Final = (
 REPOSITORY: Final = "https://github.com/seabbs/bdbv-hub-modelling"
 """The code that trained and evaluates the checkpoint."""
 
+DEMO: Final = "https://huggingface.co/spaces/seabbs/chronos-3-nowcast"
+"""The demo of the tiny and mini models (demo/huggingface/)."""
+
 SITE: Final = (
     "https://samabbott.co.uk/bdbv-hub-modelling/methods/finetuned-chronos/"
 )
@@ -418,6 +421,8 @@ def _use(settings: Mapping[str, Any]) -> list[str]:
         "It runs on the CPU unless `device` or the environment variable "
         "`DEVICE` names `cuda` or `mps`.",
         f"The [project's site]({SITE}) describes the triangle and the output.",
+        f"A [demo]({DEMO}) runs the tiny and mini models on example data or "
+        "your own.",
     ]
 
 

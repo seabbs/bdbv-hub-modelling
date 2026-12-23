@@ -10,6 +10,7 @@
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
 This repository holds the models, their evaluation and the paper, for anyone who wants to use, check or reproduce them.
 To start, run `uv sync`, then see [Getting started](#getting-started).
+Try our fine-tuned nowcasting models in the [demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast), or download the [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting).
 
 ## Quick links
 
