@@ -748,8 +748,7 @@ def test_a_variant_series_is_its_run_s_name_then_its_nowcast(tmp_path):
     one = got["foundation_baselinenowcast:bbbbbb"]
     assert one["group_label"] == "Mini, baselinenowcast"
     assert [
-        got[f"foundation_baselinenowcast:{h}"]["label"]
-        for h in hashes.values()
+        got[f"foundation_baselinenowcast:{h}"]["label"] for h in hashes.values()
     ] == [
         "Base, baselinenowcast n200",
         "Mini, baselinenowcast n200",

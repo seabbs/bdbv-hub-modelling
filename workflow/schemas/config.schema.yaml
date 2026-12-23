@@ -383,12 +383,7 @@ properties:
             role: {enum: [baseline, start, other]}
       run_names:
         type: object
-        additionalProperties:
-          type: object
-          additionalProperties: false
-          properties:
-            paper_model: {type: string}
-            variant: {type: string}
+        additionalProperties: {type: string}
       studies:
         type: object
         additionalProperties: {type: string}

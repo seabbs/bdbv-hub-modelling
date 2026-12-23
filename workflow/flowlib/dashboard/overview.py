@@ -274,7 +274,7 @@ def _series(
                 colour = refs[base].colour
             else:
                 model = base.removeprefix("model:")
-                label = labels.model_label(model)
+                label = paperstyle.model_label(model)
                 if model.startswith(nowcasts.SIZED_MODELS):
                     label = nowcasts.size_label(label, size)
                 colour = paperstyle.model_colour(model)
@@ -292,7 +292,6 @@ def _variants(
     simulations.
     """
     found = {s.rpartition("#")[0] for got in values.values() for s in got}
-    tags = nowcasts.run_tags(run_list)
     out = []
     for r in run_list:
         saved = logs.checkpoints(r.folder) if r.folder is not None else []
@@ -300,13 +299,11 @@ def _variants(
             key = nowcasts.variant_group(model, r.key)
             if key not in found:
                 continue
-            tag = tags[r.key] if len(run_list) > 1 else ""
             out.append(
                 {
                     "key": key,
                     "of": r.key,
-                    "label": labels.model_label(model)
-                    + (f", {tag}" if tag else ""),
+                    "label": paperstyle.run_model_label(r.label, model),
                     "color": paperstyle.model_colour(model),
                     "checkpoints": {
                         nowcasts.variant_id(
