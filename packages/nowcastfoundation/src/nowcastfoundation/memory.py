@@ -114,9 +114,10 @@ for a third; the A40 runs' highest measured peaks are 2.5 to 4 of them
 with the series' own cost."""
 
 
-HEAD_ELEMENTS: Final = 2**26
-"""Most elements of the group mask the heads attended together hold (134
-MB at half precision), where more than one head fits (`heads_at_once`)."""
+HEAD_ELEMENTS: Final = 2**27
+"""Most elements of the group mask the heads attended together hold (268
+MB at half precision), where more than one head fits (`heads_at_once`).
+All of base's heads fit in a step of 512 series over 27 tokens."""
 
 GROUP_COPIES: Final = 7
 """Tensors of its mask's shape a group of heads holds at once in a

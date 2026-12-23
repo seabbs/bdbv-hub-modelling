@@ -240,11 +240,11 @@ def test_a_pool_s_passes_on_one_card_fit_it():
 
 def test_a_small_block_s_heads_attend_together_and_a_large_one_s_apart():
     base = memory.HEADS["base"]
-    assert memory.heads_at_once(50, 27, base) == base
+    assert memory.heads_at_once(512, 27, base) == base
     assert memory.heads_at_once(5_658, 32, base) == 1
-    some = memory.heads_at_once(500, 27, base)
+    some = memory.heads_at_once(800, 27, base)
     assert 1 < some < base
-    assert some * 27 * 500 * 500 <= memory.HEAD_ELEMENTS
+    assert some * 27 * 800 * 800 <= memory.HEAD_ELEMENTS
 
 
 def test_a_large_step_s_pairs_cost_one_group_of_heads():
@@ -255,7 +255,7 @@ def test_a_large_step_s_pairs_cost_one_group_of_heads():
     # Well under the copies of every head that the block limit allows for.
     assert one * 7 < memory.mask_bytes(5_658, 32, "bf16", base)
     # Never over the group's budget where more than one head fits.
-    some = memory.group_bytes(500, 27, "bf16", "base")
+    some = memory.group_bytes(800, 27, "bf16", "base")
     assert some <= memory.GROUP_COPIES * memory.HEAD_ELEMENTS * 2
 
 
