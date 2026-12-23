@@ -872,9 +872,9 @@ task workflow:finetune VARIANT=half-lr RUNS=finetuned
 
 A run can also change what the fine-tune trains, with these `finetune` settings:
 
-- `lora_rank` and `lora_alpha` set the size of the LoRA adapter (8 and 16 when unset).
-- `lora_feed_forward: true` puts LoRA on the encoder's feed-forward layers too.
-- `train_all: true` trains every weight the loss reaches, with no LoRA. Give it a lower `learning_rate`, and none of the settings above.
+- `lora_rank` and `lora_alpha` set the size of the LoRA adapter (8 and 16).
+- `lora_feed_forward` puts LoRA on the encoder's feed-forward layers too (`true`).
+- `train_all: true` trains every weight the loss reaches, with no LoRA. Give it a lower `learning_rate`, `lora_feed_forward: false`, and leave the rank and alpha as they are.
 
 `VARIANT=update-size` compares them on Chronos-3 tiny.
 

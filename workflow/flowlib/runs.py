@@ -152,12 +152,16 @@ def resolve(
     return out
 
 
+UPDATE = ("lora_rank", "lora_alpha", "lora_feed_forward", "train_all")
+"""What a run trains besides its biases (`update_option`)."""
+
+
 def _check_real(run: Run, found: Mapping[str, Run]) -> None:
     """Raise if a run's `start_from` or `blocks_from` does not fit it.
 
     Both are a real run's. It starts from another run's adapter, of its
-    size and biases, and reads another real run's blocks, cut for its
-    size and block limit.
+    size, biases and LoRA settings, and reads another real run's blocks,
+    cut for its size and block limit.
     """
     start, blocks = run.ft.get("start_from"), run.ft.get("blocks_from")
     if (start or blocks) and not run.real:
@@ -181,10 +185,12 @@ def _check_real(run: Run, found: Mapping[str, Run]) -> None:
             "blocks_from names a run on real data that cuts its own"
         )
     for other, keys in (
-        (start, ("size", "series_bias")),
+        (start, ("size", "series_bias", *UPDATE)),
         (blocks, ("size", "block_limit")),
     ):
-        differ = [k for k in keys if other and found[other].ft[k] != run.ft[k]]
+        differ = [
+            k for k in keys if other and found[other].ft.get(k) != run.ft.get(k)
+        ]
         if differ:
             raise ValueError(
                 f"run {run.name} and {other} differ in {', '.join(differ)}"

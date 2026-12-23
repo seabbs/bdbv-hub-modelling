@@ -191,6 +191,14 @@ finetune:
   # WORKER_GROUPS gives `evaluate`; rules/evaluate.smk). Training is the
   # same either way.
   eval: offload
+  # What the fine-tune trains besides the biases (finetune.adapter.Update):
+  # LoRA of this rank and alpha on the time and group attention, the
+  # output layer and, with `lora_feed_forward`, the encoder's
+  # feed-forward layers. Part of the recipe and the settings hash, so a
+  # run does not resume at another setting.
+  lora_rank: 8
+  lora_alpha: 16
+  lora_feed_forward: true
   series_bias: true
   # The training blocks' layout: ragged (each place's counts to the last
   # complete step and its lag series) or complete (the same blocks

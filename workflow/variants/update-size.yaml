@@ -11,6 +11,7 @@ finetune:
   outbreaks: 1600
   batch_size: 1024
   block_limit: 4500
+  lora_feed_forward: false
 runs:
   lora-r8:
     note: "1,600 simulations, tiny, LoRA rank 8"
