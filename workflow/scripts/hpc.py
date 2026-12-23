@@ -1668,14 +1668,18 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     (`serve.writing`). With `run`, that run's own snapshot is written
     here; a copy from another host shows every run. This machine's hub
     reports are served at `/hub/` (`flowlib.dashboard.site`), with or
-    without a run.
+    without a run. A ROOT given (`HOST_ROOT`) that has no snapshot yet
+    is served as a page saying so, until its run writes one.
     """
     cfg = localconfig.read()
     there = where(cfg)
+    waiting: list[str] = []
     if there:
         host, path = there
         root = remote_value(host, path, "DASHBOARD_ROOT")
         folder = snapshot_copy()
+        if os.environ.get(HOST_ROOT):
+            waiting = ["--waiting", f"{host}:{root}"]
         if run:
             print(f"The copy from {host} shows every run; {run} has a tab.")
 
@@ -1697,7 +1701,7 @@ def dashboard(run: str = "", every: float = serve.SNAPSHOT_EVERY) -> int:
     port = cfg.get("DASHBOARD_PORT") or "8765"
     server = subprocess.Popen(
         [sys.executable, site.__file__, "-b", address, "-d", str(folder),
-         "--hub", str(hub), port]
+         "--hub", str(hub), *waiting, port]
     )  # fmt: skip
     print(
         f"http://{address}:{port}/ and /sims/, {source} every "
