@@ -156,6 +156,7 @@ def _login(monkeypatch, tmp_path, jobs=()):
     monkeypatch.setattr(hpc, "_workflow_jobs", lambda: list(jobs))
     monkeypatch.setattr(hpc, "unknown_jobs", lambda: [])
     monkeypatch.setattr(hpc, "other_runs", lambda: [])
+    monkeypatch.setattr(hpc, "own_controllers", lambda: [])
     state = type("S", (), {"commit": "abc", "env": lambda _self: {}})()
     monkeypatch.setattr(hpc.codestate, "of", lambda *_: state)
 
@@ -241,6 +242,7 @@ def test_protected_checkpoints_marked_by_a_stopped_run_move_and_submit(
     monkeypatch.setattr(hpc, "_workflow_jobs", lambda: [])
     monkeypatch.setattr(hpc, "unknown_jobs", lambda: [])
     monkeypatch.setattr(hpc, "other_runs", lambda: [])
+    monkeypatch.setattr(hpc, "own_controllers", lambda: [])
     state = type("S", (), {"commit": "abc", "env": lambda _self: {}})()
     monkeypatch.setattr(hpc.codestate, "of", lambda *_: state)
 

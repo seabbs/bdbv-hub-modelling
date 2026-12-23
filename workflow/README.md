@@ -918,7 +918,7 @@ task workflow:stop VARIANT=half-lr
 ```
 
 A `REF` runs in a worktree of its own beside the cluster's checkout (`<checkout>-<commit>`), so refs do not move each other's code.
-One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit waits for the first (Slurm's `singleton`); give a ref its own `ROOT` to run it alongside.
+One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit is refused while the first's controller is queued or running, and changes nothing; give a ref its own `ROOT` to run it alongside.
 
 ## Scheduled runs
 

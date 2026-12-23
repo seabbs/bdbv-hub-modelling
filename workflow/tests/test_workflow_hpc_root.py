@@ -429,3 +429,20 @@ def test_nothing_is_brought_without_rounds_or_to_the_config_s_own_root(
     before = _files(host / "old")
     assert submitted()[0] == 0
     assert _files(host / "old") == before
+
+
+@pytest.mark.parametrize("fresh", ["", "finetuned"])
+def test_a_second_launch_leaves_the_live_run_as_it_is(
+    host, submitted, monkeypatch, capsys, fresh
+):
+    # Its scoring jobs would be cancelled and its training moved aside.
+    _round(host / "old", 70)
+    rows = [
+        ("ours", "7", f"bdbv-controller-{compute.root_key(host / 'new')}", ""),
+        ("ours", "8", "bdbv-x_u", "rule_score_germany_shard_wildcards_x"),
+    ]
+    monkeypatch.setattr(hpc, "_listed", lambda: rows)
+    monkeypatch.setenv("FRESH", fresh)
+    assert submitted() == (1, [])
+    assert "7" in capsys.readouterr().err
+    assert not (host / "new").exists()

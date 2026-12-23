@@ -558,6 +558,15 @@ def other_runs() -> list[tuple[str, str]]:
     return [(job, name) for whose, job, name, _ in _listed() if whose != "ours"]
 
 
+def own_controllers() -> list[str]:
+    """Return the ids of this ROOT's controllers, queued or running."""
+    return [
+        job
+        for whose, job, name, _ in _listed()
+        if whose == "ours" and name.startswith(f"{JOB_PREFIX}-controller")
+    ]
+
+
 def wait_for_others(
     me: str, every: float = 300, sleep: Any = time.sleep
 ) -> None:
@@ -1133,6 +1142,15 @@ def login_submit(target: str) -> int:
         print(
             f"not submitted: {', '.join(fixed)} in config/local.env would "
             "stay under its own ROOT; write each with $ROOT",
+            file=sys.stderr,
+        )
+        return 1
+    if live := own_controllers():
+        # Before anything is moved or cancelled: its jobs are the live run's.
+        print(
+            f"not submitted: this ROOT's run is live, controller "
+            f"{' '.join(live)}. task workflow:status shows it; to start it "
+            "again, task workflow:stop first",
             file=sys.stderr,
         )
         return 1
