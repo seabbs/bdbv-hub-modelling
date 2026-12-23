@@ -152,11 +152,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![DOI](https://zenodo.org/badge/1435982169.svg)](https://doi.org/10.5281/zenodo.23942616)
 
-Holt C, Schmid N, Abbott S (2026). Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
+Holt C, Schmid N, Brand SPC, Abbott S (2026). Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
 
 ```bibtex
 @software{holt_bdbv_hub_modelling,
-  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
+  author = {Holt, Charlotte and Schmid, Nina and Brand, Samuel P. C. and Abbott, Sam},
   title = {Nowcasts and forecasts of the 2026 {Bundibugyo} virus disease outbreak in the {Democratic Republic of the Congo} for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},

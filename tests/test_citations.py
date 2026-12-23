@@ -33,7 +33,12 @@ def test_each_readme_cites_from_its_cff(cff):
 
 
 def test_every_citation_names_the_authors_in_order():
-    want = [("Holt", "Charlotte"), ("Schmid", "Nina"), ("Abbott", "Sam")]
+    want = [
+        ("Holt", "Charlotte"),
+        ("Schmid", "Nina"),
+        ("Brand", "Samuel P. C."),
+        ("Abbott", "Sam"),
+    ]
     for cff in (ROOT / "CITATION.cff", *citations.subprojects()):
         authors = yaml.safe_load(cff.read_text())["authors"]
         got = [(a["family-names"], a["given-names"]) for a in authors]
