@@ -41,16 +41,27 @@ def fake(tri, ahead, value=10.0):
     )
 
 
+together: list[list[str]] = []
+"""The models of each call for the GPU."""
+
+
 @pytest.fixture
 def ran(monkeypatch):
     """Stand in for the models, and record the dates and models run."""
     calls = []
 
-    def forecast(tris, ahead, size, delay=None, tuned=True):
+    def models(wanted, ahead, size, delay=None):
         del delay
-        dates = [str(t.cutoff.date()) for t in tris]
-        calls.append((size if tuned else "base", dates, tris[0].places))
-        return [fake(t, ahead) for t in tris]
+        value = {"ours": 10.0, "base": 10.0, "complete": 30.0}
+        for what, tris in wanted.items():
+            dates = [str(t.cutoff.date()) for t in tris]
+            name = size if what == "ours" else what
+            calls.append((name, dates, tris[0].places))
+        together.append(list(wanted))
+        return {
+            what: [fake(t, ahead, value[what]) for t in tris]
+            for what, tris in wanted.items()
+        }
 
     def simple(tri, ahead):
         calls.append(("simple", [str(tri.cutoff.date())], tri.places))
@@ -61,8 +72,8 @@ def ran(monkeypatch):
         calls.append((f"complete {size}", dates, tris[0].places))
         return [fake(t, ahead, 30.0) for t in tris]
 
-    monkeypatch.setattr(model, "forecast", forecast)
-    monkeypatch.setattr(model, "complete", complete)
+    together.clear()
+    monkeypatch.setattr(model, "run", models)
     monkeypatch.setattr(baseline, "forecast", simple)
     monkeypatch.setattr(app, "_SHARED", {})
     return calls
@@ -168,23 +179,23 @@ def models_of(out):
 def test_the_other_models_run_only_when_asked(ran):
     out = run()
     assert {c[0] for c in ran} == {"tiny", "simple"}
-    assert "fine-tuned" not in (out["results"] + out["detail"]).lower()
+    assert app.TRIANGLE not in out["results"] + out["detail"]
     every = run(which=list(app.MODELS))
-    assert {c[0] for c in ran} == {"tiny", "simple", "base", "complete tiny"}
+    assert {c[0] for c in ran} == {"tiny", "simple", "base", "complete"}
     # In the order of the control, whatever the order they were ticked in.
     for shown in (every["results"], every["key"]):
         at = [shown.index(name) for name in app.MODELS]
         assert at == sorted(at)
     assert run(which=list(app.MODELS)[::-1])["results"] == every["results"]
-    assert "given the same counts so far" in every["detail"]
+    assert "scored only" not in every["detail"]
     assert models_of(every) == {
-        "Chronos-3 Tiny, complete counts",
-        "Chronos-3 Tiny",
+        "Chronos-3 Tiny, complete data only",
+        "Chronos-3 Tiny, with reporting delays",
         "Fine-tuned Tiny",
         "Random walk nowcast",
     }
     for name in (app.COMPLETE, app.TRIANGLE):
-        column = f"Score relative to Chronos-3 {name[0].lower()}{name[1:]}"
+        column = f"Score relative to {name}"
         assert column in every["scores_csv"].splitlines()[0].replace('"', "")
     # Ours are the same with and without them.
     assert every["table"].equals(out["table"])
@@ -193,8 +204,8 @@ def test_the_other_models_run_only_when_asked(ran):
 @pytest.mark.parametrize(
     ("which", "ran_as", "called", "tag"),
     [
-        ("COMPLETE", "complete tiny", "Tiny, complete counts", "complete"),
-        ("TRIANGLE", "base", "Tiny", "before"),
+        ("COMPLETE", "complete", "Tiny, complete data only", "complete"),
+        ("TRIANGLE", "base", "Tiny, with reporting delays", "before"),
     ],
 )  # fmt: skip
 def test_each_other_model_is_shown_alone(ran, which, ran_as, called, tag):
@@ -219,30 +230,49 @@ def test_two_models_are_shown_side_by_side(ran):
     assert app.OURS not in out["results"]
 
 
+def test_the_models_shown_share_one_call_for_what_is_not_held(ran):
+    visit = app.Visit()
+    run(AREAS, DATES[:2], ["X"], visit, which=[app.OURS])
+    assert together == [["ours"]]
+    run(AREAS, DATES, ["X"], visit, which=list(app.MODELS))
+    assert together[1:] == [["complete", "base", "ours"]]
+    assert [c[1] for c in ran if c[0] == "tiny"][1:] == [DATES[2:]]
+    run(AREAS, DATES, ["X"], visit, which=[app.TRIANGLE])
+    assert len(together) == 2
+
+
 def test_no_model_ticked_says_to_choose_one(ran):
     out = run(which=[])
     assert "Choose at least one model" in out["status"]
     assert not ran
 
 
-def test_the_complete_counts_model_can_have_no_result(ran, monkeypatch):
-    def some(tris, ahead, size):
-        del size
-        return [None, *(fake(t, ahead) for t in tris[1:])]
+@pytest.mark.usefixtures("ran")
+def test_the_complete_data_model_can_have_no_result(monkeypatch):
+    def without(n):
+        def models(wanted, ahead, *_):
+            return {
+                what: [
+                    None if what == "complete" and k < n else fake(t, ahead)
+                    for k, t in enumerate(tris)
+                ]
+                for what, tris in wanted.items()
+            }
 
-    monkeypatch.setattr(model, "complete", some)
+        return models
+
+    monkeypatch.setattr(model, "run", without(1))
     alone = run(which=[app.COMPLETE])
     assert list(alone["table"]["Nowcast date"].unique()) == [
         "10 May 2026",
         "7 Jun 2026",
     ]
-    monkeypatch.setattr(model, "complete", lambda tris, *_: [None] * len(tris))
+    monkeypatch.setattr(model, "run", without(3))
     app._SHARED.clear()
     beside = run(which=[app.COMPLETE, app.OURS])
     assert "could not run" in beside["results"]
     alone = run(which=[app.COMPLETE])
-    assert "enough complete counts" in alone["status"]
-    assert ran
+    assert "enough complete data" in alone["status"]
 
 
 def test_the_introduction_links_every_model_the_page_runs():

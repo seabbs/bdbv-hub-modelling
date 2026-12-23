@@ -454,7 +454,7 @@ def test_each_option_updates_the_plot(page):
 def test_the_other_models_are_shown_only_when_ticked(page):
     assert "random walk" in page.text("#results")
     assert "Random walk" not in page.text("#key")
-    assert "fine-tuned" not in page.text("#results")
+    assert "Chronos-3" not in page.text("#results")
     ours = page.quantiles()
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
@@ -469,14 +469,14 @@ def test_the_other_models_are_shown_only_when_ticked(page):
     for name in (app.COMPLETE, app.TRIANGLE):
         page.page.get_by_label(name, exact=True).uncheck()
     page.settle()
-    assert "fine-tuned" not in page.text("#results") + page.text("#key")
+    assert "Chronos-3" not in page.text("#results") + page.text("#key")
 
 
 @pytest.mark.parametrize(
     ("name", "called"),
     [
-        (app.COMPLETE, "Chronos-3 Tiny, complete counts"),
-        (app.TRIANGLE, "Chronos-3 Tiny"),
+        (app.COMPLETE, "Chronos-3 Tiny, complete data only"),
+        (app.TRIANGLE, "Chronos-3 Tiny, with reporting delays"),
     ],
 )
 def test_each_other_model_can_be_shown_alone(page, name, called):

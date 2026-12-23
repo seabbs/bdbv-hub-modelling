@@ -41,7 +41,7 @@ def test_zerogpu_is_asked_for_time_to_match_the_dates():
     code = STAND_IN + (
         "import os, model; "
         "((name, how),) = asked; blocks = [1, 2, 3]; "
-        "seconds = how['duration']('tiny', blocks, [1] * 3, True); "
+        "seconds = how['duration']('tiny', blocks, [1] * 3, [True] * 3); "
         "print(name, seconds, os.environ['DEVICE'], os.environ['PRECISION'])"
     )
     out = run(code, SPACES_ZERO_GPU="true")
@@ -68,7 +68,7 @@ def test_a_model_failure_leaves_the_task_without_its_text(monkeypatch):
         raise RuntimeError("secret-place 123")
 
     monkeypatch.setattr(model, "pipeline", fail)
-    assert model._quantiles("tiny", [{}], [1], True) == "RuntimeError"
+    assert model._quantiles("tiny", [{}], [1], [True]) == "RuntimeError"
 
 
 def test_a_failed_task_raises_its_type_alone(monkeypatch):
