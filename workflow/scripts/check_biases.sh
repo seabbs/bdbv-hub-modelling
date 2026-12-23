@@ -28,7 +28,8 @@
 #
 #   base-bias, base-none  STEPS timed steps of base with and without the
 #                         biases on the same blocks, after the costliest
-#                         steps' memory check
+#                         steps' memory check, then a step of one block
+#                         at the block limit, its peak memory and time
 #   tiny-train            tiny with biases to 20 simulations, then resumed
 #                         to 40
 #   tiny-reload           its biases, and its checkpoint against its state
@@ -122,9 +123,13 @@ export TRAIN_BENCH_STEPS=$STEPS
 train base-bias 35m "$BIG_BATCH" "$BIG_LIMIT" "$CHUNK" \
   "${BENCH[@]}" "${BIASES[@]}"
 check speed base-bias
+echo "$with" > "$OUT/base-bias/options.txt"
+check limit base-bias "$BIG_LIMIT"
 train base-none 25m "$BIG_BATCH" "$BIG_LIMIT" "$CHUNK" \
   "${BENCH[@]}" "${NONE[@]}"
 check speed base-none
+echo "$without" > "$OUT/base-none/options.txt"
+check limit base-none "$BIG_LIMIT"
 unset TRAIN_BENCH_STEPS
 
 TINY=(--prefixes "$FIRST" "$SECOND" "${SMALL[@]}")

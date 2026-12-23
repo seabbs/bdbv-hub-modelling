@@ -169,6 +169,38 @@ def test_a_checkpoint_s_lora_is_rebuilt_as_it_was_saved(tmp_path, check):
     assert check["lora"](tmp_path / "ad")["moved"]
 
 
+@pytest.mark.parametrize("biases", [True, False])
+def test_a_step_at_the_block_limit_trains_the_run_s_layers(
+    monkeypatch, check, biases
+):
+    pytest.importorskip("chronos.chronos3")
+    peft = pytest.importorskip("peft")
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packages/nowcastfoundation/tests"))
+    from chronos_toy import toy_base
+
+    from nowcastfoundation.finetune import adapter
+
+    monkeypatch.setattr(adapter, "load_base", toy_base)
+    trained = []
+    wrap = peft.get_peft_model
+
+    def keep(model, config):
+        out = wrap(model, config)
+        trained.extend(n for n, p in out.named_parameters() if p.requires_grad)
+        return out
+
+    monkeypatch.setattr(peft, "get_peft_model", keep)
+    options = check["run_options"]("finetuned", biases=biases)
+    got = check["limit_step"](options, 24, "cpu", steps=2)
+    assert got["ok"]
+    assert got["series"] == 24
+    assert got["seconds_per_step"] > 0
+    assert any(".mlp.wo.lora_B" in n for n in trained)
+    assert any("series_bias" in n for n in trained) == biases
+
+
 def test_the_check_s_parts_end_within_its_time_limit():
     script = SCRIPT.read_text()
     trained = [

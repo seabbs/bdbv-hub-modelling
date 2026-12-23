@@ -3,6 +3,7 @@
     check_biases.py options NAME [VARIANT] [--size SIZE] [--no-biases]
                                              a configured run's options
     check_biases.py OUT speed RUN            a timed run's rate and memory
+    check_biases.py OUT limit RUN SERIES     its step of SERIES series, timed
     check_biases.py OUT reload RUN N         checkpoint N against the state
     check_biases.py OUT resumed RUN N M      the biases at N, then at M
     check_biases.py OUT adapter RUN ADAPTER  a saved adapter's forecasts
@@ -28,6 +29,10 @@ MOST_SERIES = 300
 
 BLOCKS = 12
 """The validation blocks forecast in a comparison."""
+
+ROWS, CONTEXT, PATCHES = 8, 364, 3
+"""A place's series, the steps of context and the output patches of the
+block timed at the limit (`limit_step`): a training block's most."""
 
 CLOSE = 1e-3
 """The largest difference allowed between two forecasts of one model with
@@ -85,6 +90,81 @@ def speed(run: Path) -> dict[str, Any]:
         "largest_held": max((int(r["series"]) for r in held), default=0),
         "out_of_memory": log.count("memory allocation failed"),
         "costliest_steps": re.findall(r"worst-block check: .*", log),
+    }
+
+
+def limit_step(
+    options: str, series: int, device: str, steps: int = 4
+) -> dict[str, Any]:
+    """Return the memory and time of a training step at the block limit.
+
+    One block of `series` series, places under one country with seven
+    lags each, over the longest context, with every encoder block
+    recomputed as the trainer recomputes one too large to hold. `options`
+    are a run's (`run_options`), so it trains that run's LoRA and biases.
+    The first step is not timed.
+    """
+    import time
+
+    import torch
+    from peft import get_peft_model
+
+    from nowcastfoundation import series_bias
+    from nowcastfoundation.backends import runtime
+    from nowcastfoundation.finetune import adapter, stream
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--size", required=True)
+    parser.add_argument("--series-bias", action="store_true")
+    adapter.add_update_options(parser)
+    args, _ = parser.parse_known_args(options.split())
+    model = adapter.load_base(device, args.size)
+    stream.attach_attention(model, args.series_bias)
+    update = adapter.Update.of(args)
+    config = adapter.lora_config(args.series_bias, update=update, model=model)
+    model = get_peft_model(model, config).train()
+    places = series // ROWS
+    rows = series_bias.block_rows(
+        range(places), (ROWS - 1) * places, [-1] + [0] * (places - 1)
+    )
+    n = rows.shape[1]
+    context = torch.rand(n, CONTEXT, device=device) * 50
+    future = torch.rand(n, 16 * PATCHES, device=device) * 50
+    groups = torch.zeros(n, dtype=torch.long, device=device)
+    precision = runtime.training_precision(device)
+    cuda = device.startswith("cuda")
+    if cuda:
+        torch.cuda.reset_peak_memory_stats()
+    taken, losses = [], []
+    for _ in range(steps):
+        begin = time.perf_counter()
+        with (
+            stream.recompute_every_block(),
+            series_bias.assigned(model, rows),
+        ):
+            with runtime.training_autocast(device, precision):
+                loss = model(
+                    context=context,
+                    group_ids=groups,
+                    num_output_patches=PATCHES,
+                    future_target=future,
+                ).loss
+            loss.float().backward()
+        losses.append(float(loss))
+        model.zero_grad(set_to_none=True)
+        taken.append(time.perf_counter() - begin)
+    seconds = sum(taken[1:]) / len(taken[1:])
+    return {
+        "ok": all(math.isfinite(x) for x in losses),
+        "series": n,
+        "tokens": -(-CONTEXT // 16) + PATCHES,
+        "precision": precision,
+        "seconds_per_step": round(seconds, 3),
+        "series_per_s": round(n / seconds),
+        "peak_gb": torch.cuda.max_memory_allocated() / 1e9 if cuda else 0,
+        "card_gb": torch.cuda.get_device_properties(0).total_memory / 1e9
+        if cuda
+        else 0,
     }
 
 
@@ -331,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--device", default="cuda")
     parser.add_argument(
-        "check", choices=["speed", "reload", "resumed", "adapter"]
+        "check", choices=["speed", "limit", "reload", "resumed", "adapter"]
     )
     parser.add_argument("run")
     parser.add_argument("rest", nargs="*")
@@ -340,6 +420,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.check == "speed":
             got = speed(run)
+        elif args.check == "limit":
+            options = (run / "options.txt").read_text()
+            got = limit_step(options, int(args.rest[0]), args.device)
         elif args.check == "reload":
             got = reload(run, int(args.rest[0]), args.device)
         elif args.check == "resumed":
