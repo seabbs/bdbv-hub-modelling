@@ -986,10 +986,13 @@ It looks at how the run stands where it lives, and does what is left.
 | queued or running | Serves the dashboard and waits. It asks the host how the run stands every 5 minutes, over one ssh connection. |
 | finished | Brings the results home (`task workflow:results`) and builds the development paper (`task workflow:paper`). |
 | failed or stopped | Says so and where to look, and starts nothing. `RESTART=1` starts it again. |
+| trained, but its paper stage failed, stopped or has not run | Says so, and gives the command that runs that stage alone. It copies and builds nothing here. |
 
 - One call goes through all of them.
   Interrupt it, close the laptop or lose the connection, and the run on the host goes on.
   Call it again to pick up from there.
+- On a host it starts [the paper stage](#the-paper-stage) after training, and waits for it too.
+  With `RUNS` or `VARIANT`, or where the run trains here, there is no such stage, and this machine makes the paper's results.
 - It never submits beside a live run of the same `ROOT`, even when two calls are made at once.
 - `RUNS`, `REF`, `ROOT`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
   A finished run of other `RUNS` or another `VARIANT` counts as not started.
@@ -1031,6 +1034,7 @@ Rendering stays on the laptop (`task workflow:render`).
 
 - With `RUNS`, `VARIANT` or `TARGET=finetune` there is no paper stage.
 - `TARGET=paper-development` runs it alone, as after a failure.
+  The record keeps that training finished.
 - A failure in it leaves training and scores finished.
   `task workflow:status` names the stage that failed and those finished.
 - It does not start if its plan has any job of training or scoring.
