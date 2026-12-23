@@ -601,6 +601,8 @@ rule ft_check_page:
         ft_check_page("{ckpt}"),
     log:
         f"{FTC_DIR}/logs/report-{{ckpt}}.log",
+    benchmark:
+        f"{FTC_DIR}/benchmarks/report-{{ckpt}}.tsv"
     wildcard_constraints:
         ckpt=r"slots-[0-9a-f]+|[0-9a-f]+",
     priority: HANDOFF_PRIORITY
