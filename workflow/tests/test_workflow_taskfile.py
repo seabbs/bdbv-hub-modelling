@@ -82,6 +82,7 @@ LOCATIONS = {
     "workflow": "workflow",
     "submission": "packages/bdbvsubmission",
     "paper": "paper",
+    "demo": "demo/huggingface",
 }
 
 
