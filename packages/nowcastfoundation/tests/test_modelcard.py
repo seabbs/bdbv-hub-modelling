@@ -181,3 +181,32 @@ def test_the_card_links_the_zenodo_checkpoints_record() -> None:
 
 def test_the_card_has_no_archive_link_before_one_is_published() -> None:
     assert "## Checkpoints archive" not in _card()
+
+
+def test_the_card_opens_with_what_the_model_is_for() -> None:
+    body = _card().partition("\n---\n")[2].split("\n")
+    title, first = [line for line in body if line][:2]
+    assert title.startswith("# ")
+    for text in ("nowcast", "forecast", "infectious disease", "reporting del"):
+        assert text in first
+
+
+def test_the_card_links_the_simulations_dataset() -> None:
+    card = _card(dataset="org/sims")
+    assert _front(card)["datasets"] == ["org/sims"]
+    training = card.split("## Training data", 1)[1].split("##", 1)[0]
+    assert "https://huggingface.co/datasets/org/sims" in training
+    assert "datasets" not in _front(_card())
+
+
+@pytest.mark.parametrize("size", ["tiny", "base"])
+def test_the_card_shows_the_tested_example_at_its_size(size: str) -> None:
+    settings = {"hash": "abc", "size": size}
+    card = mc.model_card(settings, (), mc.CardEvaluation(), "")
+    path = Path(__file__).parents[3] / "docs" / "examples" / "chronos_ft.py"
+    example = path.read_text().partition('"""\n\n')[2]
+    code = mc.EXAMPLE.format(size=size)
+    assert f"```python\n{code}```" in card
+    assert mc.EXAMPLE.format(size="tiny") == example
+    # PEFT alone loads it and forecasts wrongly.
+    assert "PEFT" in card.partition("## Use")[2]

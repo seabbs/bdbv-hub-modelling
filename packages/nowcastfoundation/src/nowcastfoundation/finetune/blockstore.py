@@ -20,6 +20,7 @@ import pickle
 import re
 import socket
 import zlib
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,40 @@ def dump(obj: Any, path: Path) -> None:
     with gzip.open(tmp, "wb", compresslevel=1) as f:
         pickle.dump(obj, f, protocol=pickle.HIGHEST_PROTOCOL)
     tmp.replace(path)
+
+
+class _AsList:
+    """Items that pickle as a list of them, taken one at a time."""
+
+    def __init__(self, items: Iterable[Any]) -> None:
+        self.items = items
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return list, (), None, iter(self.items)
+
+
+def dump_list(items: Iterable[Any], path: Path) -> None:
+    """Pickle `items` to `path` as `dump` does a list, one at a time.
+
+    An item is written before the next few are taken and none is kept, so
+    it needs the memory of a few. The same items give the same bytes:
+    the file holds neither its name nor its time.
+    """
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with (
+            tmp.open("wb") as f,
+            gzip.GzipFile("", "wb", compresslevel=1, fileobj=f, mtime=0) as g,
+        ):
+            # Protocol 5 writes an array and a view of the same values
+            # differently; 4 does not.
+            pickler = pickle.Pickler(g, protocol=4)
+            # No memo, which would keep every item until the last.
+            pickler.fast = True
+            pickler.dump(_AsList(items))
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def load(path: Path) -> Any:

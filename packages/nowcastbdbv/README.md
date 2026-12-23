@@ -49,8 +49,8 @@ The data: [Data](https://samabbott.co.uk/bdbv-hub-modelling/data/).
 Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its own](../../CITATION.cff).
 
 ```bibtex
-@software{abbott_nowcastbdbv,
-  author = {Abbott, Sam},
+@software{holt_nowcastbdbv,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{nowcastbdbv: the BDBV outbreak as a case study: the hub's data streams, health zones and onset-to-report delays}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastbdbv}

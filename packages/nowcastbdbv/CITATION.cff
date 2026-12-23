@@ -3,6 +3,11 @@ title: "nowcastbdbv: the BDBV outbreak as a case study: the hub's data streams, 
 message: "If you use nowcastbdbv, please cite it as below."
 type: software
 authors:
+  - family-names: Holt
+    given-names: Charlotte
+    affiliation: London School of Hygiene & Tropical Medicine
+  - family-names: Schmid
+    given-names: Nina
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

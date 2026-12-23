@@ -3,6 +3,11 @@ title: "bdbvsubmission: gated submission of forecasts to the BDBV Modeling Hub"
 message: "If you use bdbvsubmission, please cite it as below."
 type: software
 authors:
+  - family-names: Holt
+    given-names: Charlotte
+    affiliation: London School of Hygiene & Tropical Medicine
+  - family-names: Schmid
+    given-names: Nina
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

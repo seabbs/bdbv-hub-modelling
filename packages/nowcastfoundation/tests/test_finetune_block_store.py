@@ -1,9 +1,12 @@
 """Runs that cut the same blocks share one compressed copy of them."""
 
 import json
+import weakref
 
 import numpy as np
+import pytest
 
+from nowcastfoundation.finetune import blockstore
 from nowcastfoundation.finetune import stream as fs
 
 
@@ -92,3 +95,47 @@ def test_stored_blocks_are_compressed_and_load_as_saved(tmp_path):
     raw = fs.save_blocks(_blocks("a"), tmp_path / "plain.pkl")
     assert raw is None
     assert saved.stat().st_size < (tmp_path / "plain.pkl").stat().st_size
+
+
+def test_blocks_written_as_they_are_made_load_as_a_list(tmp_path):
+    # More than a pickle's batch of list items (1,000), a few alive at once.
+    alive, most = 0, 0
+
+    def freed():
+        nonlocal alive
+        alive -= 1
+
+    def made(n):
+        nonlocal alive, most
+        for i in range(n):
+            (block,) = _blocks(i)
+            weakref.finalize(block["context"], freed)
+            alive += 1
+            most = max(most, alive)
+            yield block
+
+    path = tmp_path / "blocks.pkl"
+    blockstore.dump_list(made(2500), path)
+    assert most <= 3
+    got = fs.load_blocks(path)
+    assert type(got) is list
+    assert [b["tag"] for b in got] == list(range(2500))
+    assert all(b["context"].shape == (50, 40) for b in got)
+    # Compressed, and the same bytes whatever its name and time.
+    assert path.read_bytes()[:2] == blockstore.GZIP_MAGIC
+    other = tmp_path / "other.pkl"
+    blockstore.dump_list(made(2500), other)
+    assert other.read_bytes() == path.read_bytes()
+
+
+def test_blocks_that_fail_part_way_leave_no_file(tmp_path):
+    def made():
+        yield from _blocks("a")
+        raise RuntimeError("cut failed")
+
+    path = tmp_path / "blocks.pkl"
+    with pytest.raises(RuntimeError, match="cut failed"):
+        blockstore.dump_list(made(), path)
+    assert not path.exists()
+    blockstore.dump_list(iter([]), path)
+    assert fs.load_blocks(path) == []

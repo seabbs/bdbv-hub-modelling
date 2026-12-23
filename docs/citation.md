@@ -9,8 +9,8 @@ Each subproject has its own citation, with its own authors and abstract: cite th
 The entry below is the repository as a whole ([CITATION.cff](https://github.com/seabbs/bdbv-hub-modelling/blob/main/CITATION.cff), the "Cite this repository" button on GitHub).
 
 ```bibtex
-@software{abbott_bdbv_hub_modelling,
-  author = {Abbott, Sam},
+@software{holt_bdbv_hub_modelling,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{bdbv-hub-modelling}: renewal-model nowcasts and forecasts for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},
@@ -49,3 +49,6 @@ The views expressed are those of the author(s) and not necessarily those of the 
 
 The code is under the MIT licence.
 See [LICENSE](https://github.com/seabbs/bdbv-hub-modelling/blob/main/LICENSE).
+The fine-tuned models on the Hugging Face Hub are under Apache-2.0, as Chronos-3 is.
+The simulated outbreaks are under CC-BY-4.0.
+See [Use the models and data](foundation/index.md#use-the-models-and-data).

@@ -13,7 +13,7 @@ dependencies = [
   "nowcastutils",
   "nowcasteval",
   "nowcastbaselines",
-  "nowcastfoundation",
+  "nowcastfoundation[train]",
 ]
 
 [project.scripts]

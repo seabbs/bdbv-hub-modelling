@@ -3,6 +3,11 @@ title: "bdbvhub: nowcasts and forecasts for the BDBV Modeling Hub: hub data, the
 message: "If you use bdbvhub, please cite it as below."
 type: software
 authors:
+  - family-names: Holt
+    given-names: Charlotte
+    affiliation: London School of Hygiene & Tropical Medicine
+  - family-names: Schmid
+    given-names: Nina
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

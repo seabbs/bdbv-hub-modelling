@@ -63,8 +63,8 @@ How a week's submission runs: [Submission workflow](https://samabbott.co.uk/bdbv
 Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its own](../../CITATION.cff).
 
 ```bibtex
-@software{abbott_bdbvhub,
-  author = {Abbott, Sam},
+@software{holt_bdbvhub,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{bdbvhub: nowcasts and forecasts for the BDBV Modeling Hub: hub data, the model registry, the fit store, submission and reports}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/bdbvhub}

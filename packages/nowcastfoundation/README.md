@@ -42,6 +42,20 @@ uv sync --package nowcastfoundation             # this package and the ones it n
 ```
 
 Chronos-3 needs torch, the `chronos` group: `uv sync --group chronos` (a GPU is optional; set `DEVICE` and `forecast.device`).
+Simulating and training need the `train` extra: `uv sync --package nowcastfoundation --extra train`.
+
+To forecast with a published checkpoint and no clone, install with pip on Python 3.12 or later:
+
+```sh
+repo="git+https://github.com/seabbs/bdbv-hub-modelling"
+pip install \
+  "nowcastutils @ $repo#subdirectory=packages/nowcastutils" \
+  "nowcastbaselines @ $repo#subdirectory=packages/nowcastbaselines" \
+  "nowcastfoundation @ $repo#subdirectory=packages/nowcastfoundation" \
+  chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"
+```
+
+The `train` extra needs Python 3.13.
 
 ## Example
 
@@ -64,8 +78,8 @@ The fine-tuning: [Fine-tuned foundation](https://samabbott.co.uk/bdbv-hub-modell
 Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its own](../../CITATION.cff).
 
 ```bibtex
-@software{abbott_nowcastfoundation,
-  author = {Abbott, Sam and Holt, Charlotte},
+@software{holt_nowcastfoundation,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{nowcastfoundation: foundation-model nowcasts and forecasts: Chronos-3 forecasters, fine-tuning helpers and checkpoint scoring}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/nowcastfoundation}

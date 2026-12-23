@@ -131,11 +131,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![DOI](https://zenodo.org/badge/1435982169.svg)](https://doi.org/10.5281/zenodo.23942616)
 
-Abbott S (2026). bdbv-hub-modelling: renewal-model nowcasts and forecasts for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
+Holt C, Schmid N, Abbott S (2026). bdbv-hub-modelling: renewal-model nowcasts and forecasts for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
 
 ```bibtex
-@software{abbott_bdbv_hub_modelling,
-  author = {Abbott, Sam},
+@software{holt_bdbv_hub_modelling,
+  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
   title = {{bdbv-hub-modelling}: renewal-model nowcasts and forecasts for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},
@@ -157,3 +157,4 @@ The views expressed are those of the author(s) and not necessarily those of the 
 ## Licence
 
 The code is under the MIT licence, see [LICENSE](LICENSE).
+The [fine-tuned models and simulated outbreaks](https://samabbott.co.uk/bdbv-hub-modelling/foundation/#use-the-models-and-data) on the Hugging Face Hub are under Apache-2.0 and CC-BY-4.0.
