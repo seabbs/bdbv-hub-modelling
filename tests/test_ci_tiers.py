@@ -8,6 +8,7 @@ import yaml
 ROOT = Path(__file__).parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 OPT_IN = "full-tests"
+SOURCE = ("src/**", "pyproject.toml")
 
 
 def _workflow(name):
@@ -59,6 +60,27 @@ def test_the_chronos_job_runs_every_torch_gated_test_with_torch():
     assert "--group chronos" in runs
     assert "importorskip" in runs
     assert "pytest" in runs
+
+
+def test_the_demo_job_runs_for_the_demo_and_the_packages_it_uses():
+    workflow = _workflow("demo.yml")
+    needs = (ROOT / "demo/huggingface/requirements.txt").read_text()
+    used = {
+        path.name
+        for path in (ROOT / "packages").iterdir()
+        if f"\n{path.name} @ " in needs
+    }
+    assert used
+    want = {f"packages/{name}/{x}" for name in used for x in SOURCE}
+    want |= {"demo/**", ".github/workflows/demo.yml"}
+    for event in ("push", "pull_request"):
+        assert set(_triggers(workflow)[event]["paths"]) == want
+    (job,) = workflow["jobs"].values()
+    runs = " ".join(s.get("run", "") for s in job["steps"])
+    # The demo's fast tests, with the packages as they are in the change.
+    assert all(f"packages/{name}" in runs for name in used)
+    assert "pytest" in runs
+    assert "slow" not in runs
 
 
 def test_backtests_are_opt_in_on_pull_requests():
