@@ -15,7 +15,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+import time
 from collections.abc import Iterator, Sequence
+from datetime import datetime
 from functools import cache
 from html import escape
 from pathlib import Path
@@ -299,10 +301,10 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
   white-space: nowrap; }
 #own, #options { display: none; border-top: 1px solid #eceef1;
   border-bottom: 1px solid #eceef1; padding: 10px 0; }
-#own.open, #options.open { display: flex; }
+#own.open, #options.open { display: flex; column-gap: 32px; }
 #own .prose, #options .prose { font-size: 13px; }
-#own .block { padding: 0; }
-#own textarea { border: 1px solid #c9ccd3; border-radius: 6px;
+#own .block, #options .block { padding: 0; }
+#own textarea, #delay input, #delay textarea { border: 1px solid #c9ccd3; border-radius: 6px;
   padding: 8px; font-family: ui-monospace, monospace; font-size: 12px; }
 #status, #key, #results, #picked { padding: 0 !important; min-height: 0; }
 #under .html-container { padding: 0 !important; }
@@ -317,7 +319,7 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
 #under { display: flex; flex-flow: row nowrap; align-items: flex-end;
   gap: 24px !important; }
 #under > * { min-width: 0 !important; }
-#key { flex: 1 1 0; }
+#key { flex: 1 1 0; min-width: 40% !important; }
 #results { flex: 0 1 auto; width: auto !important; }
 .key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
   color: #16181d; }
@@ -330,6 +332,8 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
   font-weight: 400; border: 0 !important;
   white-space: nowrap; font-variant-numeric: tabular-nums; }
 #results th { color: #5b606b; }
+#results thead th { white-space: normal; max-width: 250px;
+  vertical-align: bottom; line-height: 1.25; }
 #results td { font-weight: 600; }
 #results p { margin: 0; font-size: 13px; color: #5b606b; }
 #screen > #plot { flex: 1 1 0; min-height: 260px; padding: 0;
@@ -827,6 +831,25 @@ def summary(
     )
 
 
+def forget(holder: Any, now: datetime) -> None:
+    """Drop all that is held of visits unused for `KEEP_SECONDS`.
+
+    Gradio holds a copy of each visit's page, pasted data and locations
+    included, and does not drop it by itself.
+    """
+    for session, used in list(holder.time_last_used.items()):
+        if (now - used).total_seconds() > KEEP_SECONDS:
+            holder.session_data.pop(session, None)
+            holder.time_last_used.pop(session, None)
+
+
+def sweep(page: gr.Blocks) -> None:
+    """Forget unused visits, every minute."""
+    while True:
+        time.sleep(60)
+        forget(page.state_holder, datetime.now())
+
+
 def warm() -> None:
     """Run the simple model for the examples, so visitors need not wait."""
     for name, dates in OPENING.items():
@@ -1048,7 +1071,14 @@ def build() -> gr.Blocks:
         held = gr.Textbox(held_at, **hidden)
         narrow = gr.Textbox("", **hidden)
         when = gr.Textbox("", **hidden)
-        visit = gr.State(Visit(), time_to_live=KEEP_SECONDS)
+        visit = gr.State(Visit())
+
+        def leave(request: gr.Request) -> None:
+            """Forget a visit when its page is closed."""
+            page.state_holder.session_data.pop(request.session_hash, None)
+            page.state_holder.time_last_used.pop(request.session_hash, None)
+
+        page.unload(leave)
 
         settings = [dates, places, delay, held]
         private: dict[str, Any] = {"api_visibility": "private"}
@@ -1151,6 +1181,7 @@ if __name__ == "__main__":
     if model.ZERO:
         model.preload()
     page = build()
+    threading.Thread(target=sweep, args=(page,), daemon=True).start()
     if not model.ZERO:
         threading.Thread(target=warm, daemon=True).start()
     page.launch(

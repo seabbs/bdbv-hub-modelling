@@ -643,6 +643,11 @@ def test_nothing_of_a_visit_is_left_in_memory_after_it(browser, files):
         time.sleep(1)
         page.settle()
         assert MARK in str([s.config_values for s in held.values()])
+        # A page left open past the hour still works.
+        held.clear()
+        page.pick("#dates", "20 Apr 2026")
+        assert "2026-04-20" in page.lines()
+        assert {r["location"] for r in page.quantiles()} == {MARK, "Other"}
         page.page.goto("about:blank")
         page.page.close()
         for _ in range(60):

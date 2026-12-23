@@ -247,6 +247,13 @@ def draw(
         showgrid=False,
         hoverformat="%-d %b %Y",
     )
+    if newest.step == "week":
+        # On the weeks' own ends: Plotly's fall on Sundays.
+        most = 4 if columns > 1 or narrow else 12
+        every = ceil(((end - begin) / freq + 1) / most)
+        figure.update_xaxes(
+            tick0=newest.dates[-1], dtick=every * 7 * 86_400_000
+        )
     figure.update_yaxes(
         **axis, nticks=max(4, 9 - 2 * rows) if rows > 1 else 8, tickformat=","
     )
