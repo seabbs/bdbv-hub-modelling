@@ -8,9 +8,23 @@
 **Nowcasts and forecasts for the BDBV Modeling Hub, and the models and evaluation behind them.**
 
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
+The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
+Recent weeks are incomplete because cases take time to be reported.
+A nowcast estimates how many cases those weeks will finally hold.
+
+There are three projects here:
+
+- **[Fine-tuned foundation](https://samabbott.co.uk/bdbv-hub-modelling/foundation/).** Surveillance expertise, built into a forecasting model. We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast and forecast from data still being reported. We compare it with simpler baselines on held-out simulations, German COVID-19 hospitalisations and the Ebola outbreak, and describe the work in a paper.
+- **[Joint-model-informed renewal](https://samabbott.co.uk/bdbv-hub-modelling/renewal/).** Renewal models describe how new infections arise from earlier ones. Our main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
+- **[Hub submission](https://samabbott.co.uk/bdbv-hub-modelling/hub/).** Each week we submit forecasts from these models and a baseline to the hub, and compare them with the other teams' forecasts.
+
 This repository holds the models, their evaluation and the paper, for anyone who wants to use, check or reproduce them.
 To start, run `uv sync`, then see [Getting started](#getting-started).
-Try our fine-tuned nowcasting models in the [online demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
+
+[![Animation of the demo: a simulated outbreak from one nowcast date, with the forecasts of three models shown in turn and then together](assets/demo/nowcast-demo-loop.gif)](https://samabbott.co.uk/bdbv-hub-modelling/demo/)
+
+The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
+Watch the [full video](https://samabbott.co.uk/bdbv-hub-modelling/demo/) or [try the demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 
 To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 
@@ -22,11 +36,6 @@ The first run downloads about 350 MB.
 On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
 From a clone, `task demo` does the same.
 The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
-
-[![Animation of the demo: a simulated outbreak from one nowcast date, with the forecasts of three models shown in turn and then together](assets/demo/nowcast-demo-loop.gif)](https://samabbott.co.uk/bdbv-hub-modelling/demo/)
-
-The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
-Watch the [full video](https://samabbott.co.uk/bdbv-hub-modelling/demo/) or [try the demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
 
 ## Quick links
 
@@ -105,22 +114,11 @@ The other folders each have a README: [packages](packages/README.md), [hub submi
 
 ## What we do
 
-The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
-Recent weeks are incomplete because cases take time to be reported.
-A nowcast estimates how many cases those weeks will finally hold.
-
-### Models
-
-- **Fine-tuned foundation model.** Surveillance expertise, built into a forecasting model. We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
-  Our plots and tables call it Synthetic reporting.
-- **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
-- **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
-
 ### Weekly submissions
 
-- The baseline nowcast with its random walk.
+- The baseline, a standard nowcasting method with a random walk for forecasts.
 - The first renewal model that passes our checks, trying the main model first.
-- The synthetic reporting model, once it is switched on for submission.
+- The fine-tuned foundation model, which our plots and tables call Synthetic reporting.
 
 We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
 We do not recommend using them.
