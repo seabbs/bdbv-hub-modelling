@@ -88,8 +88,7 @@
   border-radius: 4px;
 }
 
-.explorer select,
-.nowcastchart select {
+.explorer select {
   font: inherit;
   color: var(--md-default-fg-color);
   background: var(--md-default-bg-color);
@@ -135,6 +134,10 @@
 .explorer-point.hollow {
   fill: var(--md-default-bg-color);
   stroke: var(--md-default-fg-color);
+}
+
+.explorer-pointkey {
+  cursor: default;
 }
 
 .explorer-ref {
@@ -210,12 +213,6 @@
   font-size: 11px;
 }
 
-/* Nowcast chart. */
-.nowcastchart {
-  scroll-margin-top: 4rem;
-  margin: 1em 0;
-}
-
 /* Table filter. */
 .tablefilter-controls {
   margin: 0.6em 0;
@@ -249,47 +246,6 @@
 
 .tablesort-head[aria-sort="descending"]::after {
   content: " ▼";
-}
-
-/* Zone review. */
-.zonereview-table {
-  overflow-x: auto;
-}
-
-.md-typeset .zonereview-table table {
-  font-size: 0.7rem;
-}
-
-.md-typeset .zonereview-table td,
-.md-typeset .zonereview-table th {
-  white-space: nowrap;
-  padding: 0.4em 0.6em;
-}
-
-.md-typeset .zonereview-table td:first-child,
-.md-typeset .zonereview-table th:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--md-default-bg-color);
-}
-
-.zonereview-link {
-  font: inherit;
-  color: var(--md-typeset-a-color);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-align: left;
-}
-
-.zonereview-up {
-  background: rgba(214, 69, 65, 0.2);
-}
-
-.zonereview-down {
-  background: rgba(57, 135, 229, 0.2);
 }
 
 /* Drag-to-zoom. */
@@ -378,7 +334,6 @@ svg.zoomable {
 }
 
 /* Full screen: the chart alone on the page background. */
-.nowcastchart:fullscreen,
 .explorer:fullscreen,
 .scoresummary:fullscreen {
   background: var(--md-default-bg-color);
