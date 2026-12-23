@@ -1019,22 +1019,60 @@ def start_coordinator(
     return 0
 
 
+def config_root() -> str:
+    """Return the config's own ROOT where another is given, else ""."""
+    if "ROOT" not in os.environ:
+        return ""
+    plain = {k: v for k, v in os.environ.items() if k != "ROOT"}
+    old = localconfig.read(environ=plain)["ROOT"].rstrip("/")
+    return "" if localconfig.read()["ROOT"].rstrip("/") == old else old
+
+
+def bring_rounds() -> int:
+    """Bring the config's ROOT's finished rounds to the ROOT given.
+
+    So a run in a new folder simulates none of them again (`copy_sims`).
+    A round the folder holds whole is left, one not finished is left to
+    the run to simulate, and the test round is never copied. Returns
+    `copy_sims.copy`'s code, or 0 with nothing to bring.
+    """
+    if not (given := config_root()):
+        return 0
+    import copy_sims
+
+    old = Path(given).expanduser()
+    new = Path(localconfig.read()["ROOT"]).expanduser()
+    test = copy_sims.setting("grid_rounds", "test_round")
+    bring = []
+    for sims in old.glob("rounds/r*/sims"):
+        name = sims.parent.name
+        if not re.fullmatch(r"r\d+", name) or (r := int(name[1:])) == test:
+            continue
+        seeds = copy_sims.round_seeds(r)
+        if copy_sims.problem(new / "rounds" / name / "sims", seeds) is None:
+            continue
+        if why := copy_sims.problem(sims, seeds):
+            print(f"{name} of {old} is not finished, left to this run: {why}")
+            continue
+        bring.append(r)
+    if not bring:
+        print(f"No simulation rounds to bring from {old}")
+        return 0
+    print(f"Bringing the simulations of {len(bring)} rounds from {old}")
+    return copy_sims.copy(old, new, bring)
+
+
 def fixed_paths() -> list[str]:
     """Return the settings still under the config's ROOT, not the one given.
 
     A ROOT in the environment moves every setting written with `$ROOT`,
     and none written out in full.
     """
-    if "ROOT" not in os.environ:
-        return []
-    plain = {k: v for k, v in os.environ.items() if k != "ROOT"}
-    old = localconfig.read(environ=plain)["ROOT"].rstrip("/")
-    cfg = localconfig.read()
-    if cfg["ROOT"].rstrip("/") == old:
+    if not (old := config_root()):
         return []
     return sorted(
         k
-        for k, v in cfg.items()
+        for k, v in localconfig.read().items()
         if k != "ROOT" and f"{v}/".startswith(f"{old}/")
     )
 
@@ -1046,7 +1084,8 @@ def login_submit(target: str) -> int:
     submit (`start_afresh`), unless a trainer of theirs is queued or
     running; the controller is not passed `FRESH`, so its passes and
     retries resume. On a host without Slurm the run's coordinator
-    starts instead (`start_coordinator`).
+    starts instead (`start_coordinator`). A ROOT given in place of the
+    config's first gets the config's finished rounds (`bring_rounds`).
     """
     if not slurm(localconfig.read()):
         return start_coordinator(localconfig.read(), target)
@@ -1079,6 +1118,13 @@ def login_submit(target: str) -> int:
     why = clean_markers(cfg)
     if why:
         print(f"not submitted: {why}", file=sys.stderr)
+        return 1
+    if bring_rounds():
+        print(
+            "not submitted: the simulations were not all copied; the same "
+            "command carries on from there",
+            file=sys.stderr,
+        )
         return 1
     subprocess.run(["task", "workflow:fetch"], cwd=CHECKOUT, check=True)
     state = codestate.of(CHECKOUT, doctor.grid_file())
