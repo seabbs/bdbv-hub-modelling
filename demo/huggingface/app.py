@@ -355,6 +355,8 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 #own.open, #options.open { display: flex; column-gap: 32px; }
 #own .prose, #options .prose { font-size: 13px; }
 #own .block, #options .block { padding: 0; }
+#which-model .wrap { gap: 0; flex-direction: column; }
+#which-model label { padding: 2px 0; white-space: nowrap; }
 #own textarea, #delay input, #delay textarea { border: 1px solid var(--line); border-radius: 6px;
   padding: 8px; font-family: ui-monospace, monospace; font-size: 12px; }
 #status, #key, #results, #picked { padding: 0 !important; min-height: 0; }
@@ -370,7 +372,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 #under { display: flex; flex-flow: row nowrap; align-items: flex-end;
   gap: 24px !important; }
 #under > * { min-width: 0 !important; }
-#key { flex: 1 1 0; min-width: 40% !important; }
+#key { flex: 1 1 0; min-width: 34% !important; }
 #results { flex: 0 1 auto; width: auto !important; }
 .key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
   color: var(--ink); }
@@ -1184,7 +1186,7 @@ def build() -> gr.Blocks:
                     list(MODELS),
                     value=[OURS],
                     label="Model",
-                    min_width=260,
+                    min_width=250,
                     elem_id="which-model",
                 )
                 delay = gr.Textbox(

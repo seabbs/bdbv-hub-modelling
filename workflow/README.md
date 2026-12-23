@@ -326,7 +326,7 @@ Steps marked **upload** change what the public sees, so each needs a maintainer'
 2. Set its revision and hash in `PUBLISHED`, commit and push. `task demo:check` then lists what in the demo is out of date.
 3. Run `task demo:update COMMIT=<that commit's full hash>`. It sets the pins, remakes the first plot and checks that every model loads and forecasts.
 4. Run `task demo:test-slow`, which drives the page in two browsers.
-5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`, and set the scores in the caption below the loop in the repository's README from the page's opening dates. The video is not committed.
+5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`, and set the scores in the table below the loop in the repository's README from the page's opening dates. The video is not committed.
 6. Run `task demo:space MEDIA=<the recording's folder>` to write the Space's files.
 7. **Upload** them to a private Space first and run each example there, with several visitors at once, as no test here uses a real ZeroGPU card.
 8. **Upload** them with `task demo:space-upload UPLOAD=true`.

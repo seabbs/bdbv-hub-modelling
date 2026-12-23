@@ -68,5 +68,5 @@ def test_the_readme_says_what_the_animation_shows_and_the_wider_scores():
     caption = above.partition(LOOP)[2]
     assert "one simulated outbreak" in caption
     assert "one nowcast date" in caption
-    for score in ("1.36", "0.71", "2.76", "2.61"):
+    for score in ("6.21", "3.04", "2.76", "2.61", "1.36", "0.71"):
         assert score in caption
