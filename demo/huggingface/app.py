@@ -256,7 +256,8 @@ HEAD = """
     // Gradio has no setting for the hint in a box of several choices.
     for (const [box, hint] of [["dates", "Add"], ["locations", "Add"]]) {
       const input = document.querySelector(`#${box} input`);
-      if (input && input.placeholder !== hint) input.placeholder = hint;
+      const now = input && !input.disabled ? hint : "";
+      if (input && input.placeholder !== now) input.placeholder = now;
     }
   }, 500);
   document.addEventListener("visibilitychange", check);
@@ -313,8 +314,7 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
   min-width: max-content; white-space: nowrap;
   height: 18px; padding: 0; font-size: 12px; font-weight: 500;
   color: var(--ink); text-decoration: underline; }
-#where:not(:has(.token-remove)):not(:has([role=combobox])) #which {
-  display: none; }
+#where:has(#locations input:disabled) #which { display: none; }
 #bar > button { flex: 0 0 auto; height: 40px; white-space: nowrap;
   margin-top: 25px; font-size: 14px; font-weight: 500; padding: 0 14px; }
 #own button { height: 36px; font-size: 14px; font-weight: 500; }
