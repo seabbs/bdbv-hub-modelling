@@ -33,7 +33,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
 
-from flowlib import localconfig, machine, monitor, notify  # noqa: E402
+from flowlib import (  # noqa: E402
+    localconfig,
+    machine,
+    monitor,
+    notify,
+    paperstage,
+)
 
 RENDERS = ("development", "paper")
 
@@ -57,7 +63,7 @@ STORED_CONFIG = f"{STORED_DIR}/pages.yaml"
 """The overlay pointing the paper workflow at them (`paperpipe.stored`)."""
 
 
-PUBLISHED_FROM = "output/paper-published-from"
+PUBLISHED_FROM = paperstage.PUBLISHED_FROM
 """Records whose results paper/build/ holds, under the checkout: the
 `PAPER_CONFIG` they were made with, `default` without one, and nothing
 while they are replaced."""
