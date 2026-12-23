@@ -9,6 +9,7 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 SCRIPT = ROOT / "workflow" / "scripts" / "check_biases.sh"
+LOCAL = {"ROOT": "", "SIMS_FROM": ""}
 
 
 @pytest.fixture
@@ -94,7 +95,7 @@ def test_the_check_trains_with_the_run_s_own_options(check, monkeypatch):
     # What the trainer rule gives the run, LoRA settings included.
     from flowlib import runs
 
-    found = runs.resolve(runs.load_config(), {})
+    found = runs.resolve(runs.load_config(), LOCAL)
     options = check["run_options"]
     want = runs.trainer_options(found["finetuned"])
     assert "--series-bias" in want
@@ -116,7 +117,7 @@ def test_the_check_reads_a_variant_s_run(check):
     from flowlib import runs, variants
 
     cfg = variants.apply(runs.load_config(), "bias-heads", [])
-    run = runs.resolve(cfg, {})["bias-heads-tiny-per-head"]
+    run = runs.resolve(cfg, LOCAL)["bias-heads-tiny-per-head"]
     got = check["run_options"]("tiny-per-head", "bias-heads")
     assert got == runs.trainer_options(run)
 

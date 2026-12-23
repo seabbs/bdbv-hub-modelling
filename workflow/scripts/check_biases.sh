@@ -18,6 +18,11 @@
 # the rest the training ones, at least 100. <adapter dir> is a saved
 # checkpoint's `finetuned-ckpt`. Nothing is written outside <out dir>.
 #
+# Every part trains with the options the workflow gives the run CHECK_RUN of
+# workflow/config.yaml (`finetuned`), or of its variant CHECK_VARIANT, so
+# with that run's LoRA settings; only the size, batch and block limit are
+# the parts' own.
+#
 # In order, each part under its own time limit, its result appended to
 # <out>/results.jsonl as it ends (check_biases.py):
 #
@@ -39,6 +44,8 @@ mkdir -p "$3"
 OUT=$(cd "$3" && pwd)
 DEVICE=${DEVICE:-cuda}
 STEPS=${STEPS:-100}
+CHECK_RUN=${CHECK_RUN:-finetuned}
+CHECK_VARIANT=${CHECK_VARIANT:-}
 BIG=${BIG:-base}
 BIG_BATCH=${BIG_BATCH:-512}
 BIG_LIMIT=${BIG_LIMIT:-2200}
@@ -73,10 +80,10 @@ first=$(sed -n 1p "$OUT/all-seeds.txt")
 last=$(sed -n 2p "$OUT/all-seeds.txt")
 tail -n +3 "$OUT/all-seeds.txt" > "$OUT/seeds.txt"
 
-# train NAME LIMIT SIZE BATCH BLOCK_LIMIT CHUNK [trainer arguments]
+# train NAME LIMIT BATCH BLOCK_LIMIT CHUNK [trainer arguments]
 train() {
-  local name=$1 most=$2 size=$3 batch=$4 block=$5 chunk=$6
-  shift 6
+  local name=$1 most=$2 batch=$3 block=$4 chunk=$5
+  shift 5
   mkdir -p "$OUT/$name" "$OUT/store"
   echo "$(date '+%F %T') $name"
   limit "$most" uv run --no-sync --group chronos finetune-stream \
@@ -86,10 +93,8 @@ train() {
     --blocks-per-simulation 48 --cuts 48 --draws-per-simulation 1 \
     --subset-seed 1 --univariate-share 0.2 --note "bias check" \
     --cut-workers "$((CORES - 1))" --block-store "$OUT/store" \
-    --eval offload --quiet-min-cases 10 --learning-rate 1e-5 \
-    --precision auto --checkpoint-above auto --batch-size "$batch" \
-    --block-limit "$block" --device "$DEVICE" --size "$size" \
-    --release-layer packages/nowcastfoundation/config/finetune/release-layer.yaml \
+    --eval offload --learning-rate 1e-5 --checkpoint-above auto \
+    --batch-size "$batch" --block-limit "$block" --device "$DEVICE" \
     "$@" >> "$OUT/$name/run.log" 2>&1 ||
     echo "$name stopped early: see $OUT/$name/run.log"
 }
@@ -100,21 +105,33 @@ check() {
     echo "check $1 failed"
 }
 
-BIASES=(--series-bias --bias-lr 1e-3)
+options() {
+  uv run --no-sync python workflow/scripts/check_biases.py options \
+    "$CHECK_RUN" "$CHECK_VARIANT" "$@"
+}
+with=$(options --size "$BIG")
+without=$(options --size "$BIG" --no-biases)
+small=$(options --size tiny)
+printf '%s\n' "with biases: $with" "without: $without" "tiny: $small" |
+  tee "$OUT/options.txt"
+read -ra BIASES <<< "$with"
+read -ra NONE <<< "$without"
+read -ra SMALL <<< "$small"
 BENCH=(--prefixes "$CHUNK" "$((2 * CHUNK))" --until "$CHUNK")
 export TRAIN_BENCH_STEPS=$STEPS
-train base-bias 35m "$BIG" "$BIG_BATCH" "$BIG_LIMIT" "$CHUNK" \
+train base-bias 35m "$BIG_BATCH" "$BIG_LIMIT" "$CHUNK" \
   "${BENCH[@]}" "${BIASES[@]}"
 check speed base-bias
-train base-none 25m "$BIG" "$BIG_BATCH" "$BIG_LIMIT" "$CHUNK" "${BENCH[@]}"
+train base-none 25m "$BIG_BATCH" "$BIG_LIMIT" "$CHUNK" \
+  "${BENCH[@]}" "${NONE[@]}"
 check speed base-none
 unset TRAIN_BENCH_STEPS
 
-TINY=(--prefixes "$FIRST" "$SECOND" "${BIASES[@]}")
-train tiny-train 12m tiny "$TINY_BATCH" "$TINY_LIMIT" "$FIRST" \
+TINY=(--prefixes "$FIRST" "$SECOND" "${SMALL[@]}")
+train tiny-train 12m "$TINY_BATCH" "$TINY_LIMIT" "$FIRST" \
   "${TINY[@]}" --until "$FIRST"
 check reload tiny-train "$FIRST"
-train tiny-train 12m tiny "$TINY_BATCH" "$TINY_LIMIT" "$FIRST" \
+train tiny-train 12m "$TINY_BATCH" "$TINY_LIMIT" "$FIRST" \
   "${TINY[@]}" --until "$SECOND"
 check resumed tiny-train "$FIRST" "$SECOND"
 check adapter tiny-train "$ADAPTER"
