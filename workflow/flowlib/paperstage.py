@@ -34,6 +34,9 @@ DEFAULT = f"finetune {PAPER}"
 FETCH = "fetch-paper"
 """The task of its downloads on the login node."""
 
+FETCH_S = 1800
+"""The seconds its downloads have, so a stuck one does not hold a launch."""
+
 ROUNDS = ("round-releases.csv.gz", "submissions.csv")
 """What the paper's rule `round_releases` makes with gh."""
 
@@ -89,7 +92,12 @@ def fetch(checkout: Path, hf_home: str, run: Any = None) -> None:
     """Fetch the stage's data on the login node, warning of a failure."""
     run = run or subprocess.run
     env = {**os.environ, "HF_HOME": hf_home}
-    if run(["task", f"workflow:{FETCH}"], cwd=checkout, env=env).returncode:
+    command = ["task", f"workflow:{FETCH}"]
+    try:
+        code = run(command, cwd=checkout, env=env, timeout=FETCH_S).returncode
+    except subprocess.TimeoutExpired:
+        code = 1
+    if code:
         warn("not all of the paper's data could be fetched")
     missing = [f for f in ROUNDS if not (checkout / EVIDENCE / f).is_file()]
     if missing:
@@ -120,7 +128,7 @@ def send_rounds(checkout: Path, host: str, path: str, run: Any = None) -> bool:
                 str(made / ROUNDS[0]), "--config", f"results={made.parent}",
                 "--cores", "1", "--nolock", "--quiet", "all",
             ]  # fmt: skip
-            code = run(command, cwd=checkout).returncode
+            code = run(command, cwd=checkout, timeout=FETCH_S).returncode
             if not code:
                 there = f"{path}/{SENT}"
                 code = run(
@@ -131,8 +139,8 @@ def send_rounds(checkout: Path, host: str, path: str, run: Any = None) -> bool:
                         f"{host}:{there}/",
                     ]
                 ).returncode  # fmt: skip
-    except OSError as err:
-        code = err
+    except (OSError, subprocess.TimeoutExpired):
+        code = 1
     if code:
         warn("the hub rounds' releases could not be fetched here and sent")
     return not code

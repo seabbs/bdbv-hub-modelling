@@ -159,6 +159,15 @@ def test_one_run_or_target_starts_no_paper(monkeypatch, tmp_path, args):
     assert "paper-development" not in ssh[2]
 
 
+def test_a_stuck_paper_fetch_ends_with_a_warning(tmp_path, capsys):
+    def stuck(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw["timeout"])
+
+    paperstage.fetch(tmp_path, "/hf", run=stuck)
+    assert not paperstage.send_rounds(tmp_path, "h", "p", run=stuck)
+    assert capsys.readouterr().err.count("Training starts all the same") == 3
+
+
 def test_a_failed_paper_fetch_on_the_login_node_still_submits(
     monkeypatch, tmp_path
 ):
