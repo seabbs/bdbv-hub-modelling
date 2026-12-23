@@ -60,3 +60,14 @@ def test_the_baseline_label_keeps_only_the_baseline_s_rows():
     s = pd.DataFrame({"model": ["randomwalknowcast", "foundation_zeroshot"]})
     assert gr.label_rows(s, gr.BASELINE)["model"].tolist() == [gr.BASELINE]
     assert gr.label_rows(s, gr.ZERO_SHOT)["model"].tolist() == list(s["model"])
+
+
+def test_a_checkpoint_trained_on_the_dates_says_so(tmp_path):
+    report = _script()
+    units = tmp_path / "germany-days"
+    _quantiles(units / "n10" / "2022-01-25.csv.gz", "foundation")
+    names = {"n10": "smoke n10, trained on these dates"}
+    body, _ = report.fans({"n10": units / "n10"}, tmp_path / "out", names)
+    # Its bars take the note, apart from its name and size.
+    assert '"note": "trained on these dates"' in body.replace('":"', '": "')
+    assert "smoke n10 n10" in body

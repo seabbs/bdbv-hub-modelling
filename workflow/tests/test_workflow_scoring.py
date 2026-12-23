@@ -568,3 +568,10 @@ def test_the_nowcast_key_follows_the_cache_key_s_code():
     (loop,) = (n for n in ast.walk(code) if isinstance(n, ast.For))
     assert tuple(ast.literal_eval(call.args[0])) == scoring.NOWCAST_MODULES
     assert tuple(e.id for e in loop.iter.elts) == scoring.NOWCAST_FUNCTIONS
+
+
+def test_the_report_says_a_real_run_trained_on_its_dates():
+    args = ("realdata", [500], ["reference"], "/c/g")
+    got = scoring.report_args(*args, real=True)
+    assert "'n500=realdata n500, trained on these dates'" in got
+    assert "trained on" not in scoring.report_args(*args)
