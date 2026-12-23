@@ -1,11 +1,13 @@
 """Results of the attention biases' check (`check_biases.sh`).
 
+    check_biases.py options NAME [VARIANT] [--size SIZE] [--no-biases]
+                                             a configured run's options
     check_biases.py OUT speed RUN            a timed run's rate and memory
     check_biases.py OUT reload RUN N         checkpoint N against the state
     check_biases.py OUT resumed RUN N M      the biases at N, then at M
     check_biases.py OUT adapter RUN ADAPTER  a saved adapter's forecasts
 
-Each appends one line to OUT/results.jsonl with `ok` and what it
+Each but the first appends one line to OUT/results.jsonl with `ok` and what it
 measured, and exits 1 where it is not ok. RUN is a trainer's folder in
 OUT; its validation blocks are those forecast.
 """
@@ -30,6 +32,37 @@ BLOCKS = 12
 CLOSE = 1e-3
 """The largest difference allowed between two forecasts of one model with
 its adapter merged or not, relative to the forecasts' largest value."""
+
+
+def run_options(
+    name: str, variant: str = "", size: str | None = None, biases: bool = True
+) -> str:
+    """Return the trainer options of the run `name` in the workflow's config.
+
+    Those the trainer rule gives it (`flowlib.runs.trainer_options`), its
+    LoRA settings among them, at another `size` where given and without
+    the biases where not `biases`. `variant` is an overlay of the config
+    (`workflow/variants`), whose runs keep their names there.
+
+    Raises
+    ------
+    ValueError
+        If the config has no such run.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from flowlib import runs, variants
+
+    config = variants.apply(runs.load_config(), variant, [])
+    found = runs.resolve(config, {"ROOT": "", "SIMS_FROM": ""})
+    key = f"{variant}-{name}" if variant else name
+    if key not in found:
+        raise ValueError(f"{key} is not one of the runs {sorted(found)}")
+    run = found[key]
+    if size:
+        run.ft["size"] = size
+    if not biases:
+        run.ft["series_bias"] = False
+    return runs.trainer_options(run)
 
 
 def speed(run: Path) -> dict[str, Any]:
@@ -140,6 +173,40 @@ def _base(device: str, size: str) -> Any:
     return model
 
 
+def as_saved(model: Any, saved: Path) -> Any:
+    """Return `model` with a fresh adapter of the layout `saved` holds.
+
+    Its LoRA config and biases, whatever the trainer's defaults.
+    """
+    from peft import PeftConfig, get_peft_model
+
+    from nowcastfoundation import series_bias
+
+    series_bias.attach_for(model, saved)
+    config = PeftConfig.from_pretrained(str(saved))
+    config.inference_mode = False
+    return get_peft_model(model, config)
+
+
+def lora(saved: Path) -> dict[str, Any]:
+    """Return an adapter's LoRA rank and alpha and the layers it trains."""
+    from safetensors import safe_open
+
+    config = json.loads((saved / "adapter_config.json").read_text())
+    with safe_open(str(saved / "adapter_model.safetensors"), "pt") as f:
+        names = list(f.keys())
+    layers = {
+        ".".join(k.split(".lora_A")[0].split(".")[-2:])
+        for k in names
+        if ".lora_A" in k
+    }
+    return {
+        "rank": config["r"],
+        "alpha": config["lora_alpha"],
+        "layers": sorted(layers),
+    }
+
+
 def reload(run: Path, n: int, device: str) -> dict[str, Any]:
     """Compare checkpoint `n` with the trainer's state saved with it."""
     from nowcastfoundation import series_bias
@@ -148,7 +215,7 @@ def reload(run: Path, n: int, device: str) -> dict[str, Any]:
     saved = run / f"n{n}" / "finetuned-ckpt"
     loaded = series_bias.load_adapter(_base(device, "tiny"), saved)
     got = forecasts(loaded, run, device)
-    model = stream.adapter.lora_model(_base(device, "tiny"), bias=True)
+    model = as_saved(_base(device, "tiny"), saved)
     optimiser = stream.make_optimiser(model, 1e-5, 1e-3)
     state = stream.load_state(run / "state", model, optimiser)
     want = forecasts(model, run, device)
@@ -158,6 +225,7 @@ def reload(run: Path, n: int, device: str) -> dict[str, Any]:
     return {
         **found,
         "ok": found["ok"] and gap < CLOSE and change > gap,
+        "lora": lora(saved),
         "state_step": None if state is None else state.get("step"),
         "checkpoint_from_state": gap,
         "checkpoint_from_base_model": change,
@@ -235,6 +303,20 @@ def adapter_forecasts(run: Path, path: Path, device: str) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     """Run one check and record it."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["options"]:
+        ask = argparse.ArgumentParser(description="A run's trainer options.")
+        ask.add_argument("name")
+        ask.add_argument("variant", nargs="?", default="")
+        ask.add_argument("--size")
+        ask.add_argument("--no-biases", action="store_true")
+        given = ask.parse_args(argv[1:])
+        print(
+            run_options(
+                given.name, given.variant, given.size, not given.no_biases
+            )
+        )
+        return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--device", default="cuda")
