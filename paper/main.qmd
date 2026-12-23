@@ -347,7 +347,7 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 ### Baselines
 
 - **Foundation model baselines.**
-  - We compared the synthetic reporting model with zero-shot Chronos-3 base on the reporting triangle, which gets the same inputs, so only the weights differ (@fig-design C).
+  - We compared the synthetic reporting model with zero-shot Chronos-3 base on the reporting triangle, which gets the same inputs but upsamples short histories (@fig-design C).
   - We also compared it with zero-shot Chronos-3 base on complete data, which gets counts up to the last week the random walk nowcast takes as complete and forecasts from there, with no delay information.
   - We plotted each checkpoint's scores against both zero-shot forms (Supporting Information, *Checkpoint curve*).
 
