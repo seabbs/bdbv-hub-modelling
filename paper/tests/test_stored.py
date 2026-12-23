@@ -34,7 +34,7 @@ def _write(path: Path, frame: pd.DataFrame) -> Path:
 
 def test_each_set_names_its_files_from_the_config() -> None:
     sets = stored.sets(CONFIG, "paper/results")
-    assert set(sets) == {"synthetic", "finetune", "simulations", "germany"}
+    assert set(sets) == set(stored.SETS)
     assert set(sets["germany"]) == {
         "germany-forecasts.csv.gz",
         "germany-units.csv.gz",

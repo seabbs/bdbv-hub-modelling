@@ -13,7 +13,7 @@ Its code layout is the last section below.
 2. From the repository root run `task paper:preview` (or `task preview` from `paper/`).
 
 This downloads the figures, tables and numbers the site's paper was rendered from (the `paper-build` release, replaced at each Site build from `main`) into `paper/build/` and opens a live preview of `main.qmd`.
-They come from the Site build, so the synthetic study is on dummy data and the fine-tuning results say what they wait on.
+They come from the Site build, so a study whose forecasts are not released is on dummy data and the fine-tuning results say what they wait on.
 After editing text only, the preview updates as you save, or run `quarto render main.qmd` (or `si.qmd`) from `paper/` once `build/` is there.
 If Quarto reports a missing `build/` file, run `task paper:preview` first.
 When a change needs new figures, tables or numbers, run the workflow instead with `task paper` (below).
@@ -28,10 +28,10 @@ task paper TARGET=paper    # the paper run, with the held-out data
 ```
 
 CI runs the same steps (`python3 workflow/scripts/paper_run.py --render development --pages`, [`paper_run.py`](../workflow/scripts/paper_run.py)), with [`workflow/pages.yaml`](workflow/pages.yaml) over the config.
-That never runs the simulations, fine-tuning runs and their scores, which the workflow's hosts make.
-The hosts stage their development outputs instead, each set (`synthetic`, `finetune`, `simulations`, `germany`) under the local root as `paper-<set>/paper-inputs.tar.gz` (`task workflow:paper-inputs`, [`paperpipe/stored.py`](paperpipe/stored.py)), and release a set to `paper-<set>` by hand (`task workflow:release-paper-inputs`, which replaces a release only with `FORCE=1`).
+That never runs the simulations, the fine-tuning runs and their scores or the backtests, which the workflow's hosts make.
+The hosts stage their development outputs instead, each set (`synthetic`, `finetune`, `simulations`, `germany`, `ebola`) under the local root as `paper-<set>/paper-inputs.tar.gz` (`task workflow:paper-inputs`, [`paperpipe/stored.py`](paperpipe/stored.py)), and release a set to `paper-<set>` by hand (`task workflow:release-paper-inputs`, which replaces a release only with `FORCE=1`).
 The paper reads a staged set first, then the release `paper-<set>`; CI reads releases only. A set found nowhere leaves its results saying what they wait on.
-Staging refuses any held-out synthetic seed, held-out German date or Ebola row.
+Staging refuses any held-out synthetic seed, held-out German date or Ebola row outside the Ebola set.
 It runs the target's missing steps, renders the paper as HTML and PDF and copies it into `docs/paper/`.
 `CORES=8 task paper`, or `CORES` in `config/local.env`, sets Snakemake's cores (4 by default).
 From `paper/`, `task pipeline:dev`, `task pipeline:paper` and `task render` run the steps one at a time.
@@ -101,8 +101,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 - The evidence figures and numbers read no BDBV scores.
 - Development German data stop at the split, with releases up to D days after it for the truth of the last dates.
 - CI runs the development target.
-  The `paper` target runs only when the Site workflow is dispatched with `paper_target: paper`.
-  That build is never deployed to the site or attached to a release.
+  The `paper` target runs only on the workflow's hosts.
 - No held-out data or results are committed.
   `results/` and `build/` are ignored.
   The SI note on the held-out set is generated with the grid tables ([`papertables/synthetic_grid.py`](papertables/synthetic_grid.py)).
@@ -112,7 +111,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 <details>
 <summary>CI</summary>
 
-- The Site workflow (`.github/workflows/pages.yml`) runs the backtests for the site and then this workflow with `--rerun-triggers mtime`, so the paper reuses their forecasts rather than running them again.
+- The Site workflow (`.github/workflows/pages.yml`) runs this workflow on stored results, and runs no model or backtest.
   It renders the paper into the site at `/paper/`.
 - It runs on changes to `paper/`, the package, `config/` and the data, and when the hub data change.
 - The Tests workflow's Paper tests job runs the tests, a dry run of both targets and a development run on dummy data.
@@ -126,7 +125,6 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
   `--cores N` runs independent steps in parallel.
 - A development run on dummy data takes about a minute.
 - The German benchmark's development half takes about an hour, and its held-out half as long again.
-  CI runs each half in parallel blocks of dates, the held-out half only for a dispatched `paper` run and never cached.
 - Cloning the Ebola hub takes about a minute.
 - Fine-tuning uses CUDA, MPS or the CPU, whichever is available.
 

@@ -1157,8 +1157,8 @@ rule summary:
 # The host-made development outputs the Site build reads, each set
 # bundled under the local root as <root>/paper-<set>/paper-inputs.tar.gz
 # (`paperpipe.stored stage`): the synthetic forecasts, the final run's
-# validation curve and the runs' checkpoint tables, and the simulation
-# summaries and example seeds. Each set's rule exists on a host that makes
+# validation curve and the runs' checkpoint tables, the simulation
+# summaries and example seeds, and the Ebola release backtest. Each set's rule exists on a host that makes
 # its inputs. Nothing is uploaded: `task workflow:release-paper-inputs`
 # releases a staged set to its release paper-<set> on purpose. The target
 # is `paper_inputs`.
@@ -1168,6 +1168,7 @@ STORED_SETS = stored.staged_sets(
     synthetic=SYNTHETIC["simulations"]["development"],
     simulations=FLOW.rounds_dir,
     germany=FLOW.germany_real and FLOW.host_outputs,
+    ebola=FLOW.ebola_real and FLOW.host_outputs and EBOLA["n_samples"],
 )
 
 

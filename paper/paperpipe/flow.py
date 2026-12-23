@@ -338,6 +338,31 @@ class PaperFlow:
         """The paper's own release backtest of `backtest_models`."""
         return f"{self.results}/ebola-backtest/forecasts.csv.gz"
 
+    @property
+    def ebola_real(self) -> bool:
+        """Whether the Ebola study runs on its real data.
+
+        Once a hub is set and, where the hosts' outputs are not made
+        (`host_outputs`), their release backtest is stored. Until then the
+        study is pending, on dummy data in a development run.
+        """
+        return bool(self.ebola["hub"]) and (
+            self.host_outputs or "ebola_forecasts" in self.stored
+        )
+
+    def ebola_backtests(self) -> dict[str, str]:
+        """Return the release backtests the Ebola study reads, by option.
+
+        The hosts' stored one alone where their outputs are not made.
+        Else the site's and, with `n_samples`, the paper's own draws.
+        """
+        if not self.host_outputs:
+            return {"backtest": self.stored["ebola_forecasts"]}
+        files = {"backtest": self.ebola["backtest"]}
+        if self.ebola.get("n_samples"):
+            files["draws"] = self.ebola_draws
+        return files
+
     def studies(self, mode: str) -> list[str]:
         """Return a run's studies: development leaves out the held-out ones."""
         return list(run_studies(self.config["studies"], mode))
@@ -434,7 +459,7 @@ class PaperFlow:
         files = self.ebola_files(mode)
         if mode == "paper":
             return files
-        if not self.ebola.get("hub"):
+        if not self.ebola_real:
             return {}
         files.pop("renewal_variants", None)
         if not self.host_outputs:
@@ -884,7 +909,7 @@ class PaperFlow:
                         f"{r}/paper/ablations/germany-{name}/held-out/"
                         "paper-forecasts.csv.gz"
                     )
-            elif study == "ebola" and self.ebola["hub"]:
+            elif study == "ebola" and self.ebola_real:
                 files.append(
                     f"{r}/paper/ablations/ebola-{name}/forecasts.csv.gz"
                     if mode == "paper"
@@ -1175,19 +1200,20 @@ class PaperFlow:
                 f"--germany-triangle {self.triangle}"
             )
         ebola = self.ebola
-        if w.study == "ebola" and ebola["hub"]:
+        if w.study == "ebola" and self.ebola_real:
+            backtests = self.ebola_backtests()
             args = [
                 f"--hub {shlex.quote(ebola['hub'])}",
                 f"--ebola-data {shlex.quote(ebola['data'])}",
                 f"--ebola-config {shlex.quote(ebola['config'])}",
-                f"--ebola-backtest {shlex.quote(ebola['backtest'])}",
+                f"--ebola-backtest {shlex.quote(backtests['backtest'])}",
             ]
             if ebola.get("extra"):
                 files = " ".join(self.ebola_extra())
                 args.append(f"--ebola-extra {files}")
-            if ebola.get("n_samples"):
+            if "draws" in backtests:
                 models = " ".join(self.ebola_draws_models())
-                args.append(f"--ebola-draws {self.ebola_draws}")
+                args.append(f"--ebola-draws {backtests['draws']}")
                 args.append(f"--ebola-draws-models {models}")
             releases = self.round_releases()
             if releases:
@@ -1227,10 +1253,9 @@ class PaperFlow:
             triangle = [self.triangle] if self.germany_real else []
             return [*self.germany_tables(w.mode), *triangle]
         ebola = self.ebola
-        if w.study == "ebola" and ebola["hub"]:
+        if w.study == "ebola" and self.ebola_real:
             hub = f"{ebola['hub']}/target-data/time-series.csv"
             target = f"{ebola['data']}/target.csv"
-            draws = [self.ebola_draws] if ebola.get("n_samples") else []
             releases = self.round_releases()
             released = (
                 [releases, str(self.submission_ledger())] if releases else []
@@ -1238,9 +1263,8 @@ class PaperFlow:
             return [
                 hub,
                 target,
-                ebola["backtest"],
+                *self.ebola_backtests().values(),
                 *self.ebola_extra(),
-                *draws,
                 *released,
             ]
         if w.study == "synthetic":

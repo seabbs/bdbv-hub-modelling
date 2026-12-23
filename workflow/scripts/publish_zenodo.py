@@ -55,7 +55,7 @@ from nowcastfoundation.finetune import stream as fs  # noqa: E402
 from nowcastfoundation.finetune.realdata import is_real  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
 
-PAPER_SETS = ("synthetic", "finetune", "simulations", "germany")
+PAPER_SETS = ("synthetic", "finetune", "simulations", "germany", "ebola")
 """The staged paper sets (`paperpipe.stored.SETS`)."""
 
 PAPER_ASSET = "paper-inputs.tar.gz"
@@ -522,9 +522,10 @@ set of paper inputs, as the release `paper-<set>` holds it.
   checkpoint scores.
 - `paper-simulations.tar.gz`: the simulation summaries.
 - `paper-germany.tar.gz`: the German development forecasts.
+- `paper-ebola.tar.gz`: the Ebola release backtest's samples.
 
-Only development outputs are staged: no held-out synthetic seed, German
-date or Ebola row.
+Only development outputs are staged: no held-out synthetic seed or German
+date.
 
 ## Links
 
