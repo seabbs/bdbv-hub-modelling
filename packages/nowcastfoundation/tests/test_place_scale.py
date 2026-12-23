@@ -126,6 +126,24 @@ def test_place_needs_each_row_s_place():
         model(**inputs())
 
 
+def test_a_base_model_scaled_by_place_without_a_bias_takes_its_rows():
+    # The base model beside a checkpoint (`finetune.evaluate.scaled`) has
+    # the place scaling but no series bias: its rows still reach it.
+    model = tiny_model()
+    place_scale.apply(model, "place")
+    assert not series_bias.model_pairs(model)
+    assert series_bias.needs_rows(model)
+    block = toy_block()
+    loc, scale, _ = encoded(model, block)
+    places = rows()[0]
+    for p in range(N_PLACES):
+        at = places == p
+        want_loc, want_scale = pooled(block, p)
+        assert loc[at][0].item() == pytest.approx(want_loc, rel=1e-5)
+        assert scale[at][0].item() == pytest.approx(want_scale, rel=1e-5)
+    assert torch.isfinite(predict(model, block)).all()
+
+
 def test_it_trains_with_the_bias_adapter_and_recompute():
     base = ft_adapter.lora_model(tiny_model(), bias=True)
     place_scale.apply(base, "place")
