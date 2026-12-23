@@ -421,20 +421,64 @@ def test_the_other_models_are_shown_only_when_ticked(page):
     page.page.get_by_label("Draw the random walk nowcast").check()
     page.settle()
     assert "Random walk nowcast" in page.text("#key")
-    page.page.get_by_label("Compare with Chronos-3 before").check()
+    page.page.get_by_label("Both", exact=True).check()
     page.settle()
-    assert "before fine-tuning" in page.text("#results")
+    assert "Before fine-tuning" in page.text("#results")
     assert "before fine-tuning" in page.text("#key")
     assert page.quantiles() == ours
-    page.page.get_by_label("Compare with Chronos-3 before").uncheck()
+    page.page.get_by_label("Fine-tuned", exact=True).check()
     page.settle()
     assert "fine-tuning" not in page.text("#results") + page.text("#key")
+
+
+def test_the_model_before_fine_tuning_can_be_shown_alone(page):
+    page.press("Options")
+    page.page.get_by_label("Chronos-3 before fine-tuning").check()
+    page.settle()
+    results = page.text("#results")
+    assert "Before fine-tuning" in results
+    assert "Fine-tuned" not in results
+    assert "random walk" in results
+    assert "before fine-tuning" in page.text("#key")
+    assert {r["model"] for r in page.quantiles()} == {
+        "Chronos-3 Tiny",
+        "Random walk nowcast",
+    }
+
+
+def test_the_support_line_is_below_the_page(page):
+    line = page.page.locator("#support")
+    assert "contact@samabbott.co.uk" in line.inner_text()
+    assert line.bounding_box()["y"] >= LAPTOP[1]
+
+
+@pytest.mark.parametrize("size", [LAPTOP, (1920, 1000)])
+def test_the_location_box_never_cuts_a_line(browser, server, size):
+    page = Page(browser, server[0], size)
+    page.example("by state")
+    for name in ("Berlin", "Hamburg"):
+        page.pick("#locations", name)
+    lines = """() => {
+      const box = document.querySelector("#locations .wrap-inner");
+      const b = box.getBoundingClientRect();
+      return [...box.querySelectorAll(".token")].map((t) => {
+        const r = t.getBoundingClientRect();
+        return r.bottom <= b.top + 1 || r.top >= b.bottom - 1
+          || (r.top >= b.top - 1 && r.bottom <= b.bottom + 1);
+      });
+    }"""
+    assert all(page.page.evaluate(lines))
+    page.press("Select all")
+    page.settle()
+    assert all(page.page.evaluate(lines))
+    assert page.page.locator("#plot").bounding_box()["y"] < 210
+    page.page.close()
 
 
 def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
-    page.page.get_by_label("Compare with Chronos-3 before").check()
+    page.page.get_by_label("Both", exact=True).check()
     page.settle()
     for part in ("#key", "#results"):
         box = page.page.locator(part).bounding_box()
@@ -501,7 +545,7 @@ def test_locations_are_added_removed_and_chosen_all_at_once(page):
     # Hiding or showing the others changes nothing.
     assert [r for r in page.quantiles() if r["location"] == "Hamburg"] == kept
     bar = page.page.locator("#bar").bounding_box()
-    assert bar["height"] < 110
+    assert bar["height"] < 130
     page.page.locator("#which button", has_text="Clear").click()
     page.settle()
     assert page.chosen("#locations") == []

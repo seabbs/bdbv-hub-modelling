@@ -129,7 +129,11 @@ def test_the_strip_names_the_other_model_only_when_it_ran():
     assert "random walk" in text
     assert "1.00" in text
     assert "fine-tuning" not in text
-    assert "before fine-tuning" in score.strip(ours, simple=ours, base=ours)
+    both = score.strip(ours, simple=ours, base=ours)
+    # Each model has rows of its own, with its own score.
+    assert both.count("Fine-tuned") == both.count("Before fine-tuning") == 2
+    assert both.count("1.00") == 4
+    assert both.count("<th scope=\"col\">") == 4
 
 
 @pytest.mark.parametrize(
