@@ -336,7 +336,6 @@ def story(film: Film) -> dict[str, Image.Image]:
     film.settle(1)
     film.show()
     film.hold(3.4)
-    film.say("Here the delays help Chronos-3 only once it is fine-tuned")
     film.scores(3.4)
     film.say(
         "A random walk nowcast still beats our nowcasts here, not our forecasts"
