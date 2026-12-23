@@ -124,7 +124,7 @@ def test_a_shared_bias_attends_with_one_dense_slice(monkeypatch):
     from chronos.chronos3.layers import GroupSelfAttention
 
     model = tiny_model()
-    series_bias.attach(model, per_head=False)
+    series_bias.attach(model, shape=(model.config.num_layers,))
     _set_bias(model)
     seen = []
     forward = GroupSelfAttention.forward
