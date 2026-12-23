@@ -62,12 +62,16 @@ def two(tmp_path, monkeypatch):
         f.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     monkeypatch.setenv("ROOT", str(ours))
+    # A checkout of its own, as a stop touches its coordinator's file.
+    here = tmp_path / "checkout"
+    here.mkdir()
+    (here / "workflow").symlink_to(ROOT / "workflow")
     monkeypatch.setattr(localconfig, "read", lambda: {"ROOT": str(ours)})
 
     def run(command):
         got = subprocess.run(
             ["bash", "-c", command],
-            cwd=ROOT,
+            cwd=here,
             capture_output=True,
             text=True,
             check=True,
@@ -78,12 +82,14 @@ def two(tmp_path, monkeypatch):
     return run
 
 
-def test_a_restart_acts_on_its_own_root_s_jobs(two):
+@pytest.mark.usefixtures("two")
+def test_a_restart_acts_on_its_own_root_s_jobs():
     assert hpc.stale_jobs() == ["3", "8"]
     assert hpc.old_jobs() == ["2", "7"]
 
 
-def test_a_job_of_no_known_root_is_named_and_left(two):
+@pytest.mark.usefixtures("two")
+def test_a_job_of_no_known_root_is_named_and_left():
     assert [job for job, *_ in hpc.unknown_jobs()] == ["9", "10"]
     text = hpc.left_alone()
     assert UNKNOWN in text
@@ -92,15 +98,14 @@ def test_a_job_of_no_known_root_is_named_and_left(two):
     assert "hub-forecast" not in text
 
 
-def test_a_trainer_of_no_known_root_still_blocks_its_fresh_run(two):
+@pytest.mark.usefixtures("two")
+def test_a_trainer_of_no_known_root_still_blocks_its_fresh_run():
     # Its state may be ours, so FRESH moves nothing under it.
     assert hpc.trainer_jobs(["tiny"]) == ["9"]
     assert hpc.trainer_jobs(["finetuned"]) == ["2"]
 
 
-def test_stop_cancels_only_this_root_s_controller_and_scoring(
-    two, monkeypatch
-):
+def test_stop_cancels_only_this_root_s_controller_and_scoring(two):
     text, cancelled = two(hpc.stop_command())
     assert cancelled == ["1", "3", "8"]
     assert UNKNOWN in text

@@ -730,6 +730,16 @@ threads instead (`read_jobscript`). One machine's run keeps its own
 `--cores`, where only one batch waits at a time (`awaiting`)."""
 
 
+JOB_PREFIX = "bdbv"
+"""The prefix of every Slurm job of the workflow, its controllers' too."""
+
+
+def root_key(root: Path | str) -> str:
+    """Return the 8 hex digits that name `root` in its Slurm jobs' names."""
+    where = str(Path(root).expanduser())
+    return hashlib.sha256(where.encode()).hexdigest()[:8]
+
+
 def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     """Return a Slurm run's default resources and the site's partitions.
 
@@ -745,7 +755,8 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     of 1, so each group job runs its shards one after another. The
     simulation batches hold at most `slurm_sim_cores` `sim_slots` at
     once, one a core, outside the share's cores. `--cores` sizes the
-    controller's pool of local rules (`LOCAL_JOBS`).
+    controller's pool of local rules (`LOCAL_JOBS`). Its jobs' names start
+    `bdbv-<root_key>`, so a stop or a restart finds its own `ROOT`'s.
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
@@ -763,7 +774,10 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     in_flight = (
         trainers + kept if on_share else max(gpu_jobs(cfg), trainers + kept)
     )
+    root = cfg.get("ROOT")
+    named = f"{JOB_PREFIX}-{root_key(root)}" if root else ""
     return [
+        *(["--slurm-jobname-prefix", named] if named else []),
         *(["--jobs", str(int(jobs))] if jobs else []),
         "--cores",
         str(LOCAL_JOBS),
