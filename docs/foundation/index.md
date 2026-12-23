@@ -28,6 +28,9 @@ The fine-tuned models and the simulated outbreaks are on the Hugging Face Hub, f
 | Tiny model | [chronos-3-tiny-nowcast](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) | Apache-2.0 |
 | Mini model | [chronos-3-mini-nowcast](https://huggingface.co/seabbs/chronos-3-mini-nowcast) | Apache-2.0 |
 | Simulated outbreaks | [simulated-outbreak-reporting](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) | CC-BY-4.0 |
+| Demo of both models | [chronos-3-nowcast](https://huggingface.co/spaces/seabbs/chronos-3-nowcast) | MIT |
+
+The demo nowcasts and forecasts example data or your own reporting triangle, with nothing to install.
 
 The models nowcast counts that are still being reported and forecast a few steps ahead, from a reporting triangle.
 With a `triangle` that has one row per date and one column per reporting delay:

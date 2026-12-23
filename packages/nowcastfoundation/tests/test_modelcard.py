@@ -200,6 +200,10 @@ def test_the_card_opens_with_what_the_model_is_for() -> None:
         assert text in first
 
 
+def test_the_card_links_the_demo() -> None:
+    assert f"]({mc.DEMO})" in _card()
+
+
 def test_the_card_links_the_simulations_dataset() -> None:
     card = _card(dataset="org/sims")
     assert _front(card)["datasets"] == ["org/sims"]
