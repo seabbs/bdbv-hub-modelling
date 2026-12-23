@@ -77,10 +77,15 @@ def test_backtest_code_never_imports_report_only_modules() -> None:
         if rel in REPORT_ONLY:
             continue
         used = {report_only[m] for m in _imports(path) if m in report_only}
-        # The `report`, `live-checkpoint` and `ft-check report` commands,
+        # The `report`, `live-checkpoint` and `ft-check` page commands,
         # which no backtest runs.
         if rel == "packages/bdbvhub/src/bdbvhub/cli.py":
-            used -= {"report", "live_checkpoint_page", "ftcheck_report"}
+            used -= {
+                "report",
+                "live_checkpoint_page",
+                "ftcheck_report",
+                "ftcheck_scores",
+            }
         assert not used, f"{rel} imports {used}"
 
 
