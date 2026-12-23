@@ -147,10 +147,31 @@ Neither `setup` nor `train` moves the checkout while a workflow controller is qu
 A job's name holds a key of its `ROOT`, so `stop`, `status` and a restart act on that `ROOT`'s jobs alone.
 Where a name holds no key, the controller logs under `ROOT` say whether the job is one of its own.
 Any other `bdbv` job is listed and left alone.
-Set `ROOT` on the login node to choose another, for example `ROOT=$HOME/other-rounds task workflow:stop`.
-The GPU limit (`MAX_GPUS`) holds for each controller, so two `ROOT`s running at once can use twice as many.
+The GPU limit (`MAX_GPUS`) holds for each controller, so two `ROOT`s never run at once: a launch [queues behind the other's run](#a-run-in-a-new-folder).
 The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.
+
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
+
+### A run in a new folder
+
+`ROOT=` starts a run in a folder of its own, and `REF=` runs a pushed branch or commit from a worktree of its own beside the checkout:
+
+```bash
+task workflow:train REF=main ROOT=bdbv-rounds-new
+task workflow:status ROOT=bdbv-rounds-new
+task workflow:dashboard ROOT=bdbv-rounds-new
+task workflow:stop ROOT=bdbv-rounds-new
+task workflow:results ROOT=bdbv-rounds-new
+```
+
+- A folder name, or a path from `~`, is under the home folder on the cluster.
+- A branch behind GitHub's is GitHub's, so `REF=main` is what has been merged. The submit prints the commit.
+- The controller and all its jobs use the `ROOT` given, and `config/local.env` on the cluster stays as it is. Do not change its `ROOT` while a run started without `ROOT=` is live, as that run still reads it.
+- A setting in `config/local.env` with the old folder written out in full would not follow, so the submit refuses it. Write it with `$ROOT`.
+- If another folder's run is live, the new controller waits for its controller and jobs to end, however they end, then starts by itself. The submit lists them.
+- Without `ROOT=`, each command acts on the folder in the cluster's `config/local.env`.
+- `results` copies into the laptop's own `ROOT`, and stops if a run of the same name there has other settings. Move that run aside first.
+- `REF` needs no controller to end first, as the checkout stays where it is.
 
 ## Settings
 
