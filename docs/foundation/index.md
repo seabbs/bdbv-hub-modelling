@@ -19,6 +19,32 @@ The outbreaks come from one PyRenew model, from latent infections to reported co
 - To use a checkpoint, start with [Using the fine-tuned model](../methods/finetuned-chronos.md).
 - To reproduce the simulation, training and scoring, start with the [workflow](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md), one Snakemake target per step.
 
+## Use the models and data
+
+The fine-tuned models and the simulated outbreaks are on the Hugging Face Hub, free to reuse.
+
+| | On the Hub | Licence |
+|---|---|---|
+| Tiny model | [chronos-3-tiny-nowcast](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) | Apache-2.0 |
+| Mini model | [chronos-3-mini-nowcast](https://huggingface.co/seabbs/chronos-3-mini-nowcast) | Apache-2.0 |
+| Simulated outbreaks | [simulated-outbreak-reporting](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) | CC-BY-4.0 |
+
+The models nowcast counts that are still being reported and forecast a few steps ahead, from a reporting triangle.
+With a `triangle` that has one row per date and one column per reporting delay:
+
+```python
+from nowcastfoundation import checkpoints
+
+model = checkpoints.load("tiny")
+forecast = checkpoints.forecast_triangle(triangle, horizon=2, model=model)
+```
+
+[Using the fine-tuned model](../methods/finetuned-chronos.md) has the install commands and a full example.
+
+- Load the adapters with this package. PEFT alone drops their learned attention biases, and the forecasts are then wrong.
+- They were trained on simulated outbreaks only, so check them on your own data first.
+- The dataset holds the training and validation simulations. The test simulations are held back.
+
 ## In this section
 
 - [Paper](../paper.md): the main text and the supporting information, which hold the methods (the simulation grid, the training and the evaluation) and the results.

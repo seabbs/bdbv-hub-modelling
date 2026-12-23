@@ -32,7 +32,9 @@ def test_the_fast_tier_runs_no_slow_tests(name, job):
     assert "-n auto" in runs
 
 
-@pytest.mark.parametrize("job", ["full", "r-live", "chronos"])
+@pytest.mark.parametrize(
+    "job", ["full", "r-live", "chronos", "forecast-install"]
+)
 def test_fits_and_replays_run_nightly_on_dispatch_or_when_labelled(job):
     # The plan job decides: every tier nightly, on dispatch and with the
     # label, none on a push (but r-live on a push to next), and on a pull
@@ -242,6 +244,7 @@ def test_every_test_runs_in_one_tests_workflow():
         "paper",
         "full",
         "chronos",
+        "forecast-install",
         "r-live",
     }
     # Every job has a plain name.

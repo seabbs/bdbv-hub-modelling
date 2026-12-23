@@ -5,7 +5,7 @@ description = "Baseline nowcasts and forecasts: random walks on the log scale, a
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Sam Abbott", email = "sam.abbott@lshtm.ac.uk" }]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
   "jax>=0.12.1",
   "numpy>=1.26,<3",

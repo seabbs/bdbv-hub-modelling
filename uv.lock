@@ -222,7 +222,7 @@ dependencies = [
     { name = "nowcastbaselines" },
     { name = "nowcastbdbv" },
     { name = "nowcasteval" },
-    { name = "nowcastfoundation" },
+    { name = "nowcastfoundation", extra = ["train"] },
     { name = "nowcastgermany" },
     { name = "nowcastrenewal" },
     { name = "nowcastutils" },
@@ -281,7 +281,7 @@ requires-dist = [
     { name = "nowcastbaselines", editable = "packages/nowcastbaselines" },
     { name = "nowcastbdbv", editable = "packages/nowcastbdbv" },
     { name = "nowcasteval", editable = "packages/nowcasteval" },
-    { name = "nowcastfoundation", editable = "packages/nowcastfoundation" },
+    { name = "nowcastfoundation", extras = ["train"], editable = "packages/nowcastfoundation" },
     { name = "nowcastgermany", editable = "packages/nowcastgermany" },
     { name = "nowcastrenewal", editable = "packages/nowcastrenewal" },
     { name = "nowcastutils", editable = "packages/nowcastutils" },
@@ -339,7 +339,7 @@ dependencies = [
     { name = "nowcastbaselines" },
     { name = "nowcastbdbv" },
     { name = "nowcasteval" },
-    { name = "nowcastfoundation" },
+    { name = "nowcastfoundation", extra = ["train"] },
     { name = "nowcastgermany" },
     { name = "nowcastrenewal" },
     { name = "nowcastutils" },
@@ -357,7 +357,7 @@ requires-dist = [
     { name = "nowcastbaselines", editable = "packages/nowcastbaselines" },
     { name = "nowcastbdbv", editable = "packages/nowcastbdbv" },
     { name = "nowcasteval", editable = "packages/nowcasteval" },
-    { name = "nowcastfoundation", editable = "packages/nowcastfoundation" },
+    { name = "nowcastfoundation", extras = ["train"], editable = "packages/nowcastfoundation" },
     { name = "nowcastgermany", editable = "packages/nowcastgermany" },
     { name = "nowcastrenewal", editable = "packages/nowcastrenewal" },
     { name = "nowcastutils", editable = "packages/nowcastutils" },
@@ -2467,8 +2467,6 @@ source = { editable = "packages/nowcastfoundation" }
 dependencies = [
     { name = "jax" },
     { name = "nowcastbaselines" },
-    { name = "nowcasteval" },
-    { name = "nowcastrenewal", extra = ["model"] },
     { name = "nowcastutils" },
     { name = "numpy" },
     { name = "pandas" },
@@ -2476,18 +2474,25 @@ dependencies = [
     { name = "scipy" },
 ]
 
+[package.optional-dependencies]
+train = [
+    { name = "nowcasteval" },
+    { name = "nowcastrenewal", extra = ["model"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "jax", specifier = ">=0.12.1" },
     { name = "nowcastbaselines", editable = "packages/nowcastbaselines" },
-    { name = "nowcasteval", editable = "packages/nowcasteval" },
-    { name = "nowcastrenewal", extras = ["model"], editable = "packages/nowcastrenewal" },
+    { name = "nowcasteval", marker = "extra == 'train'", editable = "packages/nowcasteval" },
+    { name = "nowcastrenewal", extras = ["model"], marker = "extra == 'train'", editable = "packages/nowcastrenewal" },
     { name = "nowcastutils", editable = "packages/nowcastutils" },
     { name = "numpy", specifier = ">=1.26,<3" },
     { name = "pandas", specifier = ">=2.1,<4" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "scipy", specifier = ">=1.11,<2" },
 ]
+provides-extras = ["train"]
 
 [[package]]
 name = "nowcastgermany"
@@ -2496,7 +2501,7 @@ source = { editable = "packages/nowcastgermany" }
 dependencies = [
     { name = "nowcastbaselines" },
     { name = "nowcasteval" },
-    { name = "nowcastfoundation" },
+    { name = "nowcastfoundation", extra = ["train"] },
     { name = "nowcastutils" },
     { name = "numpy" },
     { name = "pandas" },
@@ -2507,7 +2512,7 @@ dependencies = [
 requires-dist = [
     { name = "nowcastbaselines", editable = "packages/nowcastbaselines" },
     { name = "nowcasteval", editable = "packages/nowcasteval" },
-    { name = "nowcastfoundation", editable = "packages/nowcastfoundation" },
+    { name = "nowcastfoundation", extras = ["train"], editable = "packages/nowcastfoundation" },
     { name = "nowcastutils", editable = "packages/nowcastutils" },
     { name = "numpy", specifier = ">=1.26,<3" },
     { name = "pandas", specifier = ">=2.1,<4" },

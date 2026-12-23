@@ -42,6 +42,20 @@ uv sync --package nowcastfoundation             # this package and the ones it n
 ```
 
 Chronos-3 needs torch, the `chronos` group: `uv sync --group chronos` (a GPU is optional; set `DEVICE` and `forecast.device`).
+Simulating and training need the `train` extra: `uv sync --package nowcastfoundation --extra train`.
+
+To forecast with a published checkpoint and no clone, install with pip on Python 3.12 or later:
+
+```sh
+repo="git+https://github.com/seabbs/bdbv-hub-modelling"
+pip install \
+  "nowcastutils @ $repo#subdirectory=packages/nowcastutils" \
+  "nowcastbaselines @ $repo#subdirectory=packages/nowcastbaselines" \
+  "nowcastfoundation @ $repo#subdirectory=packages/nowcastfoundation" \
+  chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"
+```
+
+The `train` extra needs Python 3.13.
 
 ## Example
 
