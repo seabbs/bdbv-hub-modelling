@@ -62,7 +62,7 @@ from nowcastfoundation.modelcard import (  # noqa: E402
     CARD_FILE,
     PROBLEM,
     SUPPORT,
-    citation_bibtex,
+    citations,
     demo_links,
 )
 
@@ -546,7 +546,6 @@ def card(
         if doi
         else ""
     )
-    citation = ROOT / "CITATION.cff"
     outbreaks = sum(n["settings"] for n in rows.values())
     total = sum(sum(n.values()) for n in rows.values())
     opening = "\n".join(
@@ -665,7 +664,7 @@ licence.
 ## Citation
 
 ```bibtex
-{citation_bibtex(citation)}
+{citations(ROOT)}
 ```
 
 {support}

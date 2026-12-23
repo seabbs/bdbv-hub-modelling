@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Nowcasts and forecasts for the BDBV Modeling Hub, and the models and evaluation behind them.**
+**Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub.**
 
 We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
 The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
@@ -23,19 +23,10 @@ To start, run `uv sync`, then see [Getting started](#getting-started).
 
 [![Animation of the demo: a simulated outbreak from one nowcast date, with the forecasts of three models shown in turn and then together](assets/demo/nowcast-demo-loop.gif)](https://samabbott.co.uk/bdbv-hub-modelling/demo/)
 
-The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
+This is the demo from our [Fine-tuned foundation](https://samabbott.co.uk/bdbv-hub-modelling/foundation/) project.
+It shows Chronos-3 given only complete counts, then Chronos-3 given counts with their reporting delays, then our fine-tuned model.
+All three are the tiny size, on one simulated outbreak and one nowcast date, chosen as an example.
 Watch the [full video](https://samabbott.co.uk/bdbv-hub-modelling/demo/) or [try the demo](https://huggingface.co/spaces/seabbs/chronos-3-nowcast).
-
-To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
-
-```sh
-uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
-```
-
-The first run downloads about 350 MB.
-On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
-From a clone, `task demo` does the same.
-The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
 
 ## Quick links
 
@@ -112,6 +103,19 @@ Some parts need extras:
 
 The other folders each have a README: [packages](packages/README.md), [hub submission](packages/bdbvsubmission/README.md), [docs site](docs/README.md), [config](config/README.md), [data](data/README.md), [tests](tests/README.md), [logos](assets/README.md) and [CI workflows](.github/workflows/README.md).
 
+## Run the demo yourself
+
+To run the [demo](demo/huggingface/README.md#run-it-locally) of our fine-tuned nowcasting models on your own computer, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```sh
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+```
+
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
+From a clone, `task demo` does the same.
+The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
+
 ## What we do
 
 ### Weekly submissions
@@ -148,12 +152,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![DOI](https://zenodo.org/badge/1435982169.svg)](https://doi.org/10.5281/zenodo.23942616)
 
-Holt C, Schmid N, Abbott S (2026). bdbv-hub-modelling: nowcasts and forecasts for the BDBV Modeling Hub, and the models and evaluation behind them. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
+Holt C, Schmid N, Brand SPC, Abbott S (2026). Nowcasts and forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo for the BDBV Modeling Hub. Zenodo. <https://doi.org/10.5281/zenodo.23942616>.
 
 ```bibtex
 @software{holt_bdbv_hub_modelling,
-  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbv-hub-modelling}: nowcasts and forecasts for the {BDBV} Modeling Hub, and the models and evaluation behind them},
+  author = {Holt, Charlotte and Schmid, Nina and Brand, Samuel P. C. and Abbott, Sam},
+  title = {Nowcasts and forecasts of the 2026 {Bundibugyo} virus disease outbreak in the {Democratic Republic of the Congo} for the {BDBV} Modeling Hub},
   year = {2026},
   publisher = {Zenodo},
   doi = {10.5281/zenodo.23942616},

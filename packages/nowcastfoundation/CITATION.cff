@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastfoundation: foundation-model nowcasts and forecasts: Chronos-3 forecasters, fine-tuning helpers and checkpoint scoring"
+title: "nowcastfoundation: nowcasting and forecasting with fine-tuned Chronos-3"
 message: "If you use nowcastfoundation, please cite it as below."
 type: software
 authors:
@@ -8,6 +8,9 @@ authors:
     affiliation: London School of Hygiene & Tropical Medicine
   - family-names: Schmid
     given-names: Nina
+  - family-names: Brand
+    given-names: Samuel P. C.
+    orcid: https://orcid.org/0000-0003-0645-5367
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

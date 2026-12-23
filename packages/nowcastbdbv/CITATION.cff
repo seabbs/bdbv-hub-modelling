@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastbdbv: the BDBV outbreak as a case study: the hub's data streams, health zones and onset-to-report delays"
+title: "nowcastbdbv: the 2026 BDBV outbreak as a nowcasting case study"
 message: "If you use nowcastbdbv, please cite it as below."
 type: software
 authors:
@@ -8,6 +8,9 @@ authors:
     affiliation: London School of Hygiene & Tropical Medicine
   - family-names: Schmid
     given-names: Nina
+  - family-names: Brand
+    given-names: Samuel P. C.
+    orcid: https://orcid.org/0000-0003-0645-5367
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

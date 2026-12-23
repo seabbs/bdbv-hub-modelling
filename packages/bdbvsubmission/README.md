@@ -34,8 +34,8 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 
 ```bibtex
 @software{holt_bdbvsubmission,
-  author = {Holt, Charlotte and Schmid, Nina and Abbott, Sam},
-  title = {{bdbvsubmission: gated submission of forecasts to the BDBV Modeling Hub}},
+  author = {Holt, Charlotte and Schmid, Nina and Brand, Samuel P. C. and Abbott, Sam},
+  title = {{bdbvsubmission: automated submission of forecasts to the BDBV Modeling Hub}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/packages/bdbvsubmission}
 }

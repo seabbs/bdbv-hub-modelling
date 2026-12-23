@@ -195,6 +195,20 @@ def test_the_card_states_its_intended_use_and_limits() -> None:
     assert "## Limitations" in card
 
 
+def test_a_card_cites_the_paper_then_the_repository(tmp_path: Path) -> None:
+    paper, software = mc.citations(ROOT).split("\n\n")
+    assert paper.startswith("@unpublished{holt_finetuning,")
+    assert "Fine-tuning a time series foundation model" in paper
+    assert "note = {In preparation}" in paper
+    assert software == mc.citation_bibtex(ROOT / "CITATION.cff")
+    assert mc.citations(tmp_path) == ""
+
+
+def test_the_paper_s_citation_has_its_title() -> None:
+    title = yaml.safe_load((ROOT / "paper/CITATION.cff").read_text())["title"]
+    assert f'title: "{title}"' in (ROOT / "paper/main.qmd").read_text()
+
+
 def test_the_citation_is_the_repository_s() -> None:
     bib = mc.citation_bibtex(ROOT / "CITATION.cff")
     assert bib.startswith("@software{")

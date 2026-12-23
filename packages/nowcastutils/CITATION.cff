@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastutils: shared pieces for nowcasting and forecasting: release dates, snapshot arrays, location hierarchies, the forecast task and model registry, and quantile-to-trajectory coupling"
+title: "nowcastutils: shared tools for nowcasting and forecasting"
 message: "If you use nowcastutils, please cite it as below."
 type: software
 authors:
@@ -8,6 +8,9 @@ authors:
     affiliation: London School of Hygiene & Tropical Medicine
   - family-names: Schmid
     given-names: Nina
+  - family-names: Brand
+    given-names: Samuel P. C.
+    orcid: https://orcid.org/0000-0003-0645-5367
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

@@ -61,7 +61,7 @@ from nowcastfoundation.forecaster import (  # noqa: E402
     FINETUNED_CONFIG,
     checkpoint_spec,
 )
-from nowcastfoundation.modelcard import citation_bibtex  # noqa: E402
+from nowcastfoundation.modelcard import citations  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
 
 
@@ -206,12 +206,11 @@ def release_hf(
         token = hubpublish.hub_token()
         if not token:
             raise SystemExit(f"{hubpublish.NO_TOKEN}, or pass DRY_RUN=1.")
-    citation = ROOT / "CITATION.cff"
     folder = hubpublish.build_folder(
         where,
         where / "huggingface",
         pd.read_csv(scores) if scores else None,
-        citation_bibtex(citation) if citation.is_file() else "",
+        citations(ROOT),
         checkpoints_doi,
         dataset,
     )

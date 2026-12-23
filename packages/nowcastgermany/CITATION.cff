@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastgermany: the German hospitalisation nowcasting hub as a case study: its data as tasks, the benchmark, its store and its page"
+title: "nowcastgermany: German COVID-19 hospitalisations as a nowcasting case study"
 message: "If you use nowcastgermany, please cite it as below."
 type: software
 authors:
@@ -8,6 +8,9 @@ authors:
     affiliation: London School of Hygiene & Tropical Medicine
   - family-names: Schmid
     given-names: Nina
+  - family-names: Brand
+    given-names: Samuel P. C.
+    orcid: https://orcid.org/0000-0003-0645-5367
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

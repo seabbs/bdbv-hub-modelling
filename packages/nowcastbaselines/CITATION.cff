@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "nowcastbaselines: baseline nowcasts and forecasts: random walks on the log scale, a JAX port of baselinenowcast, introductions, and a copula pairing places"
+title: "nowcastbaselines: baseline nowcasts and forecasts"
 message: "If you use nowcastbaselines, please cite it as below."
 type: software
 authors:
@@ -8,6 +8,9 @@ authors:
     affiliation: London School of Hygiene & Tropical Medicine
   - family-names: Schmid
     given-names: Nina
+  - family-names: Brand
+    given-names: Samuel P. C.
+    orcid: https://orcid.org/0000-0003-0645-5367
   - family-names: Abbott
     given-names: Sam
     email: sam.abbott@lshtm.ac.uk

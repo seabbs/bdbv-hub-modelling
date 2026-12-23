@@ -46,7 +46,7 @@ from .modelcard import (
     CARD_FILE,
     CardEvaluation,
     base_model,
-    citation_bibtex,
+    citations,
     model_card,
 )
 from .sidecar import SIDECAR
@@ -76,8 +76,8 @@ NO_TOKEN: Final = (
 SEVEN_DAY_FILE: Final = "seven-day.json"
 """A checkpoint's 7-day check, beside its settings (rules/evaluate.smk)."""
 
-CITATION_FILE: Final = Path("CITATION.cff")
-"""The repository's citation, which the card cites."""
+ADAPTER_CONFIG: Final = "adapter_config.json"
+"""PEFT's settings of an adapter, one of `ADAPTER_FILES`."""
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -141,6 +141,18 @@ def refuse_real(settings: Mapping[str, Any]) -> None:
         )
 
 
+def _drop_empty_task(path: Path) -> None:
+    """Drop an adapter config's `task_type` if it is null.
+
+    PEFT writes null for a model with no task class and reads a missing
+    one the same way, but the Hub warns that it must be a string.
+    """
+    config = _json(path)
+    if "task_type" in config and config["task_type"] is None:
+        del config["task_type"]
+        path.write_text(json.dumps(config, indent=2, sort_keys=True))
+
+
 def build_folder(
     checkpoint: Path | str,
     out: Path | str,
@@ -162,7 +174,7 @@ def build_folder(
         (`modelcard.SCORE_COLUMNS`). The card shows this checkpoint's, by
         its settings hash, and never another's.
     citation : str
-        BibTeX for the card (`modelcard.citation_bibtex`).
+        BibTeX for the card (`modelcard.citations`).
     checkpoints_doi : str
         The Zenodo checkpoints record's concept DOI for the card.
     dataset : str
@@ -186,6 +198,7 @@ def build_folder(
     adapter = checkpoint / "finetuned-ckpt"
     for name in ADAPTER_FILES:
         shutil.copy2(adapter / name, out / name)
+    _drop_empty_task(out / ADAPTER_CONFIG)
     shutil.copy2(checkpoint / "settings.json", out / "settings.json")
     sums = tuple(
         (name, hashlib.sha256((out / name).read_bytes()).hexdigest())
@@ -392,7 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.checkpoint,
         folder,
         pd.read_csv(args.scores) if args.scores else None,
-        citation_bibtex(CITATION_FILE) if CITATION_FILE.is_file() else "",
+        citations(Path()),
         args.checkpoints_doi,
         args.dataset,
     )
