@@ -79,8 +79,8 @@ SITE: Final = (
 DEMO: Final = "https://huggingface.co/spaces/seabbs/chronos-3-nowcast"
 """The demo the cards link."""
 
-VIDEO: Final[str | None] = None
-"""The URL of a video of the demo; None leaves its link out of the cards."""
+VIDEO: Final = f"{DEMO}/resolve/main/media/nowcast-demo.mp4"
+"""The demo's video, kept in the Space's own repository."""
 
 PROBLEM: Final = (
     "The most recent counts in an outbreak are almost always too low, "
@@ -197,11 +197,16 @@ def citation_bibtex(path: Path | str) -> str:
 
 
 def demo_links() -> list[str]:
-    """Return the cards' links to the demo and, once there is one, its video."""
-    lines = [f"[Try the demo]({DEMO})."]
-    if VIDEO:
-        lines.append(f"[Watch the video]({VIDEO}).")
-    return lines
+    """Return the cards' link to the demo and its video, played in the page."""
+    return [
+        f"[Try the demo]({DEMO}).",
+        "In the video, it compares a fine-tuned model with Chronos-3 before "
+        "fine-tuning.",
+        "",
+        '<video controls width="100%">',
+        f'  <source src="{VIDEO}" type="video/mp4">',
+        "</video>",
+    ]
 
 
 def base_model(settings: Mapping[str, Any]) -> str:
@@ -415,6 +420,10 @@ COMPARED: Final = {
 """The score tables' columns, by reference and scale."""
 
 
+FEW_DATES: Final = 5
+"""The card warns of scores on fewer nowcast dates than this."""
+
+
 def _part(scores: pd.DataFrame, part: str) -> list[str]:
     """Return one part's table, a row per study and level."""
     mine = scores[scores["part"] == part]
@@ -457,7 +466,16 @@ def _scores(scores: pd.DataFrame | None, size: str) -> list[str]:
         )
     lines.append(f"{result}.")
     if not compared:
-        lines.append(f"These tables do not compare it with {raw}.")
+        lines.append(
+            f"The tables do not compare it with {raw}, whose forecasts of "
+            "these data were not to hand when they were made."
+        )
+    dates = scores.drop_duplicates(["study", "part"])
+    lines += [
+        f"Its {row.study} {row.part} scores rest on only {row.origins} "
+        "nowcast dates, so read them with care."
+        for row in dates[dates["origins"] < FEW_DATES].itertuples()
+    ]
     studies = scores.drop_duplicates("study")
     lines += [
         "",
@@ -640,10 +658,30 @@ def model_card(
         "",
         *demo_links(),
         "",
-        f"This is a LoRA adapter of {base_model(settings)} "
-        f"(settings hash `{settings.get('hash')}`).",
+        "This is a research model, a LoRA adapter of "
+        f"{base_model(settings)}, trained on simulated outbreaks only.",
         "",
         *_use(settings),
+        "",
+        "## Results",
+        "",
+        *_scores(evaluation.scores, _size(settings)),
+        "",
+        *_USE,
+        _scored_on(evaluation.scores),
+        "",
+        "## Licence",
+        "",
+        f"The adapter is released under the {BASE_LICENSE} licence, as "
+        f"{base_model(settings)} is.",
+        f"The code that trained it ({REPOSITORY}) is under the MIT licence.",
+    ]
+    if citation:
+        lines += ["", "## Citation", "", "```bibtex", citation, "```"]
+    lines += [
+        "",
+        "<details>",
+        "<summary>Training, settings and files</summary>",
         "",
         *_adapter(settings),
         "",
@@ -651,24 +689,13 @@ def model_card(
         "",
         *_layout(settings),
         "",
-        "## Evaluation",
+        "## Checks in training",
         "",
         *_validation_loss(evaluation.validation_loss),
         "",
         *_seven_day(evaluation.seven_day),
         "",
-        *_scores(evaluation.scores, _size(settings)),
-        "",
-        *_USE,
-        _scored_on(evaluation.scores),
-        "",
         *_checksums(settings, sha256),
-        "",
-        "## Licence",
-        "",
-        f"The adapter is released under the {BASE_LICENSE} licence, as "
-        f"{base_model(settings)} is.",
-        f"The code that trained it ({REPOSITORY}) is under the MIT licence.",
     ]
     if checkpoints_doi:
         lines += [
@@ -679,7 +706,5 @@ def model_card(
             "ablations', is archived on Zenodo: "
             f"https://doi.org/{checkpoints_doi}.",
         ]
-    if citation:
-        lines += ["", "## Citation", "", "```bibtex", citation, "```"]
-    lines += ["", *SUPPORT]
+    lines += ["", "</details>", "", *SUPPORT]
     return _front_matter(settings, dataset) + "\n" + "\n".join(lines) + "\n"

@@ -108,8 +108,8 @@ def germany(unit: Path, reference: Path) -> pd.DataFrame:
     )
 
 
-def ebola(rows: pd.DataFrame, before: str) -> pd.DataFrame:
-    """Return a checkpoint's Ebola scores relative to the references'.
+def ebola_cells(rows: pd.DataFrame, before: str) -> pd.DataFrame:
+    """Return the scores of each Ebola forecast every model made.
 
     `rows` are stored quantiles (`bdbvhub.devunit.unit_rows`) of the
     checkpoint (`foundation`) and the references. Only releases of rounds
@@ -138,12 +138,36 @@ def ebola(rows: pd.DataFrame, before: str) -> pd.DataFrame:
     cells = pd.concat(scored, axis=1).reset_index()
     made = cells.groupby(CELL)["who"].transform("nunique")
     cells = cells[made == cells["who"].nunique()]
-    cells = cells.assign(
+    return cells.assign(
         part=np.where(cells["horizon"] <= 0, *PARTS),
         level=np.where(
             cells["location"].str.contains("-"), "provinces", "national"
         ),
     )
+
+
+def national_dates(cells: pd.DataFrame) -> str:
+    """Return what the national Ebola scores rest on, for the card.
+
+    The scores and releases of each part, and the release with the most of
+    the checkpoint's error on the counts.
+    """
+    mine = cells[
+        (cells["who"] == "checkpoint") & (cells["level"] == "national")
+    ]
+    text = []
+    for part, rows in mine.groupby("part"):
+        share = rows.groupby("origin")["count"].sum() / rows["count"].sum()
+        text.append(
+            f"National {part}s are {len(rows)} scores from {len(share)} "
+            f"releases, with {share.max():.0%} of this model's error from "
+            f"the release of {share.idxmax()}."
+        )
+    return " ".join(text)
+
+
+def ebola(cells: pd.DataFrame) -> pd.DataFrame:
+    """Return a checkpoint's Ebola scores relative to the references'."""
     means = cells.groupby(["level", "part", "who"], as_index=False).agg(
         count=("count", "mean"),
         log=("log", "mean"),
@@ -175,8 +199,11 @@ def _ebola_rows(unit: Path, references: Path, size: str) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def _described(rows: pd.DataFrame, study: str) -> pd.DataFrame:
-    """Return a study's rows in the card's order, with what they are."""
+def _described(rows: pd.DataFrame, study: str, more: str = "") -> pd.DataFrame:
+    """Return a study's rows in the card's order, with what they are.
+
+    `more` is added to the study's description.
+    """
     first, last = rows["first_origin"].min(), rows["last_origin"].max()
     text = {
         GERMANY: "7-day sums up to 28 days before and after nowcast dates "
@@ -188,7 +215,7 @@ def _described(rows: pd.DataFrame, study: str) -> pd.DataFrame:
     }[study]
     order = {level: i for i, level in enumerate(LEVELS)}
     return (
-        rows.assign(study=study, description=text)
+        rows.assign(study=study, description=f"{text} {more}".strip())
         .sort_values(
             ["part", "level"],
             key=lambda c: c.map(order) if c.name == "level" else c,
@@ -207,12 +234,15 @@ def score_run(run: runs.Run, cache: Path, before: str) -> pd.DataFrame:
         scores / "germany-days" / where.name,
         cache / "germany-days" / f"reference-{run.size}",
     )
-    hub = ebola(
+    cells = ebola_cells(
         _ebola_rows(scores / UNIT / where.name, cache / UNIT, run.size),
         before,
     )
     return pd.concat(
-        [_described(german, GERMANY), _described(hub, EBOLA)],
+        [
+            _described(german, GERMANY),
+            _described(ebola(cells), EBOLA, national_dates(cells)),
+        ],
         ignore_index=True,
     ).assign(hash=settings["hash"])[list(COLUMNS)]
 

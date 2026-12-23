@@ -286,7 +286,7 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 
 The two Hugging Face tasks take the token in `HF_TOKEN` or, if it is not set, the one this machine is logged in with (`uv run --group chronos hf auth login`).
 The token needs write access and is never written out.
-Every card links the demo, and a video of it once `VIDEO` in `packages/nowcastfoundation/src/nowcastfoundation/modelcard.py` holds its URL.
+Every card links the demo and plays its video, `DEMO` and `VIDEO` in `packages/nowcastfoundation/src/nowcastfoundation/modelcard.py`.
 A model card's scores on real data are its checkpoint's rows of `workflow/huggingface-scores.csv`, by settings hash.
 Run `uv run --group chronos python workflow/scripts/card_scores.py tiny-finetuned mini-finetuned` where the runs' stored forecasts are to write that file again. It forecasts nothing.
 
