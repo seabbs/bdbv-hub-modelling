@@ -28777,7 +28777,7 @@ has no configuration to name the run.</p>
   </span>
 
 <a href="#nowcastfoundation.checkpoints.PUBLISHED" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">PUBLISHED</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Published</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'tiny'</span><span class="p">:</span> <span class="n">Published</span><span class="p">(</span><span class="s1">'seabbs/chronos-3-tiny-nowcast'</span><span class="p">,</span> <span class="s1">'99245f72b2b815aef16c2ebcd01323e6e0655065'</span><span class="p">,</span> <span class="s1">'slots-e6100d40e726'</span><span class="p">),</span> <span class="s1">'mini'</span><span class="p">:</span> <span class="n">Published</span><span class="p">(</span><span class="s1">'seabbs/chronos-3-mini-nowcast'</span><span class="p">,</span> <span class="s1">'96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc'</span><span class="p">,</span> <span class="s1">'slots-7a2ba4b6d801'</span><span class="p">)}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">PUBLISHED</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Published</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'tiny'</span><span class="p">:</span> <span class="n">Published</span><span class="p">(</span><span class="s1">'seabbs/chronos-3-tiny-nowcast'</span><span class="p">,</span> <span class="s1">'99245f72b2b815aef16c2ebcd01323e6e0655065'</span><span class="p">,</span> <span class="s1">'slots-e6100d40e726'</span><span class="p">),</span> <span class="s1">'mini'</span><span class="p">:</span> <span class="n">Published</span><span class="p">(</span><span class="s1">'seabbs/chronos-3-mini-nowcast'</span><span class="p">,</span> <span class="s1">'96dd57f581f6ba73b2c6ad3db7902dfb0fe9b4fc'</span><span class="p">,</span> <span class="s1">'slots-7a2ba4b6d801'</span><span class="p">),</span> <span class="s1">'base'</span><span class="p">:</span> <span class="n">Published</span><span class="p">(</span><span class="s1">'seabbs/chronos-3-base-nowcast'</span><span class="p">,</span> <span class="s1">'b8e7281c0749e9f05fc056b0b6f5cbe54ce615fc'</span><span class="p">,</span> <span class="s1">'slots-248e22d5f971'</span><span class="p">)}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -28801,7 +28801,7 @@ has no configuration to name the run.</p>
   </span>
 
 <a href="#nowcastfoundation.checkpoints.DEFAULT" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">DEFAULT</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s1">'mini'</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">DEFAULT</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s1">'base'</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -29021,12 +29021,7 @@ its SHA-256 again.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/checkpoints.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 91</span>
-<span class="normal"> 92</span>
-<span class="normal"> 93</span>
-<span class="normal"> 94</span>
-<span class="normal"> 95</span>
-<span class="normal"> 96</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 96</span>
 <span class="normal"> 97</span>
 <span class="normal"> 98</span>
 <span class="normal"> 99</span>
@@ -29036,7 +29031,12 @@ its SHA-256 again.</p>
 <span class="normal">103</span>
 <span class="normal">104</span>
 <span class="normal">105</span>
-<span class="normal">106</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="normal">106</span>
+<span class="normal">107</span>
+<span class="normal">108</span>
+<span class="normal">109</span>
+<span class="normal">110</span>
+<span class="normal">111</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">FineTunedChronos</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""A fine-tuned checkpoint, downloaded and checked.</span>
 
@@ -29227,12 +29227,7 @@ pinned.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/checkpoints.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">109</span>
-<span class="normal">110</span>
-<span class="normal">111</span>
-<span class="normal">112</span>
-<span class="normal">113</span>
-<span class="normal">114</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">114</span>
 <span class="normal">115</span>
 <span class="normal">116</span>
 <span class="normal">117</span>
@@ -29277,7 +29272,12 @@ pinned.</p>
 <span class="normal">156</span>
 <span class="normal">157</span>
 <span class="normal">158</span>
-<span class="normal">159</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">DEFAULT</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FineTunedChronos</span><span class="p">:</span>
+<span class="normal">159</span>
+<span class="normal">160</span>
+<span class="normal">161</span>
+<span class="normal">162</span>
+<span class="normal">163</span>
+<span class="normal">164</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">DEFAULT</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FineTunedChronos</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Download a fine-tuned checkpoint and check its SHA-256.</span>
 
 <span class="sd">    Parameters</span>
@@ -29535,12 +29535,7 @@ number from 0.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/checkpoints.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">290</span>
-<span class="normal">291</span>
-<span class="normal">292</span>
-<span class="normal">293</span>
-<span class="normal">294</span>
-<span class="normal">295</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">295</span>
 <span class="normal">296</span>
 <span class="normal">297</span>
 <span class="normal">298</span>
@@ -29644,7 +29639,12 @@ number from 0.</p>
 <span class="normal">396</span>
 <span class="normal">397</span>
 <span class="normal">398</span>
-<span class="normal">399</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast_triangle</span><span class="p">(</span>
+<span class="normal">399</span>
+<span class="normal">400</span>
+<span class="normal">401</span>
+<span class="normal">402</span>
+<span class="normal">403</span>
+<span class="normal">404</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast_triangle</span><span class="p">(</span>
     <span class="n">triangle</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">],</span>
     <span class="n">horizon</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
     <span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">FineTunedChronos</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT</span><span class="p">,</span>
