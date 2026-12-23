@@ -440,6 +440,15 @@ tasks:
       - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py results --run "{{.RUN}}"'
 
 
+  copy-sims:
+    dir: ..
+    desc: "Bring the finished simulation rounds of one ROOT to another where the run lives, so a run under a new ROOT does not simulate them again: FROM=<old ROOT> ROOT=<new ROOT> (ROUNDS=\"70 71\" for some). Run it before the new ROOT's run starts. Hard links on one filesystem, else copies; the old ROOT is only read, and the held-out test round is never copied"
+    requires:
+      vars: [FROM, ROOT]
+    cmds:
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/copy_sims.py "{{.FROM}}" "{{.ROOT}}" --rounds "{{.ROUNDS}}" --where-run-lives'
+
+
   setup:
     dir: ..
     aliases: [hpc-setup]

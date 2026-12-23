@@ -114,6 +114,8 @@ List every GPU partition your account may use: the example's `neilGPU` is commen
 
 Rerun `task workflow:setup` from the laptop: the doctor should end with `Ready to start.`
 
+To start under a new `ROOT` without simulating again, run `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` after that setup and before the run: it brings the finished rounds over, never the held-out one.
+
 ## 3. Each run
 
 From the laptop, at a pushed commit:
