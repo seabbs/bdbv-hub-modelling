@@ -29,6 +29,8 @@ __all__ = [
     "LICENSE",
     "NOT_EVALUATED",
     "PROBLEM",
+    "RANDOM_WALK",
+    "RAW",
     "SCORE_COLUMNS",
     "SUPPORT",
     "CardEvaluation",
@@ -103,16 +105,28 @@ SUPPORT: Final = (
 NOT_EVALUATED: Final = "Not evaluated for this checkpoint."
 """The line of an evaluation section with nothing to report."""
 
+RANDOM_WALK: Final = "randomwalknowcast"
+"""The random walk nowcast, as the scores' `reference`."""
+
+RAW: Final = "zero-shot"
+"""Raw Chronos-3 of the checkpoint's size, as the scores' `reference`."""
+
 SCORE_COLUMNS: Final = (
+    "hash",
     "study",
-    "target",
-    "model",
+    "description",
+    "level",
+    "origins",
+    "part",
     "reference",
-    "metric",
+    "scale",
     "relative",
 )
-"""The columns of `CardEvaluation.scores`: each model's score relative to
-the reference model's (below 1 is better), by study and target."""
+"""The columns of `CardEvaluation.scores`: the mean weighted interval score
+of the checkpoint `hash` relative to `reference`'s (`RANDOM_WALK` or `RAW`)
+on the same forecasts, below 1 is better, by study, level, `part`
+(`nowcast` or `forecast`) and `scale` (`count` or `log`), with the nowcast
+dates scored (`origins`) and the study's `description`."""
 
 
 @dataclass(frozen=True)
@@ -128,7 +142,8 @@ class CardEvaluation:
     seven_day : mapping
         The 7-day check (`finetune.evaluate.summarise_seven_day`).
     scores : pandas.DataFrame or None
-        Scores relative to a reference model, `SCORE_COLUMNS`.
+        This checkpoint's scores relative to other models',
+        `SCORE_COLUMNS`.
     """
 
     validation_loss: Mapping[str, Any] = field(default_factory=dict)
@@ -196,6 +211,12 @@ def base_model(settings: Mapping[str, Any]) -> str:
     )
 
 
+def _size(settings: Mapping[str, Any]) -> str:
+    """Return the Chronos-3 size the adapter is of."""
+    model = base_model(settings)
+    return next((s for s, name in MODELS.items() if name == model), SIZE)
+
+
 def _front_matter(settings: Mapping[str, Any], dataset: str) -> str:
     """Return the Hub's metadata block of the card."""
     meta = {
@@ -230,10 +251,10 @@ def _adapter(settings: Mapping[str, Any]) -> list[str]:
     ]
     bias = settings.get("series_bias")
     if bias:
-        parts = "; ".join(f"{k}: {v}" for k, v in bias.items())
         lines.append(
             "- Learnt biases on Chronos-3's group attention between "
-            f"related series ({parts})."
+            f"related series ({bias.get('pairs')})"
+            + (f", one set per {bias['per']}." if "per" in bias else ".")
         )
     lines.append(
         f"- Trained with learning rate {settings.get('learning_rate')}, "
@@ -246,6 +267,35 @@ def _adapter(settings: Mapping[str, Any]) -> list[str]:
 def _count(value: Any) -> str:
     """Return a whole number with thousands separators, or as it is."""
     return f"{value:,}" if isinstance(value, int) else str(value)
+
+
+CADENCES: Final = {
+    "daily_gaps": "daily with gaps",
+    "weekdays": "on weekdays",
+}
+"""How the card names a release cadence, where its own name is not plain."""
+
+
+def _releases(layer: Mapping[str, Any]) -> list[str]:
+    """Return the lines on how the training blocks' releases were varied."""
+    varied = [
+        f"{layer[key]['share']:.0%} {text}"
+        for key, text in (
+            ("start", "of blocks start their releases late"),
+            ("no_lags", "have no lag series"),
+            ("lag_jitter", "have a lag count moved from the rule's"),
+        )
+        if key in layer
+    ]
+    text = " and ".join(filter(None, [", ".join(varied[:-1]), *varied[-1:]]))
+    lines = [f"- Releases: {text}."] if varied else []
+    for step, shares in layer.get("cadences", {}).items():
+        named = ", ".join(
+            f"{CADENCES.get(name, name)} ({share:.0%})"
+            for name, share in shares.items()
+        )
+        lines.append(f"- Blocks in {step} steps are released {named}.")
+    return lines
 
 
 def _training(settings: Mapping[str, Any], dataset: str = "") -> list[str]:
@@ -274,15 +324,8 @@ def _training(settings: Mapping[str, Any], dataset: str = "") -> list[str]:
         f"- Lag rule: {settings.get('lags')}.",
     ]
     layer = settings.get("release_layer")
-    lines.append(
-        "- Release layer: "
-        + (
-            "; ".join(f"{k} {v}" for k, v in layer.items())
-            if isinstance(layer, Mapping)
-            else "none"
-        )
-        + "."
-    )
+    if isinstance(layer, Mapping):
+        lines += _releases(layer)
     days = settings.get("loss_horizon_days")
     covers = (
         "the whole horizon"
@@ -363,24 +406,79 @@ def _seven_day(check: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def _scores(scores: pd.DataFrame | None) -> list[str]:
-    """Return the table of scores relative to the reference models."""
-    lines = ["### Scores against reference models", ""]
-    if scores is None or scores.empty:
-        return [*lines, NOT_EVALUATED]
-    head = "| Study | Target | Model | Reference | Metric | Relative |"
-    lines += [
-        "Each model's score over the reference model's: below 1 is better.",
-        "",
-        head,
-        "|---|---|---|---|---|---|",
+COMPARED: Final = {
+    (RANDOM_WALK, "count"): "Random walk nowcast",
+    (RANDOM_WALK, "log"): "Random walk nowcast, log",
+    (RAW, "count"): "Raw Chronos-3",
+    (RAW, "log"): "Raw Chronos-3, log",
+}
+"""The score tables' columns, by reference and scale."""
+
+
+def _part(scores: pd.DataFrame, part: str) -> list[str]:
+    """Return one part's table, a row per study and level."""
+    mine = scores[scores["part"] == part]
+    held = set(zip(mine["reference"], mine["scale"], strict=True))
+    columns = {k: v for k, v in COMPARED.items() if k in held}
+    lines = [
+        "| Data | Level | Dates | " + " | ".join(columns.values()) + " |",
+        "|---" * (3 + len(columns)) + "|",
     ]
-    for row in scores[list(SCORE_COLUMNS)].itertuples(index=False):
-        study, target, model, reference, metric, relative = row
-        lines.append(
-            f"| {study} | {target} | {model} | {reference} | {metric} | "
-            f"{_number(relative)} |"
+    keys = ["study", "level", "origins"]
+    for (study, level, origins), rows in mine.groupby(keys, sort=False):
+        values = rows.set_index(["reference", "scale"])["relative"]
+        cells = [_number(values[k]) if k in values else "-" for k in columns]
+        lines.append(f"| {study} | {level} | {origins} | {' | '.join(cells)} |")
+    return lines
+
+
+def _worse(scores: pd.DataFrame, reference: str, part: str) -> str:
+    """Return how many of a part's comparisons the model does worse in."""
+    mine = scores[(scores["reference"] == reference) & (scores["part"] == part)]
+    return f"{(mine['relative'] > 1).sum()} of {len(mine)}"
+
+
+def _scores(scores: pd.DataFrame | None, size: str) -> list[str]:
+    """Return the scores on real data, nowcasts and forecasts apart."""
+    lines = ["### Scores on real data", ""]
+    if scores is None or scores.empty:
+        return [*lines, "This checkpoint has no scores on real data."]
+    raw = f"raw Chronos-3 {size}"
+    result = (
+        "This model scores worse than the random walk nowcast in "
+        f"{_worse(scores, RANDOM_WALK, 'nowcast')} nowcast comparisons and "
+        f"{_worse(scores, RANDOM_WALK, 'forecast')} forecast comparisons"
+    )
+    compared = (scores["reference"] == RAW).any()
+    if compared:
+        result += (
+            f", and worse than {raw} in {_worse(scores, RAW, 'nowcast')} "
+            f"and {_worse(scores, RAW, 'forecast')}"
         )
+    lines.append(f"{result}.")
+    if not compared:
+        lines.append(f"These tables do not compare it with {raw}.")
+    studies = scores.drop_duplicates("study")
+    lines += [
+        "",
+        *(
+            f"- {study}: {text}"
+            for study, text in zip(
+                studies["study"], studies["description"], strict=True
+            )
+        ),
+        "",
+        "Each value is this model's mean weighted interval score divided by "
+        "the other model's on the same forecasts, so below 1 is better.",
+        "Scores are on the counts and on log(1 + count).",
+        "The random walk nowcast corrects recent counts for reporting delays "
+        "with a chain ladder, then forecasts with a random walk.",
+        "Dates is the number of nowcast dates scored.",
+        "The model was not trained on these data, but they were used during "
+        "development, so they are not a held-out test.",
+    ]
+    for part in ("nowcast", "forecast"):
+        lines += ["", f"#### {part.capitalize()}s", "", *_part(scores, part)]
     return lines
 
 
@@ -433,8 +531,7 @@ which the tests run with the tiny model on the Hub."""
 
 def _use(settings: Mapping[str, Any]) -> list[str]:
     """Return the lines on installing and using the adapter."""
-    model = base_model(settings)
-    size = next((s for s, name in MODELS.items() if name == model), SIZE)
+    size = _size(settings)
     return [
         "## Use",
         "",
@@ -460,6 +557,17 @@ def _use(settings: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _scored_on(scores: pd.DataFrame | None) -> str:
+    """Return the limit on the real data the checkpoint was scored on."""
+    if scores is None or scores.empty:
+        return "- Not scored on real data."
+    studies = " and ".join(scores["study"].drop_duplicates())
+    return (
+        f"- Scored on real data from {studies} only; other settings are "
+        "untested."
+    )
+
+
 _USE: Final = (
     "## Intended use",
     "",
@@ -474,9 +582,6 @@ _USE: Final = (
     "",
     "- Trained on simulated outbreaks only; real reporting may differ "
     "from anything the simulator draws.",
-    "- Checked on two real case studies (German COVID-19 "
-    "hospitalisations and Bundibugyo virus disease in the Democratic "
-    "Republic of the Congo); other settings are untested.",
     "- Forecasts beyond the trained horizon and inputs outside the "
     "expected layout are out of scope.",
     "- Not a substitute for epidemiological judgement in public health "
@@ -552,9 +657,10 @@ def model_card(
         "",
         *_seven_day(evaluation.seven_day),
         "",
-        *_scores(evaluation.scores),
+        *_scores(evaluation.scores, _size(settings)),
         "",
         *_USE,
+        _scored_on(evaluation.scores),
         "",
         *_checksums(settings, sha256),
         "",

@@ -131,8 +131,7 @@ def test_the_card_describes_the_checkpoint() -> None:
         "a place's count and lag series; child to parent",
         "one set per encoder layer, shared by the heads",
         "15% of blocks start their releases late",
-        "5% have no lag series",
-        "10% have a lag count moved from the rule",
+        "5% have no lag series and 10% have a lag count moved from the rule",
         "daily (47%), daily with gaps (10%)",
         "`daily`, `weekly`, `3day`",
         "08f3982239a3",
@@ -175,7 +174,9 @@ def test_a_missing_evaluation_says_so() -> None:
         evaluation=mc.CardEvaluation(),
         citation="",
     )
-    assert card.count(mc.NOT_EVALUATED) == 3
+    # The validation loss and the 7-day check; the scores say so themselves.
+    assert card.count(mc.NOT_EVALUATED) == 2
+    assert "This checkpoint has no scores on real data." in card
     assert "## Citation" not in card
 
 
