@@ -259,3 +259,22 @@ def test_a_state_with_other_pairs_is_not_resumed(tmp_path):
     opt2 = torch.optim.AdamW(fs.param_groups(peft, 1e-5, 1e-3))
     with pytest.raises(ValueError, match="code it was trained with"):
         fs.load_state(tmp_path / "state", peft, opt2)
+
+
+def test_a_state_of_another_lora_is_refused_before_its_weights_load(tmp_path):
+    def run(update):
+        model = tiny_model()
+        config = adapter.lora_config(False, update=update, model=model)
+        model = get_peft_model(model, config)
+        opt = torch.optim.AdamW(fs.param_groups(model, 1e-5, 1e-3))
+        return model, opt, {"lora": update.recipe()}
+
+    model, opt, recipe = run(adapter.Update())
+    where = tmp_path / "state"
+    fs.save_state(where, model, opt, {"step": 3, "recipe": recipe})
+    for update in (adapter.Update(feed_forward=True), adapter.Update(alpha=32)):
+        fresh, opt2, other = run(update)
+        with pytest.raises(ValueError, match="was trained with lora"):
+            fs.load_state(where, fresh, opt2, recipe=other)
+    same, opt2, _ = run(adapter.Update())
+    assert fs.load_state(where, same, opt2, recipe=recipe)["step"] == 3

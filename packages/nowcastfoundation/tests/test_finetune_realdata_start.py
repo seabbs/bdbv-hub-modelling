@@ -204,3 +204,13 @@ def test_a_start_s_biases_load_as_they_are_or_stop_the_run(
     for name, value in start.items():
         # Two short steps move them little from where they started.
         assert torch.allclose(got[name], value, atol=5e-3)
+
+
+@pytest.mark.parametrize(
+    "other", [("--lora-feed-forward",), ("--lora-alpha", "32")]
+)
+def test_a_real_run_does_not_resume_with_another_lora(train, tmp_path, other):
+    train(tmp_path / "real", 500)
+    with pytest.raises(ValueError, match="was trained with lora"):
+        train(tmp_path / "real", 1000, *other)
+    train(tmp_path / "real", 1000)
