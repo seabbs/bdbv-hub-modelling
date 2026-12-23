@@ -77,7 +77,9 @@ In the controller job:
 
     hpc.py controller [TARGET]  run the target, again while work is
                      left, so every run of train_runs trains in turn,
-                     recording how it stands (flowlib.controllerstate)
+                     recording how it stands (flowlib.controllerstate),
+                     and restarting at its job's time limit
+                     (flowlib.controllerrestart)
 
 On Slurm the login node runs only these steps and the fetches, which need
 the internet the nodes lack. Snakemake runs in the controller job and
@@ -113,6 +115,7 @@ sys.path.insert(0, str(CHECKOUT / "workflow"))
 from flowlib import (  # noqa: E402
     codestate,
     compute,
+    controllerrestart,
     controllerstate,
     doctor,
     localconfig,
@@ -606,7 +609,8 @@ def sbatch_command(
     their own, so on one ROOT they could write the same shared file (a
     round, the hub data, a score cache) at once. A second waits for the
     first. It starts once the jobs `after` end (`afterany`). Its comment
-    names its variant and commit, for status and stop.
+    names its variant and commit, for status and stop. The job may go back
+    in the queue at its time limit (`controllerrestart`), its log going on.
     """
     logs = Path(cfg["ROOT"]).expanduser() / "logs"
     account = cfg.get("SLURM_ACCOUNT")
@@ -619,6 +623,8 @@ def sbatch_command(
         *CONTROLLER,
         *([f"--account={account}"] if account else []),
         f"--output={logs}/controller-%j.log",
+        "--open-mode=append",
+        "--requeue",
         "--export=ALL",
         f"--wrap=python3 workflow/scripts/hpc.py controller {target}",
     ]
@@ -642,7 +648,10 @@ STOPPED = 4
 
 
 def controller(
-    target: str, run: Any = subprocess.run, stop: Path | None = None
+    target: str,
+    run: Any = subprocess.run,
+    stop: Path | None = None,
+    first: Sequence[str] = (),
 ) -> int:
     """Run `target` again while it has work left (the controller job).
 
@@ -652,12 +661,14 @@ def controller(
     pass fails, when a dry run plans nothing, or when a pass leaves the
     same jobs planned as before it. It returns 0 only where nothing is
     left to do. With `stop`, it ends after the pass in which that file
-    appears (`STOPPED`).
+    appears (`STOPPED`). `first` holds more Snakemake options for
+    the first pass.
     """
     task = ["task", f"workflow:{target}"]
     before: dict[str, int] | None = None
-    for _ in range(PASSES):
-        code = run(task, cwd=CHECKOUT).returncode
+    for i in range(PASSES):
+        more = ["--", *first] if first and not i else []
+        code = run([*task, *more], cwd=CHECKOUT).returncode
         if code:
             return int(code)
         plan = run(
@@ -692,14 +703,15 @@ def recorded(target: str) -> int:
     """Run the controller, recording how the run stands under its ROOT.
 
     `flowlib.controllerstate` reads the record. A controller that is
-    killed leaves it `running`, which says it stopped once it is gone.
+    killed leaves it `running`, which says it stopped once it is gone. One
+    that is a Slurm job restarts at its time limit (`controllerrestart`).
     """
     cfg = localconfig.read()
     commit = os.environ.get("BDBV_CODE_COMMIT", "")
     if not commit:
         with contextlib.suppress(OSError, subprocess.CalledProcessError):
             commit = _git("rev-parse", "HEAD")
-    about = {
+    about: dict[str, Any] = {
         "target": target,
         "runs": os.environ.get("RUNS", "").split(),
         "variant": os.environ.get("VARIANT", ""),
@@ -710,15 +722,59 @@ def recorded(target: str) -> int:
     stop = None if slurm(cfg) else CHECKOUT / STOP_FILE
     if stop is not None:
         stop.unlink(missing_ok=True)
+    by = controllerrestart.stop_by(os.environ, controller_name(cfg["ROOT"]))
+    if by is not None:
+        try:
+            about["restarts"] = controllerrestart.begun(cfg["ROOT"], os.environ)
+        except controllerrestart.CutOffError:
+            print("Slurm started this job again; it did not run out of time")
+            if controllerstate.recorded(cfg["ROOT"])["state"] == "running":
+                controllerstate.write(cfg["ROOT"], "stopped", **about)
+            return STOPPED
     controllerstate.write(cfg["ROOT"], "running", **about)
     try:
-        code = controller(target, stop=stop)
+        if by is None:
+            code = controller(target, stop=stop)
+        else:
+            code = within(by, target, cfg, about)
+    except controllerrestart.OutOfTimeError:
+        controllerrestart.again(cfg["ROOT"], about, os.environ["SLURM_JOB_ID"])
+        return STOPPED
     except Exception:
         controllerstate.write(cfg["ROOT"], "failed", **about)
         raise
     state = {0: "finished", STOPPED: "stopped"}.get(code, "failed")
     controllerstate.write(cfg["ROOT"], state, code=code, **about)
     return code
+
+
+def within(
+    by: float, target: str, cfg: Mapping[str, str], about: Mapping[str, Any]
+) -> int:
+    """Run the controller until `by`; a restarted one takes up its run.
+
+    It waits for the jobs the last one left, then clears that one's lock
+    and marks. Part of a file a killed job left is made again.
+    """
+    run = controllerrestart.limited(by)
+    if not about["restarts"]:
+        return controller(target, run)
+
+    def say(jobs: Sequence[str]) -> None:
+        if jobs:
+            still = " ".join(jobs)
+            print(f"waiting for the jobs still running: {still}", flush=True)
+        controllerstate.write(cfg["ROOT"], "running", waiting=jobs, **about)
+
+    controllerrestart.wait(lambda: [j for j, _ in _workflow_jobs()], by, say)
+    unlock = ["uv", "run", "--group", "paper", "snakemake", "--unlock"]
+    code = run([*unlock, *compute.args(cfg)], cwd=CHECKOUT).returncode
+    if code:
+        return int(code)
+    if why := clean_markers(cfg, run, restarted=True):
+        print(why, file=sys.stderr)
+        return 1
+    return controller(target, run, first=["--rerun-incomplete"])
 
 
 def state_shell() -> str:
@@ -815,7 +871,7 @@ def jobs_can_submit(cfg: Mapping[str, str]) -> bool:
 
 
 def clean_markers(
-    cfg: Mapping[str, str], run: Any = subprocess.run
+    cfg: Mapping[str, str], run: Any = subprocess.run, restarted: bool = False
 ) -> str | None:
     """Clean up the marks a stopped controller left; return why it can't.
 
@@ -824,9 +880,17 @@ def clean_markers(
     checkpoint (`await_segment`) leaves its marks on the checkpoint the
     trainer then saves. A whole checkpoint or batch has its metadata
     cleaned up (`flowlib.markers`); any other marked file is named, for a
-    human to look at.
+    human to look at. For a `restarted` controller only a checkpoint is:
+    Snakemake makes the others again.
     """
     found = markers.stale(CHECKOUT / ".snakemake" / "incomplete", CHECKOUT)
+    if restarted:
+        found = [
+            f
+            for f in found
+            if markers.CHECKPOINT.match(str(CHECKOUT / f))
+            or not markers.triage([f], CHECKOUT)[1]
+        ]
     if not found:
         return None
     clean, bad = markers.triage(found, CHECKOUT)
@@ -921,7 +985,8 @@ def login_submit(target: str) -> int:
         raise SystemExit("git must run here, where the run is submitted")
     logs = Path(cfg["ROOT"]).expanduser() / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, **state.env()}
+    # The ROOT it is submitted for, whatever the config says at a restart.
+    env = {**os.environ, "ROOT": cfg["ROOT"], **state.env()}
     if jobs_can_submit(cfg):
         stale = stale_jobs()
         if stale:
@@ -1785,7 +1850,10 @@ def main(argv: list[str] | None = None) -> int:
     if what == "controller":
         return recorded(target)
     if what == "runs":
-        print(runs_summary(localconfig.read()["ROOT"]))
+        root = localconfig.read()["ROOT"]
+        if restarts := controllerrestart.note(root):
+            print(restarts)
+        print(runs_summary(root))
         return 0
     commands = {
         "setup": lambda _o: setup(),

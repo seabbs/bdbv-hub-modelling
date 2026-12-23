@@ -2,8 +2,10 @@
 
 The controller of a run (`hpc.py controller`) records how it stands in
 `<ROOT>/logs/controller-state.json` (`write`): `submitted`, `running`,
-then `finished` or `failed`. A controller that is killed records no end,
-so a record of a run that is no longer live is a run that stopped.
+then `finished` or `failed`; one at its job's time limit records
+`restarting` (flowlib.controllerrestart). A controller that is killed
+records no end, so a record of a run that is no longer live is a run that
+stopped.
 
 `read` gathers what shows it, on the machine the run lives on: the
 record, whether its controller is live, and the newest controller log.
@@ -58,6 +60,14 @@ def write(root: Path | str, state: str, **more: Any) -> None:
     part = path.with_name(f"{path.name}.part")
     part.write_text(json.dumps(found, indent=1) + "\n")
     part.replace(path)
+
+
+def recorded(root: Path | str) -> dict[str, Any]:
+    """Return the record under `root`, empty where there is none."""
+    try:
+        return dict(json.loads((Path(root).expanduser() / RECORD).read_text()))
+    except (OSError, ValueError):
+        return {}
 
 
 def read(root: str, jobs: str) -> dict[str, Any]:
