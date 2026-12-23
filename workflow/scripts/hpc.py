@@ -1377,8 +1377,45 @@ def run_checkout(host: str, path: str, root: str) -> str:
     return str(found.get("checkout") or path)
 
 
+def home_of(cfg: Mapping[str, str]) -> tuple[Path, Path]:
+    """Return where a run on a host comes home to: its ROOT and base here.
+
+    This machine's ROOT and checkout. A ROOT given for the host
+    (`HOST_ROOT`) has a folder of its own beside this machine's ROOT, for
+    both, so its runs never meet those of the same names kept here. The
+    base holds what a checkout does: the staged copies (`ENDPOINTS`) and
+    the paper's results.
+    """
+    here = Path(cfg["ROOT"]).expanduser()
+    given = os.environ.get(HOST_ROOT, "")
+    if not given:
+        return here, CHECKOUT
+    there = _under_home(given) or given.rstrip("/")
+    name = f"{here.name}-{Path(there).name}-{compute.root_key(there)}"
+    own = (CHECKOUT / here).with_name(name)
+    return own, own
+
+
+def home_env(cfg: Mapping[str, str]) -> dict[str, str]:
+    """Return the settings that read a run in a folder of its own here.
+
+    Empty without a ROOT given (`home_of`).
+    """
+    here, base = home_of(cfg)
+    if not os.environ.get(HOST_ROOT, ""):
+        return {}
+    return {
+        "ROOT": str(here),
+        "SCORE_CACHE": str(here / "scores"),
+        "DASHBOARD_ROOT": str(here),
+        "BDBV_LOCAL_ROOT": str(base / ENDPOINTS),
+    }
+
+
 def results(run: str = "", checkout: str = "") -> int:
     """Copy what the run on its host keeps into this machine's ROOT.
+
+    Into a folder of its own where a ROOT was given (`home_of`).
 
     Run `run`'s alone if given, then the code keys and the runs' links
     with the host's times (`rsync_stamps`), then its checkpoints' staged
@@ -1390,7 +1427,7 @@ def results(run: str = "", checkout: str = "") -> int:
     cfg = localconfig.read()
     host, path = cluster(cfg)
     root = remote_value(host, path, "ROOT")
-    here = Path(cfg["ROOT"]).expanduser()
+    here, base = home_of(cfg)
     got = subprocess.run(
         on_cluster(host, path, hashes_command(root, run)),
         capture_output=True,
@@ -1408,12 +1445,13 @@ def results(run: str = "", checkout: str = "") -> int:
         )
         return 1
     here.mkdir(parents=True, exist_ok=True)
+    print(f"The results come home to {here}")
     done = subprocess.run(rsync_results(host, root, here, run))
     if not done.returncode:
         done = subprocess.run(rsync_stamps(host, root, here, run))
     if done.returncode or not (tags := staged_tags(here, run)):
         return done.returncode
-    staged = CHECKOUT / ENDPOINTS
+    staged = base / ENDPOINTS
     staged.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
         rsync_staged(
@@ -1454,12 +1492,14 @@ def release(o: argparse.Namespace) -> int:
         host, path = cluster(cfg)
         root = remote_value(host, path, "ROOT").rstrip("/")
         if ck.startswith(f"{root}/"):
-            local = Path(cfg["ROOT"]).expanduser() / ck[len(root) + 1 :]
+            local = home_of(cfg)[0] / ck[len(root) + 1 :]
             local.mkdir(parents=True, exist_ok=True)
             copy = subprocess.run(rsync_folder(host, ck.rstrip("/"), local))
             if copy.returncode:
                 return copy.returncode
             ck = str(local)
+        # The release reads the run where it came home to.
+        os.environ.update(home_env(cfg))
     command = release_command(o.run, ck, force=o.force, dry_run=o.dry_run)
     return subprocess.run(command, cwd=CHECKOUT).returncode
 

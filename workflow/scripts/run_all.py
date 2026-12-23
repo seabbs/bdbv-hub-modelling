@@ -25,6 +25,7 @@ and AUTO_RELEASE is off for what it starts.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import socket
@@ -289,11 +290,35 @@ def bring_home(found: Mapping[str, Any]) -> int:
     return code
 
 
+def paper_config(base: Path) -> Path:
+    """Write the paper's settings for results under `base`; return the file.
+
+    What the paper makes from the runs goes there, so neither reads nor
+    replaces what it made of this machine's own.
+    """
+    overlay = {
+        "results": f"{base}/paper/results",
+        "germany": {"results": f"{base}/results/germany"},
+        "synthetic": {
+            "forecasts": {
+                "development": f"{base}/output/paper/synthetic-dev.csv.gz"
+            }
+        },
+    }
+    path = base / "paper.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(overlay, indent=1) + "\n")
+    return path
+
+
 def paper(o: argparse.Namespace, cfg: Mapping[str, str]) -> int:
     """Build the development paper, training nothing more for it."""
     env = {k: v for k, v in os.environ.items() if k != "RUNS"}
     if o.variant:
         env["VARIANT"] = o.variant
+    if own := hpc.home_env(cfg):
+        env |= own
+        env["PAPER_CONFIG"] = str(paper_config(hpc.home_of(cfg)[1]))
     if hpc.where(cfg) is not None or o.runs:
         # It reads the runs that trained, and asks for no other
         # checkpoint (workflow/README.md, "Run on a Slurm cluster").
