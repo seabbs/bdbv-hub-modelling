@@ -189,3 +189,12 @@ def test_every_panel_is_laid_out_once():
     panels = json.loads(out.stdout)
     assert len(panels) == len(set(panels)) == 8
     assert {p.split(":")[0] for p in panels} == {"row1", "row2"}
+
+
+def test_a_run_on_every_weight_is_listed_as_without_lora(tmp_path):
+    name = "base_model.model.encoder.block.0.layer.2.mlp.wi.weight"
+    _adapter(tmp_path, "n400", {name: [[1.0, 0.0]]}, 400, r=8, alpha=16)
+    run = runs.make_run("all", tmp_path, live=True)
+    got = level_loss_lora.payload([run])
+    assert got["runs"] == []
+    assert [m["key"] for m in got["missing"]] == [run.key]

@@ -13,7 +13,10 @@ head's loss over the forecast's weeks (`head_windows`).
 
 from __future__ import annotations
 
+import argparse
 import inspect
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass
 from typing import Any, Final
 
 from nowcastfoundation import series_bias
@@ -24,11 +27,14 @@ __all__ = [
     "HEAD_WEEK",
     "LORA_TARGETS",
     "LossSplit",
+    "Update",
     "accepted_inputs",
+    "add_update_options",
     "head_windows",
     "load_base",
     "lora_config",
     "lora_model",
+    "lora_settings",
     "model_settings",
 ]
 
@@ -45,12 +51,105 @@ HEAD: Final = "aggregation_head"
 """Chronos-3's aggregation head, trained whole when asked (`lora_config`)."""
 
 
-def lora_config(
-    bias: bool, r: int = 8, alpha: int = 16, head: bool = False
-) -> Any:
-    """Return the LoRA config, saving the series bias if `bias`.
+FEED_FORWARD: Final = r"encoder\.block\.\d+\.layer\.2\.mlp\.(wi|wo)"
+"""The encoder blocks' feed-forward layers, as `LORA_TARGETS` is written."""
 
-    Rank 8 and scale 16. The bias (`series_bias`) trains beside the
+FROZEN: Final = (HEAD, "text.projector", "text.tags")
+"""The parts a run on every weight leaves as released, which the trainer's
+loss does not reach: the aggregation head and the text layers, but for the
+no-text token every forward pass reads."""
+
+
+@dataclass(frozen=True)
+class Update:
+    """What a run trains besides its biases: a LoRA adapter, or every weight.
+
+    LoRA of `rank` and `alpha` on `LORA_TARGETS`, with `feed_forward` on
+    the feed-forward layers (`FEED_FORWARD`) too. With `all_weights` no
+    LoRA: every weight but those of `FROZEN` trains.
+    """
+
+    rank: int = 8
+    alpha: int = 16
+    feed_forward: bool = False
+    all_weights: bool = False
+
+    @classmethod
+    def of(cls, args: argparse.Namespace) -> Update:
+        """Return the update a trainer's options ask for.
+
+        Raises
+        ------
+        ValueError
+            If `--train-all` is given with a LoRA option.
+        """
+        update = cls(args.lora_rank, args.lora_alpha, args.lora_feed_forward)
+        if not args.train_all:
+            return update
+        if update != cls():
+            raise ValueError(
+                "--train-all trains no LoRA: give it no --lora-rank, "
+                "--lora-alpha or --lora-feed-forward"
+            )
+        return cls(all_weights=True)
+
+    def recipe(self) -> dict[str, Any]:
+        """Return it as a saved state records it (`stream.check_recipe`)."""
+        return asdict(self)
+
+
+def add_update_options(parser: argparse.ArgumentParser) -> None:
+    """Add the options `Update.of` reads to a trainer's parser."""
+    parser.add_argument("--lora-rank", type=int, default=Update.rank)
+    parser.add_argument("--lora-alpha", type=int, default=Update.alpha)
+    parser.add_argument("--lora-feed-forward", action="store_true")
+    parser.add_argument("--train-all", action="store_true")
+
+
+def _whole_modules(model: Any) -> Iterator[str]:
+    """Yield the outermost modules holding weights of their own.
+
+    Those of `FROZEN` and the series bias are left out.
+    """
+
+    def walk(module: Any, name: str) -> Iterator[str]:
+        if name in (*FROZEN, series_bias.BIAS_MODULE):
+            return
+        if name and any(True for _ in module.parameters(recurse=False)):
+            yield name
+            return
+        for child, sub in module.named_children():
+            yield from walk(sub, f"{name}.{child}" if name else child)
+
+    yield from walk(model, "")
+
+
+def lora_settings(bias: bool, update: Update) -> dict[str, Any]:
+    """Return a checkpoint's `lora` settings, which its hash holds."""
+    out: dict[str, Any] = (
+        {"all_weights": True}
+        if update.all_weights
+        else {"r": update.rank, "alpha": update.alpha}
+    )
+    if update.feed_forward:
+        out["feed_forward"] = True
+    if bias:
+        out["modules_to_save"] = [series_bias.BIAS_MODULE]
+    return out
+
+
+def lora_config(
+    bias: bool,
+    head: bool = False,
+    update: Update | None = None,
+    model: Any = None,
+) -> Any:
+    """Return the PEFT config of `update`, saving the series bias if `bias`.
+
+    LoRA of rank 8 and alpha 16 unless `update` says otherwise. To train
+    every weight, `model`'s modules are PEFT's `modules_to_save`, trained
+    whole with no LoRA, so they save, resume and load as an adapter does.
+    The bias (`series_bias`) trains beside the
     adapter as one of PEFT's `modules_to_save`, so it is saved in the
     adapter's files and loaded with it. With `head`, the aggregation head
     trains whole beside the adapters,
@@ -58,14 +157,22 @@ def lora_config(
     stays frozen, as released.
     """
     from peft import LoraConfig
+    from peft.utils.constants import DUMMY_TARGET_MODULES
 
+    update = update or Update()
     saved = [series_bias.BIAS_MODULE] if bias else []
     if head:
         saved.append(HEAD)
+    targets = LORA_TARGETS
+    if update.feed_forward:
+        targets = f"{LORA_TARGETS}|{FEED_FORWARD}"
+    if update.all_weights:
+        saved += _whole_modules(model)
+        targets = DUMMY_TARGET_MODULES
     return LoraConfig(
-        r=r,
-        lora_alpha=alpha,
-        target_modules=LORA_TARGETS,
+        r=update.rank,
+        lora_alpha=update.alpha,
+        target_modules=targets,
         modules_to_save=saved or None,
     )
 

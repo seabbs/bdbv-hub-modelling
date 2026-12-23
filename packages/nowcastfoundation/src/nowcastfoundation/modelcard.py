@@ -182,7 +182,17 @@ def _adapter(settings: Mapping[str, Any]) -> list[str]:
         f"- Base model: [{model}](https://huggingface.co/{model}) "
         f"at revision `{settings.get('chronos_revision')}`"
         f", licence {BASE_LICENSE}.",
-        f"- LoRA adapter: rank {lora.get('r')}, alpha {lora.get('alpha')}"
+        (
+            "- Every weight trained, with no LoRA"
+            if lora.get("all_weights")
+            else f"- LoRA adapter: rank {lora.get('r')}, "
+            f"alpha {lora.get('alpha')}"
+            + (
+                ", on the feed-forward layers too"
+                if lora.get("feed_forward")
+                else ""
+            )
+        )
         + (
             f", also training {', '.join(lora['modules_to_save'])}."
             if lora.get("modules_to_save")

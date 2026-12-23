@@ -313,7 +313,7 @@ def _quad(xs: Sequence[float]) -> float:
 
 
 def run_payload(run: Run, at: float | None = None) -> dict[str, Any] | None:
-    """Return one run's LoRA views, or None without a saved adapter.
+    """Return one run's LoRA views, or None without LoRA saved.
 
     For a training run, `at` is the simulations it has trained: its
     current adapter (`live_weights`), scaled as its last checkpoint's,
@@ -328,6 +328,9 @@ def run_payload(run: Run, at: float | None = None) -> dict[str, Any] | None:
         ckpts.append((at, Adapter(weights, config)))
     mods = [modules(c) for _, c in ckpts]
     every = {name: m for ms in mods for name, m in ms.items()}
+    if not every:
+        # A run on every weight (`train_all`) holds no LoRA.
+        return None
     layers = 1 + max(
         (m.layer for m in every.values() if m.layer is not None), default=-1
     )

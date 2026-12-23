@@ -86,6 +86,13 @@ $defs:
       # Training the aggregation head through its own loss; unset, the
       # head stays frozen.
       head_loss: {type: boolean}
+      # What a run trains besides its biases (adapter.Update): LoRA's rank
+      # and alpha (unset, 8 and 16), LoRA on the feed-forward layers too,
+      # or every weight and no LoRA, which takes a lower learning_rate.
+      lora_rank: {$ref: "#/$defs/positive"}
+      lora_alpha: {$ref: "#/$defs/positive"}
+      lora_feed_forward: {type: boolean}
+      train_all: {type: boolean}
       # Only some of the bias's kinds of pair (series_bias.PAIRS); unset,
       # all of them.
       bias_pairs:

@@ -870,6 +870,14 @@ For example, a half learning rate on one run, against the repository's:
 task workflow:finetune VARIANT=half-lr RUNS=finetuned
 ```
 
+A run can also change what the fine-tune trains, with these `finetune` settings:
+
+- `lora_rank` and `lora_alpha` set the size of the LoRA adapter (8 and 16 when unset).
+- `lora_feed_forward: true` puts LoRA on the encoder's feed-forward layers too.
+- `train_all: true` trains every weight the loss reaches, with no LoRA. Give it a lower `learning_rate`, and none of the settings above.
+
+`VARIANT=update-size` compares them on Chronos-3 tiny.
+
 On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
 
 ```sh
