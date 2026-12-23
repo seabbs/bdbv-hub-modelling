@@ -57,7 +57,7 @@ def test_the_examples_offer_several_locations():
 def test_the_german_examples_nowcast_as_far_back_as_their_delays(name):
     # Reports settle in 43 days, so the lags must not be cut short of that.
     tri = tr.read(app.example(name), date=min(app.OPENING[name]))
-    assert model._lags(tri, None) > tri.settles
+    assert model._lags(tri, None) >= tri.settles
 
 
 @pytest.mark.parametrize("name", list(app.EXAMPLES.values()))

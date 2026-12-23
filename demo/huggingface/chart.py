@@ -13,12 +13,19 @@ from plotly.subplots import make_subplots
 
 from triangle import ONE_PLACE, Triangle, said
 
-NOWCAST, FORECAST = "#2a78d6", "#eb6834"
-INK, MUTED, GRID, SURFACE = "#16181d", "#5b606b", "#eceef1", "#ffffff"
+BLUE_PITTA = (
+    *("#2D43AB", "#EFCC48", "#E2682A"),
+    *("#D4301F", "#866929", "#070708"),
+)
+"""The Blue_Pitta palette of the R package birdcolors 1.0.1 (MIT licence,
+Benjamin Tonelli). Of its palettes, the one whose two main hues hold apart
+best with every common colour blindness."""
+
+NOWCAST, _, FORECAST, ALERT, _, INK = BLUE_PITTA
+MUTED, GRID, LINE, SURFACE = "#5b606b", "#eceef1", "#c9ccd3", "#ffffff"
 SO_FAR = "#777c87"
-"""The page's colours, all here. The two hues hold apart with every common
-colour blindness; the counts and other models are neutral, told apart by
-their marks."""
+"""The page's colours, all here. The counts and other models are neutral,
+told apart by their marks."""
 
 KINDS = {"nowcast": NOWCAST, "forecast": FORECAST}
 OTHERS = {
@@ -43,6 +50,7 @@ def grid(n: int, narrow: bool = False) -> tuple[int, int]:
     if narrow:
         return n, 1
     columns = n if n <= 3 else 2 if n == 4 else 3 if n <= 9 else 4
+    columns = 5 if n > 16 else columns
     return ceil(n / columns), columns
 
 
@@ -79,7 +87,9 @@ def _run(
         # From the last nowcast, so the two meet.
         "forecast": wide[wide.index >= last],
     }
-    bands = ((0.05, 0.95, 0.18), (0.25, 0.75, 0.32))
+    # Lighter where several dates' bands meet.
+    wide_alpha = 0.16 if one else 0.1
+    bands = ((0.05, 0.95, wide_alpha), (0.25, 0.75, 0.3))
     for kind, part in parts.items():
         colour = KINDS[kind]
         for low, high, alpha in bands if one else bands[:1]:
@@ -177,7 +187,7 @@ def draw(
         if places == [ONE_PLACE]
         else [escape(p[:40]) for p in places],
         horizontal_spacing=0.12 / columns if columns > 1 else 0,
-        vertical_spacing=0.12 / rows if rows > 1 else 0,
+        vertical_spacing=(0.2 if rows > 3 else 0.14) / rows if rows > 1 else 0,
     )
     done = [t for t in tables if t is not None]
     ahead = max((t["steps_ahead"].max() for t in done), default=0)
@@ -294,7 +304,7 @@ def key(one: bool, others: Sequence[str] = ()) -> str:
     """Return the plot's key, as HTML."""
 
     def band(colour: str) -> str:
-        fill = _rgba(colour, 0.25)
+        fill = _rgba(colour, 0.2)
         return (
             f'<rect x="0" y="1" width="22" height="12" fill="{fill}"/>'
             f'<path d="M0 7H22" stroke="{colour}" stroke-width="2"/>'

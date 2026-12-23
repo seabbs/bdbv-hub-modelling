@@ -1,5 +1,7 @@
 """The simple model the demo is scored against."""
 
+import io
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -31,6 +33,21 @@ def test_it_covers_the_same_dates_places_and_quantiles(name):
         values="value",
     )
     assert (np.diff(wide.to_numpy(), axis=1) >= 0).all()
+
+
+@pytest.mark.parametrize("name", ["simulated-daily", "simulated-weekly"])
+def test_reports_after_the_nowcast_date_change_nothing(name):
+    text, date = app.example(name), app.OPENING[name][0]
+    rows = pd.read_csv(io.StringIO(text))
+    later = rows["report_date"] > date
+    assert later.any()
+    rows.loc[later, "count"] = 3 * rows.loc[later, "count"] + 5
+    ahead = 2 if name == "simulated-weekly" else 14
+    seen, changed = (
+        baseline.forecast(tr.read(t, date=date), ahead)
+        for t in (text, rows.to_csv(index=False))
+    )
+    pd.testing.assert_frame_equal(seen, changed)
 
 
 def test_weekly_counts_are_filled_in_for_their_delay():

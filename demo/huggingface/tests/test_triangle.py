@@ -319,7 +319,7 @@ def test_choosing_fewer_locations_in_the_limit_still_reads_them_all():
 def test_what_was_loaded_says_what_can_be_chosen():
     has = tr.look(many(22))
     assert has.step == "day"
-    assert len(has.places) == 12
+    assert len(has.places) == 22
     # Every report date with ten days up to it.
     assert has.dates[0] == "2026-03-10"
     assert has.dates[-1] == "2026-03-20"

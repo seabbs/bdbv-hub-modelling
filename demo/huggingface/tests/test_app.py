@@ -210,7 +210,7 @@ def test_totals_give_the_same_as_new_counts():
 @pytest.mark.usefixtures("ran")
 def test_final_counts_not_known_yet_are_said_to_be():
     out = run(dates=["2026-08-13"])
-    assert "not known yet" in out["results"]
+    assert "not in the data" in out["results"]
     assert out["scores"] is None
     assert "" in set(out["table"].get("Final count", [""]))
 

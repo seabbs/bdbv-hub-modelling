@@ -188,7 +188,7 @@ def strip(
         if r.n:
             cells += [share(r.in90, r.n), share(r.in50, r.n)]
         else:
-            cells += ["not settled yet", ""]
+            cells += ["not in the data", ""]
         for found in others:
             value = found[kind].value
             cells.append("" if value is None else f"{value:.2f}")
@@ -210,11 +210,11 @@ def unknown(tris: Sequence[Triangle]) -> str:
     tri = tris[-1]
     if tri.settles is None:
         return (
-            "The final counts are not known yet: the data are too short to "
+            "The final counts are not in the data, which are too short to "
             "show how long reports take to come in."
         )
     return (
-        "The final counts are not known yet: reports take "
+        "The final counts are not in the data: reports take "
         f"{tri.settles} days to settle, and the last is on "
         f"{said(tri.latest)}. Choose an earlier nowcast date to check the "
         "model against what was reported later."

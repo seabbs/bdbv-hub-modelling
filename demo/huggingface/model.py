@@ -63,8 +63,11 @@ MAX_DELAY = {"day": 126, "week": 18}
 """Longest delay to choose, by step: the simulated reports' longest
 (`max_delay_days` in packages/nowcastfoundation/config/finetune/grid.yaml)."""
 
-MAX_SERIES = 500
-"""Most series of one block: each location's count and its lags."""
+MAX_SERIES = 16 * 127
+"""Most series of one block: each location's count and its lags.
+
+16 locations at the longest delay. Mini then peaks at about 5 GB on a CPU,
+of the 16 GB that a free Space has."""
 
 
 GPU_SECONDS = (10, 5)

@@ -142,7 +142,7 @@ def test_the_strip_names_the_other_model_only_when_it_ran():
 )
 def test_unknown_final_counts_are_said_to_be(tri, words):
     said = score.unknown([tri])
-    assert "not known yet" in said
+    assert "not in the data" in said
     assert words in said
 
 

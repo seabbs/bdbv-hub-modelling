@@ -36,7 +36,7 @@ It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simu
 - This is a research demo.
 - It forecasts up to 4 weeks past the nowcast date.
 - It runs at most 6 nowcast dates at once, each from only what had been reported by that date.
-- It reads at most 10 locations at once, 365 days or weeks up to the nowcast date and 40,000 rows.
+- It reads at most 20 locations at once, 365 days or weeks up to the nowcast date and 60,000 rows.
 
 ## Run it locally
 
@@ -66,7 +66,8 @@ Do not give data that could identify anyone.
 
 ## Examples and licences
 
-`examples/simulated-daily.csv` and `examples/simulated-weekly.csv` are simulated outbreaks that were not used in training.
-`examples/german-hospitalisations.csv` holds German COVID-19 hospitalisations for three age groups as reported by 9 February 2022, from the Robert Koch Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub).
+The files `examples/simulated-*.csv` are simulated outbreaks that were not used in training.
+`examples/german-hospitalisations.csv` and `examples/german-states.csv` hold German COVID-19 hospitalisations by age group and by state as reported by 9 February 2022, from the Robert Koch Institute ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub).
 The rows were cut to those dates and put in the demo's columns.
+The colours are the Blue_Pitta palette of the R package [birdcolors](https://cran.r-project.org/package=birdcolors) by Ben Tonelli and Casey Youngflesh, under the MIT licence.
 The code is under the MIT licence, and the models are under Apache-2.0.

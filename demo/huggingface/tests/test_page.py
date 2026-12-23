@@ -453,7 +453,7 @@ def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):
     assert "new reports" in said
     # Their own data open at the last report date.
     assert page.chosen("#dates") == ["30 Jun 2026"]
-    assert "not known yet" in page.text("#results")
+    assert "not in the data" in page.text("#results")
     page.pick("#dates", "20 Apr 2026")
     assert "In 90% interval" in page.text("#results")
     new = page.quantiles()
@@ -502,7 +502,7 @@ def test_locations_are_added_removed_and_chosen_all_at_once(page):
     assert [r for r in page.quantiles() if r["location"] == "Hamburg"] == kept
     bar = page.page.locator("#bar").bounding_box()
     assert bar["height"] < 110
-    page.press("Clear")
+    page.page.locator("#which button", has_text="Clear").click()
     page.settle()
     assert page.chosen("#locations") == []
     assert "at least one location" in page.said()

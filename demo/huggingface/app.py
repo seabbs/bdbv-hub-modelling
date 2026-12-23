@@ -41,14 +41,29 @@ SIZES = {"Tiny": "tiny", "Mini": "mini"}
 EXAMPLES = {
     "Simulated outbreak, daily": "simulated-daily",
     "Simulated outbreak, weekly": "simulated-weekly",
-    "German COVID-19 hospitalisations": "german-hospitalisations",
+    "Simulated outbreak, six places": "simulated-places",
+    "German hospitalisations, by age": "german-hospitalisations",
+    "German hospitalisations, by state": "german-states",
 }
 OPENING = {
     "simulated-daily": ["2026-04-12", "2026-05-10", "2026-06-07"],
     "simulated-weekly": ["2026-04-18", "2026-05-16", "2026-06-13"],
+    "simulated-places": ["2026-03-04", "2026-04-01", "2026-04-29"],
     "german-hospitalisations": ["2021-10-06", "2021-11-03", "2021-12-01"],
+    "german-states": ["2021-10-06", "2021-11-03", "2021-12-01"],
 }
 """The nowcast dates each example opens at, early enough to be checked."""
+
+SHOWN = {
+    "german-hospitalisations": ["Age 35-59", "Age 60-79", "Age 80+"],
+    "german-states": ["Baden-Württemberg", "Bavaria", "North Rhine-Westphalia"],
+}
+"""The locations an example opens on, those with most cases, if not all."""
+
+OPEN_PLACES = 6
+"""Most locations shown before the visitor adds more."""
+
+SWINGS = "The German counts swing with the days of the week in the source."
 
 OWN = "Your data"
 """What the example's box says when the visitor's own data are in use."""
@@ -121,6 +136,7 @@ The nowcast covers them, and the forecast starts after the nowcast date.
 Black dots are the final counts, which no run sees.
 With several dates each shows its median and 90% interval, and one date shows its 50% interval too.
 Each location has its own count scale.
+Hiding a location doesn't change the others.
 Nothing holds the nowcast at or above the count so far, so it can fall below it.
 
 **How well it does.**
@@ -141,8 +157,9 @@ The results of several locations need not add up to a total.
 The code is [on GitHub]({REPO}) under the MIT licence.
 
 **Examples.**
-The two outbreaks are simulated, were not used in training and were not chosen for how well they are forecast.
-The German data are COVID-19 hospitalisations as reported by 9 February 2022, from the Robert Koch Institute (CC BY 4.0) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub), cut to three age groups.
+The outbreaks are simulated, were not used in training and were not chosen for how well they are forecast.
+The German data are COVID-19 hospitalisations as reported by 9 February 2022, from the Robert Koch Institute (CC BY 4.0) through the [German nowcasting hub](https://github.com/KITmetricslab/hospitalization-nowcast-hub), by age group for all of Germany and by state for all ages.
+Fewer of its cases are dated Sunday or Monday, so daily counts swing through each week.
 """
 
 PICK = """
@@ -235,6 +252,13 @@ HEAD = """
     }
   };
   setInterval(check, 15000);
+  setInterval(() => {
+    // Gradio has no setting for the hint in a box of several choices.
+    for (const [box, hint] of [["dates", "Add"], ["locations", "Add"]]) {
+      const input = document.querySelector(`#${box} input`);
+      if (input && input.placeholder !== hint) input.placeholder = hint;
+    }
+  }, 500);
   document.addEventListener("visibilitychange", check);
   document.addEventListener("change", () => setTimeout(check, 500));
   // Gradio's menus stay open on Escape.
@@ -257,7 +281,11 @@ HEAD = """
 """
 """Say when the page has outlived the server, and keep the plot to size."""
 
-CSS = """
+CSS = (
+    f""":root {{ --ink: {chart.INK}; --muted: {chart.MUTED};
+  --grid: {chart.GRID}; --line: {chart.LINE}; --alert: {chart.ALERT}; }}
+"""
+    + """
 html, body, gradio-app { background: #fff !important; color-scheme: light; }
 .gradio-container { max-width: none !important; }
 .gradio-container > .main { padding: 0 24px 24px !important;
@@ -267,53 +295,61 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
   overflow: visible;
 }
 #screen { display: flex; flex-flow: column nowrap; gap: 8px;
-  height: 100vh; min-height: 560px; padding: 12px 0 8px; }
+  height: 100vh; min-height: 560px; padding: 12px 0 20px; }
 #screen > * { flex: 0 0 auto; }
 #about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
-#about p { font-size: 14px; margin: 0; color: #5b606b; }
-#bar { display: flex; flex-wrap: nowrap; gap: 16px !important;
+#about p { font-size: 14px; margin: 0; color: var(--muted); }
+#bar { display: flex; flex-wrap: nowrap; gap: 12px !important;
   align-items: flex-start; }
 #bar > * { min-width: 0 !important; }
-#bar .form { gap: 16px !important; flex: 1 1 0; }
+#bar .form { gap: 12px !important; flex: 1 1 0; flex-wrap: nowrap; }
 #bar .block { padding: 0; }
-#example { flex: 0 0 268px; }
-#dates { flex: 1.3 1 380px; }
-#locations { flex: 1 1 180px; }
+#example { flex: 0 0 264px; min-width: 0 !important; }
+#dates { flex: 1 1 0; min-width: 0 !important; }
+#where { flex: 0 1 29% !important; position: relative; }
+#which { position: absolute; top: 0; right: 0; width: max-content;
+  gap: 10px; flex-wrap: nowrap; }
+#which button { border: 0 !important; background: none;
+  min-width: max-content; white-space: nowrap;
+  height: 18px; padding: 0; font-size: 12px; font-weight: 500;
+  color: var(--ink); text-decoration: underline; }
+#where:not(:has(.token-remove)):not(:has([role=combobox])) #which {
+  display: none; }
 #bar > button { flex: 0 0 auto; height: 40px; white-space: nowrap;
   margin-top: 25px; font-size: 14px; font-weight: 500; padding: 0 14px; }
 #own button { height: 36px; font-size: 14px; font-weight: 500; }
 #screen button.secondary, #more button.secondary {
-  border: 1px solid #c9ccd3; border-radius: 6px; }
-button[aria-expanded="true"] { border-color: #16181d !important; }
+  border: 1px solid var(--line); border-radius: 6px; }
+button[aria-expanded="true"] { border-color: var(--ink) !important; }
 #example input { text-overflow: ellipsis; }
-#screen .container .wrap { border: 1px solid #c9ccd3; border-radius: 6px;
+#screen .container .wrap { border: 1px solid var(--line); border-radius: 6px;
   box-shadow: none; background: #fff; }
-#screen .container .wrap:focus-within { border-color: #16181d;
-  box-shadow: 0 0 0 1px #16181d; }
+#screen .container .wrap:focus-within { border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink); }
 #bar .wrap-inner { max-height: 68px; overflow-y: auto; min-height: 38px;
   padding: 3px 6px; gap: 4px; }
-#bar .token { background: #eceef1; border: 0; color: #16181d;
+#bar .token { background: var(--grid); border: 0; color: var(--ink);
   max-width: 100%; font-size: 13px; padding: 2px 2px 2px 8px;
   border-radius: 4px; }
 #bar .token-remove { background: none; border: 0; }
 #bar .secondary-wrap { min-width: 60px; }
 #bar .token > span { overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
-#own, #options { display: none; border-top: 1px solid #eceef1;
-  border-bottom: 1px solid #eceef1; padding: 10px 0; }
+#own, #options { display: none; border-top: 1px solid var(--grid);
+  border-bottom: 1px solid var(--grid); padding: 10px 0; }
 #own.open, #options.open { display: flex; column-gap: 32px; }
 #own .prose, #options .prose { font-size: 13px; }
 #own .block, #options .block { padding: 0; }
-#own textarea, #delay input, #delay textarea { border: 1px solid #c9ccd3; border-radius: 6px;
+#own textarea, #delay input, #delay textarea { border: 1px solid var(--line); border-radius: 6px;
   padding: 8px; font-family: ui-monospace, monospace; font-size: 12px; }
 #status, #key, #results, #picked { padding: 0 !important; min-height: 0; }
 #under .html-container { padding: 0 !important; }
-.said { font-size: 14px; color: #16181d; }
-.said.bad { border-left: 3px solid #b3261e; padding: 4px 10px;
+.said { font-size: 14px; color: var(--ink); }
+.said.bad { border-left: 3px solid var(--alert); padding: 4px 10px;
   background: #fdf1f0; font-weight: 500; }
-.said.wait { border-left: 3px solid #16181d; padding: 4px 10px;
+.said.wait { border-left: 3px solid var(--ink); padding: 4px 10px;
   background: #f4f5f7; font-weight: 500; }
-.said.note { color: #5b606b; font-size: 13px; }
+.said.note { color: var(--muted); font-size: 13px; }
 #screen:has(.stale) #plot, #screen:has(.stale) #key,
 #screen:has(.stale) #results { opacity: 0.3; }
 #under { display: flex; flex-flow: row nowrap; align-items: flex-end;
@@ -322,20 +358,22 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
 #key { flex: 1 1 0; min-width: 40% !important; }
 #results { flex: 0 1 auto; width: auto !important; }
 .key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
-  color: #16181d; }
+  color: var(--ink); }
+.key em { color: var(--muted); font-style: normal; }
+#screen:has(.rows-4) { height: max(100vh, 860px); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 #results table { font-size: 13px; border-collapse: collapse; margin: 0;
-  color: #16181d; }
+  color: var(--ink); }
 #results table, #results tr, #results tbody, #results thead {
   border: 0 !important; background: none !important; }
 #results th, #results td { padding: 1px 0 1px 20px; text-align: right;
   font-weight: 400; border: 0 !important;
   white-space: nowrap; font-variant-numeric: tabular-nums; }
-#results th { color: #5b606b; }
+#results th { color: var(--muted); }
 #results thead th { white-space: normal; max-width: 250px;
   vertical-align: bottom; line-height: 1.25; }
 #results td { font-weight: 600; }
-#results p { margin: 0; font-size: 13px; color: #5b606b; }
+#results p { margin: 0; font-size: 13px; color: var(--muted); }
 #screen > #plot { flex: 1 1 0; min-height: 260px; padding: 0;
   height: auto !important; }
 #plot > div:last-child, #plot .js-plotly-plot, #plot .plot-container {
@@ -346,10 +384,10 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
 #screen:has(.busy) { position: relative; }
 #screen:has(.busy)::after { content: "Updating"; position: absolute;
   top: 55%; left: 50%; transform: translate(-50%, -50%); padding: 6px 16px;
-  background: #16181d; color: #fff; border-radius: 6px; font-size: 14px;
+  background: var(--ink); color: #fff; border-radius: 6px; font-size: 14px;
   font-weight: 500; }
 #more { max-width: 900px; padding-top: 16px; }
-#gone { position: sticky; top: 0; z-index: 1000; background: #16181d;
+#gone { position: sticky; top: 0; z-index: 1000; background: var(--ink);
   color: #fff; padding: 8px 24px; font: 500 14px system-ui, sans-serif; }
 #gone button { margin-left: 8px; text-decoration: underline; color: #fff;
   background: none; border: 0; cursor: pointer; font: inherit; }
@@ -358,7 +396,9 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
   #screen { height: auto; min-height: 0; }
   #bar { flex-wrap: wrap; gap: 10px; }
   #bar .form { flex: 1 1 100%; flex-direction: column; gap: 10px !important; }
-  #example, #dates, #locations { flex: 0 0 auto; width: 100%; }
+  #example, #dates, #where { flex: 0 0 auto; width: 100%; }
+  #where { flex: 1 1 100% !important; }
+  #screen:has(.rows-4) { height: auto; }
   #bar > button { flex: 1 1 40%; margin-top: 0; }
   #under > * { flex: 0 0 auto; }
   #under { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -369,6 +409,7 @@ button[aria-expanded="true"] { border-color: #16181d !important; }
   #own, #options { flex-direction: column; }
 }
 """
+)
 
 GPU_BUSY = {
     "ZeroGPUQuotaExceeded": "No GPU time left. Hugging Face gives each visitor a few minutes a day. Sign in to Hugging Face for more, or try again tomorrow.",
@@ -490,7 +531,8 @@ def settle(
     several = has.places != [triangle.ONE_PLACE]
     if held != now:
         dates = OPENING.get(data or "", offered[-1:])
-        places, delay = has.places[: triangle.MAX_PLACES], ""
+        places = SHOWN.get(data or "", has.places[:OPEN_PLACES])
+        delay = ""
     elif quick := [d for d in dates or [] if d.startswith(SPREAD)]:
         dates = spread(quick[-1], dates or [], offered)
     else:
@@ -506,7 +548,7 @@ def settle(
             choices=has.places,
             value=places,
             interactive=several,
-            label="Locations" if several else "Locations (only one)",
+            label=_counted(places or [], has),
         )
         if held != now
         else gr.skip(),
@@ -514,6 +556,33 @@ def settle(
         now,
         read,
     )
+
+
+def _counted(places: Sequence[str], has: triangle.Loaded) -> str:
+    """Return the locations' label, which says there are more to add."""
+    if has.places == [triangle.ONE_PLACE]:
+        return "One location"
+    return f"{len(places)} of {len(has.places)} locations shown"
+
+
+def counted(
+    data: str | None, counts: str, places: list[str] | None
+) -> dict[str, Any]:
+    """Return the locations' label for those now chosen."""
+    try:
+        has = triangle.look(source(data, counts))
+    except triangle.InputError:
+        return gr.skip()
+    return gr.update(label=_counted(places or [], has))
+
+
+def everywhere(data: str | None, counts: str) -> dict[str, Any]:
+    """Return every location of the data chosen, to the most allowed."""
+    try:
+        has = triangle.look(source(data, counts))
+    except triangle.InputError:
+        return gr.skip()
+    return gr.update(value=has.places[: triangle.MAX_PLACES])
 
 
 def _md(text: object) -> str:
@@ -729,7 +798,7 @@ def _refresh(
     checkable = bool(score.scored(shown, ours))
     todo = [t for t in read if keyed("simple", t) not in held]
     if (checkable or draw_simple) and todo:
-        yield _show(shown, ours, others, size, narrow, checkable, False)
+        yield _show(data, shown, ours, others, size, narrow, checkable, False)
         for tri in todo:
             if visit.outdated(settings):
                 return
@@ -738,10 +807,19 @@ def _refresh(
         others["simple"] = of("simple")
     while len(kept) > KEEP:
         kept.pop(next(iter(kept)))
-    yield _show(shown, ours, others, size, narrow, False, draw_simple)
+    yield _show(data, shown, ours, others, size, narrow, False, draw_simple)
+
+
+def _key(tris: Sequence[triangle.Triangle], drawn: list[str], data: str) -> str:
+    """Return the plot's key, with a note where the data need one."""
+    rows, _ = chart.grid(len(tris[0].places))
+    note = f"<em>{SWINGS}</em>" if data.startswith("german-") else ""
+    key = chart.key(len(tris) == 1, drawn)
+    return f'<div class="key rows-{rows}">{key}{note}</div>'
 
 
 def _show(
+    data: str,
     tris: list[triangle.Triangle],
     ours: list[pd.DataFrame],
     others: dict[str, list[pd.DataFrame | None]],
@@ -780,7 +858,7 @@ def _show(
     return (
         status,
         chart.draw(tris, ours, drawn, narrow),
-        f'<div class="key">{chart.key(len(tris) == 1, list(drawn))}</div>',
+        _key(tris, list(drawn), data),
         results,
         detail,
         scores,
@@ -878,7 +956,7 @@ def waiting(
 
 def theme() -> gr.themes.Base:
     """Return a plain theme that looks the same in light and dark mode."""
-    ink, line = chart.INK, "#c9ccd3"
+    ink, line = chart.INK, chart.LINE
     font = ["system-ui", "sans-serif"]
     look = gr.themes.Base(
         font=font, font_mono=["ui-monospace", "monospace"]
@@ -913,7 +991,7 @@ def theme() -> gr.themes.Base:
         checkbox_label_background_fill_selected="#ffffff",
         checkbox_label_text_color=ink,
         checkbox_label_text_color_selected=ink,
-        link_text_color="#1c5aa6",
+        link_text_color=chart.NOWCAST,
         slider_color=ink,
         table_text_color=ink,
         table_even_background_fill="#ffffff",
@@ -936,7 +1014,7 @@ def build() -> gr.Blocks:
         opened: tuple[Any, ...] = (
             _line("wait", "Press Run to nowcast these dates."),
             chart.draw(tris, blank),
-            f'<div class="key">{chart.key(len(tris) == 1)}</div>',
+            _key(tris, [], first),
             *("", "", None, None, "", ""),
         )
     else:
@@ -971,14 +1049,18 @@ def build() -> gr.Blocks:
                     multiselect=True,
                     elem_id="dates",
                 )
-                places = Picker(
-                    places_at["choices"],
-                    value=places_at["value"],
-                    label=places_at["label"],
-                    interactive=places_at["interactive"],
-                    multiselect=True,
-                    elem_id="locations",
-                )
+                with gr.Column(elem_id="where"):
+                    places = Picker(
+                        places_at["choices"],
+                        value=places_at["value"],
+                        label=places_at["label"],
+                        interactive=places_at["interactive"],
+                        multiselect=True,
+                        elem_id="locations",
+                    )
+                    with gr.Row(elem_id="which"):
+                        every = gr.Button("Select all")
+                        none = gr.Button("Clear")
                 own_button = gr.Button(
                     "Use your own data", elem_id="own-button"
                 )
@@ -1126,6 +1208,10 @@ def build() -> gr.Blocks:
             **quick,
         ).then(**settling)
         gr.on([dates.input, counts.input], **settling)
+
+        every.click(everywhere, [data, counts], places, **quick)
+        none.click(lambda: [], None, places, **quick)
+        places.change(counted, [data, counts, places], places, **quick)
 
         inputs = [data, counts, *settings, weeks, size]
         inputs += [draw_simple, compare, narrow]

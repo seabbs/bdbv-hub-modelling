@@ -13,12 +13,11 @@ past every round used to train, validate or test. GERMAN_CSV is
 the hub's COVID-19_hospitalizations.csv, which `nowcastgermany fetch`
 downloads (Robert Koch Institute, CC BY 4.0).
 
-Each example goes on past the date the page opens at (`app.DATES`), so the
-final counts are there to check against. For a simulated outbreak that is
-the first date (weekly, the first Saturday) by which half its cases have a
-reference date. The two outbreaks were picked for their size and reporting,
-not for how well they are forecast. The German example ends on the last day
-of the benchmark's development half.
+Each example goes on past the dates the page opens at (`app.OPENING`), so the
+final counts are there to check against. The simulated outbreaks were
+picked for their size and reporting, not for how well they are forecast.
+The German examples end on the last day of the benchmark's development
+half.
 """
 
 from __future__ import annotations
@@ -37,9 +36,34 @@ DAILY = f"{SEED}-0014-1"
 WEEKLY = f"{SEED}-0013-1"
 """One place, reported weekly over about six weeks, its days summed here."""
 
-GERMAN_AGES = ("35-59", "60-79", "80+")
+PLACES = f"{SEED}-0019-1"
+"""Six places, reported daily, of about the size of the other two."""
+
 GERMAN_DATES = ("2021-08-02", "2022-02-09")
 """The first reference date and the last report date."""
+
+STATES_FROM = "2021-08-09"
+"""The states' first reference date: Bavaria's total for the day before
+goes below zero in the source."""
+
+STATES = {
+    "DE-BB": "Brandenburg",
+    "DE-BE": "Berlin",
+    "DE-BW": "Baden-Württemberg",
+    "DE-BY": "Bavaria",
+    "DE-HB": "Bremen",
+    "DE-HE": "Hesse",
+    "DE-HH": "Hamburg",
+    "DE-MV": "Mecklenburg-Vorpommern",
+    "DE-NI": "Lower Saxony",
+    "DE-NW": "North Rhine-Westphalia",
+    "DE-RP": "Rhineland-Palatinate",
+    "DE-SH": "Schleswig-Holstein",
+    "DE-SL": "Saarland",
+    "DE-SN": "Saxony",
+    "DE-ST": "Saxony-Anhalt",
+    "DE-TH": "Thuringia",
+}
 
 SPLIT_DATE = "2022-02-10"
 """The German benchmark's held-out half starts here
@@ -58,43 +82,56 @@ def simulated(folder: Path, outbreak: str, weekly: bool) -> pd.DataFrame:
             # The Saturday the week ends on.
             days = (5 - rows[column].dt.day_of_week) % 7
             rows[column] = rows[column] + pd.to_timedelta(days, unit="D")
-    return rows.groupby(DATES, as_index=False)["count"].sum()
+    if len(rows["location"].unique()) == 1:
+        return rows.groupby(DATES, as_index=False)["count"].sum()
+    codes = sorted(rows["location"].unique())
+    names = {code: f"Place {i + 1}" for i, code in enumerate(codes)}
+    rows["location"] = rows["location"].map(names)
+    order = ["location", *DATES]
+    rows = rows.groupby(order, as_index=False)["count"].sum()
+    return rows[[*DATES, "count", "location"]]
 
 
-def german(path: Path) -> pd.DataFrame:
-    """Return German COVID-19 hospitalisations by age, as at one date."""
+def german(path: Path, by_state: bool) -> pd.DataFrame:
+    """Return German COVID-19 hospitalisations, as at one date.
+
+    By state for all ages, or by age for all states.
+    """
     first, last = (pd.Timestamp(d) for d in GERMAN_DATES)
     if last >= pd.Timestamp(SPLIT_DATE):
         raise ValueError("The example would use the held-out half.")
     wide = pd.read_csv(path, parse_dates=["date"])
-    wide = wide[
-        (wide["location"] == "DE")
-        & wide["age_group"].isin(GERMAN_AGES)
-        & wide["date"].between(first, last)
-    ]
+    if by_state:
+        first = pd.Timestamp(STATES_FROM)
+        wide = wide[(wide["location"] != "DE") & (wide["age_group"] == "00+")]
+        wide["place"] = wide["location"].map(STATES)
+    else:
+        wide = wide[wide["location"] == "DE"]
+        ages = "Age " + wide["age_group"]
+        wide["place"] = ages.replace("Age 00+", "All ages")
+    wide = wide[wide["date"].between(first, last)]
     # The last column, past 80 days, has no single report date.
     delays = {f"value_{d}d": d for d in range(81)}
-    rows = wide.melt(
-        ["date", "age_group"], list(delays), "delay", "count"
-    ).dropna(subset="count")
+    rows = wide.melt(["date", "place"], list(delays), "delay", "count").dropna(
+        subset="count"
+    )
     delay = pd.to_timedelta(rows["delay"].map(delays).astype(int), unit="D")
     rows["report_date"] = rows["date"] + delay
     rows = rows[rows["report_date"] <= last]
-    rows = rows.rename(
-        columns={"date": "reference_date", "age_group": "location"}
-    )
-    rows["location"] = "Age " + rows["location"]
+    rows = rows.rename(columns={"date": "reference_date", "place": "location"})
     order = ["location", *DATES]
     return rows.sort_values(order)[[*DATES, "count", "location"]]
 
 
 def main(simulations: Path, german_csv: Path) -> None:
-    """Write the three examples."""
+    """Write every example."""
     OUT.mkdir(exist_ok=True)
     made = {
         "simulated-daily": simulated(simulations, DAILY, weekly=False),
         "simulated-weekly": simulated(simulations, WEEKLY, weekly=True),
-        "german-hospitalisations": german(german_csv),
+        "simulated-places": simulated(simulations, PLACES, weekly=False),
+        "german-hospitalisations": german(german_csv, by_state=False),
+        "german-states": german(german_csv, by_state=True),
     }
     for name, rows in made.items():
         rows = rows[rows["count"] != 0].astype({"count": int})

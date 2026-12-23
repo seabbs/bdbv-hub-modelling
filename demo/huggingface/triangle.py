@@ -20,7 +20,7 @@ COLUMNS = ("reference_date", "report_date", "count")
 MAX_CHARACTERS = 2_000_000
 """Longest CSV text read."""
 
-MAX_ROWS = 40_000
+MAX_ROWS = 60_000
 """Most data rows read."""
 
 MAX_STEPS = 365
@@ -29,7 +29,7 @@ MAX_STEPS = 365
 MIN_STEPS = 10
 """Fewest days or weeks to forecast from."""
 
-MAX_PLACES = 10
+MAX_PLACES = 20
 """Most locations."""
 
 FEW_FALLS, MANY_FALLS = 0.1, 0.3
@@ -262,7 +262,7 @@ def pick(tri: Triangle, places: Sequence[str]) -> Triangle:
 
 
 def _chosen(rows: pd.DataFrame, places: Sequence[str] | None) -> pd.DataFrame:
-    """Return the rows the model reads: all, or those of ten places."""
+    """Return the rows the model reads: all, or those of twenty places."""
     held = sorted(rows["place"].unique())
     if len(held) <= MAX_PLACES:
         return rows
