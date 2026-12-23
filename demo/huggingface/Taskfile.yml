@@ -1,9 +1,9 @@
 version: "3"
 
 # The demo has its own environment, apart from the workspace's: run these
-# with `task -d demo/huggingface <task>`. Only README.md, app.py, chart.py,
-# model.py, score.py, triangle.py, requirements.txt and examples/ go to the
-# Space.
+# with `task -d demo/huggingface <task>`. Only README.md, app.py,
+# baseline.py, chart.py, model.py, score.py, triangle.py, requirements.txt
+# and examples/ go to the Space.
 
 tasks:
   setup:
@@ -26,6 +26,6 @@ tasks:
       - .venv/bin/python -m pytest -q
 
   test-slow:
-    desc: Run tiny and mini on the CPU, downloading them on first use
+    desc: Run the models on the CPU and the page in Chromium and WebKit
     cmds:
       - .venv/bin/python -m pytest -q -m slow

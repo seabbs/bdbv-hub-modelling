@@ -1,14 +1,21 @@
 """The Space: nowcast and forecast a reporting triangle in the browser.
 
-The browser reads the chosen file and sends its text with the request, and
-builds the CSV to download from the reply, so neither is written to the
-Space's disk. A failure logs its type alone.
+The browser reads the chosen file and sends its text with each request, and
+builds the CSVs to download from the reply, so none is written to the
+Space's disk. Results are kept in memory for the visit alone. A failure
+logs its type alone.
+
+Two handlers do the work. `settle` is quick, and keeps the settings those of
+the data. `refresh` runs the models and never changes a setting, so a choice
+made during a run is not lost: the run after it uses it.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import threading
+from collections.abc import Iterator, Sequence
 from functools import cache
 from html import escape
 from pathlib import Path
@@ -16,8 +23,8 @@ from typing import Any
 
 import gradio as gr
 import pandas as pd
-import plotly.graph_objects as go
 
+import baseline
 import chart
 import model
 import score
@@ -25,41 +32,56 @@ import triangle
 
 log = logging.getLogger(__name__)
 
+TITLE = "Nowcast a reporting triangle"
 NEW = "New reports on each report date"
 TOTAL = "Total reported by each report date"
 SIZES = {"Tiny": "tiny", "Mini": "mini"}
 EXAMPLES = {
     "Simulated outbreak, daily": "simulated-daily",
     "Simulated outbreak, weekly": "simulated-weekly",
-    "German COVID-19 hospitalisations by age": "german-hospitalisations",
+    "German COVID-19 hospitalisations": "german-hospitalisations",
 }
-DATES = {
-    "simulated-daily": "2026-05-10",
-    "simulated-weekly": "2026-05-16",
-    "german-hospitalisations": "2021-12-01",
+OPENING = {
+    "simulated-daily": ["2026-04-12", "2026-05-10", "2026-06-07"],
+    "simulated-weekly": ["2026-04-18", "2026-05-16", "2026-06-13"],
+    "german-hospitalisations": ["2021-10-06", "2021-11-03", "2021-12-01"],
 }
-"""The nowcast date each example opens at, in the past of its last report."""
+"""The nowcast dates each example opens at, early enough to be checked."""
+
+OWN = "Your data"
+"""What the example's box says when the visitor's own data are in use."""
+
+MAX_DATES = 6
+"""Most nowcast dates at once."""
+
+SPREADS = {
+    "3 dates, 2 weeks apart": (3, 2),
+    "3 dates, 4 weeks apart": (3, 4),
+    "6 dates, 2 weeks apart": (6, 2),
+    "6 dates, 4 weeks apart": (6, 4),
+}
+"""Ways to choose evenly spaced dates, each ending on the latest chosen."""
+
+SPREAD = "every:"
+"""How the value of a `SPREADS` choice starts."""
+
+KEEP = 400
+"""Most results kept for a visit."""
+
+KEEP_SECONDS = 3600
+"""Longest a visit's results are kept once unused."""
 
 REPO = "https://github.com/seabbs/bdbv-hub-modelling"
 
 ABOUT = """
 # Nowcast a reporting triangle
 
-Recent counts of cases look low because reports are still coming in.
-A **nowcast** estimates what those counts will be once the reports are in.
-A **forecast** goes on past the last report.
-This demo makes both with [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny), a time series model that we fine-tuned on simulated outbreaks.
-
-**This is a research demo.**
+Estimate what recent counts will be once late reports are in, and forecast the weeks after, with a fine-tuned [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny). Research demo.
 """
 
-OWN = """
-### Use your own data
-
-Upload or paste a CSV with these columns, dates as YYYY-MM-DD:
-`reference_date` (such as symptom onset), `report_date` and `count`. Add `location` for several places.
-
-**Do not give data that could identify anyone.** Your data are used in memory for each run and are not saved or logged.
+OWN_DATA = """
+CSV with `reference_date` (such as symptom onset), `report_date` and `count`, dates as YYYY-MM-DD. Add `location` for several places.
+**Do not give data that could identify anyone.** Your data are not saved or logged.
 """
 
 DATA = f"""
@@ -71,7 +93,9 @@ If every reference date is on the same weekday, the data are read as weekly.
 Add a row with a count of 0 if nothing was reported on the last day.
 Limits: {triangle.MAX_PLACES} locations at once, {triangle.MAX_STEPS} days or weeks up to the nowcast date and {triangle.MAX_ROWS:,} rows.
 
-The browser sends your data to this Space, which holds them in memory while it reads them.
+The browser sends your data to this Space with each change.
+It reads them in memory and keeps the results, in memory, so that it need not run a date twice.
+The results go when you close the page, or an hour after your last change.
 """
 
 DAYS = pd.date_range("2026-01-01", periods=14)
@@ -89,12 +113,12 @@ TEMPLATE = "\n".join(
 
 NOTES = f"""
 **Reading the plot.**
-Filled points are dates whose reports are in, going by the reporting delays in the data.
-Hollow points are still filling in, and the blue nowcast covers them.
-The orange forecast starts after the nowcast date.
-The model sees only what had been reported by the nowcast date.
-Green diamonds are the final counts, which it never sees.
-The darker band is the 50% interval and the lighter one the 90% interval.
+Each nowcast date is a run of its own that sees only what had been reported by that date.
+Hollow diamonds are the counts it saw that were still filling in.
+The nowcast covers them, and the forecast starts after the nowcast date.
+Black dots are the final counts, which no run sees.
+With several dates each shows its median and 90% interval, and one date shows its 50% interval too.
+Each location has its own count scale.
 Nothing holds the nowcast at or above the count so far, so it can fall below it.
 
 **How well it does.**
@@ -120,25 +144,21 @@ The German data are COVID-19 hospitalisations as reported by 9 February 2022, fr
 """
 
 PICK = """
-(same, example) => new Promise((resolve) => {
+(same) => new Promise((resolve) => {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = ".csv,text/csv,text/plain";
   input.id = "csv-file";
   input.style.display = "none";
-  const done = (text, note, from) => {
-    input.remove();
-    resolve([text, note, from]);
-  };
-  input.addEventListener("cancel", () => done(same, "", example));
+  const done = (text, note) => { input.remove(); resolve([text, note]); };
+  input.addEventListener("cancel", () => done(same, ""));
   input.addEventListener("change", async () => {
     const file = input.files[0];
-    if (!file) return done(same, "", example);
+    if (!file) return done(same, "");
     if (file.size > LIMIT) {
-      return done(same, "That file is too large: at most SIZE MB.",
-        example);
+      return done(same, "That file is too large: at most SIZE MB.");
     }
-    done(await file.text(), "", null);
+    done(await file.text(), "");
   });
   document.body.appendChild(input);
   input.click();
@@ -146,7 +166,7 @@ PICK = """
 """.replace("LIMIT", str(triangle.MAX_CHARACTERS)).replace(
     "SIZE", f"{triangle.MAX_CHARACTERS / 1e6:g}"
 )
-"""Read a file in the browser into the text box."""
+"""Read a file in the browser, keeping the data in use if none is."""
 
 SAVE = """
 (text) => {
@@ -161,20 +181,241 @@ SAVE = """
 """
 """Save a text from the browser as the file NAME."""
 
+NOW = "(...a) => { a[a.length - 2] = String(Date.now()); return a; }"
+"""Add the time to what `note` is sent, as its calls can cross."""
+
+BUSY = """
+() => '<div class="busy stale" role="status">Updating</div>'
+"""
+"""Dim the last plot as soon as a setting changes, until its run is done."""
+
+TOGGLE = """
+() => {
+  const panel = document.getElementById("PANEL");
+  const open = panel.classList.toggle("open");
+  document.getElementById("PANEL-button")
+    .setAttribute("aria-expanded", open);
+}
+"""
+"""Open or close the panel PANEL."""
+
+HEAD = """
+<script>
+(() => {
+  const tell = (text) => {
+    let line = document.getElementById("gone");
+    if (!text) { if (line) line.remove(); return; }
+    if (!line) {
+      line = document.createElement("div");
+      line.id = "gone";
+      line.setAttribute("role", "alert");
+      document.body.prepend(line);
+    }
+    if (line.dataset.text === text) return;
+    line.dataset.text = text;
+    line.textContent = text + " ";
+    const again = document.createElement("button");
+    again.textContent = "Refresh";
+    again.onclick = () => location.reload();
+    line.append(again);
+  };
+  const check = async () => {
+    const config = window.gradio_config;
+    if (!config || document.hidden) return;
+    try {
+      const reply = await fetch(
+        (config.root || "") + "/gradio_api/app_id", {cache: "no-store"});
+      const now = await reply.json();
+      tell(now.app_id === config.app_id ? "" :
+        "The demo has restarted, so this page no longer works.");
+    } catch {
+      tell("The demo cannot be reached, so changes do nothing.");
+    }
+  };
+  setInterval(check, 15000);
+  document.addEventListener("visibilitychange", check);
+  document.addEventListener("change", () => setTimeout(check, 500));
+  // Gradio's menus stay open on Escape.
+  document.addEventListener("keydown", (event) => {
+    const box = event.target;
+    if (event.key === "Escape" && box.role === "combobox") box.blur();
+  }, true);
+  // The plot fills what the rest of the page leaves it.
+  new ResizeObserver(() => window.dispatchEvent(new Event("resize")))
+    .observe(document.documentElement);
+  const watch = setInterval(() => {
+    const plot = document.getElementById("plot");
+    if (!plot) return;
+    clearInterval(watch);
+    new ResizeObserver(() => window.dispatchEvent(new Event("resize")))
+      .observe(plot);
+  }, 100);
+})();
+</script>
+"""
+"""Say when the page has outlived the server, and keep the plot to size."""
+
 CSS = """
-.gradio-container { max-width: 1280px !important; margin: 0 auto !important; }
-.lead { padding: 14px 16px 6px; }
-#csv-text textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+html, body, gradio-app { background: #fff !important; color-scheme: light; }
+.gradio-container { max-width: none !important; }
+.gradio-container > .main { padding: 0 24px 24px !important;
+  max-width: 1800px !important; margin: 0 auto; }
+.gradio-container .block, .gradio-container .form {
+  border: 0 !important; box-shadow: none !important; background: none;
+  overflow: visible;
+}
+#screen { display: flex; flex-flow: column nowrap; gap: 8px;
+  height: 100vh; min-height: 560px; padding: 12px 0 8px; }
+#screen > * { flex: 0 0 auto; }
+#about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
+#about p { font-size: 14px; margin: 0; color: #5b606b; }
+#bar { display: flex; flex-wrap: nowrap; gap: 16px !important;
+  align-items: flex-start; }
+#bar > * { min-width: 0 !important; }
+#bar .form { gap: 16px !important; flex: 1 1 0; }
+#bar .block { padding: 0; }
+#example { flex: 0 0 268px; }
+#dates { flex: 1.3 1 380px; }
+#locations { flex: 1 1 180px; }
+#bar > button { flex: 0 0 auto; height: 40px; white-space: nowrap;
+  margin-top: 25px; font-size: 14px; font-weight: 500; padding: 0 14px; }
+#own button { height: 36px; font-size: 14px; font-weight: 500; }
+#screen button.secondary, #more button.secondary {
+  border: 1px solid #c9ccd3; border-radius: 6px; }
+button[aria-expanded="true"] { border-color: #16181d !important; }
+#example input { text-overflow: ellipsis; }
+#screen .container .wrap { border: 1px solid #c9ccd3; border-radius: 6px;
+  box-shadow: none; background: #fff; }
+#screen .container .wrap:focus-within { border-color: #16181d;
+  box-shadow: 0 0 0 1px #16181d; }
+#bar .wrap-inner { max-height: 68px; overflow-y: auto; min-height: 38px;
+  padding: 3px 6px; gap: 4px; }
+#bar .token { background: #eceef1; border: 0; color: #16181d;
+  max-width: 100%; font-size: 13px; padding: 2px 2px 2px 8px;
+  border-radius: 4px; }
+#bar .token-remove { background: none; border: 0; }
+#bar .secondary-wrap { min-width: 60px; }
+#bar .token > span { overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+#own, #options { display: none; border-top: 1px solid #eceef1;
+  border-bottom: 1px solid #eceef1; padding: 10px 0; }
+#own.open, #options.open { display: flex; }
+#own .prose, #options .prose { font-size: 13px; }
+#own .block { padding: 0; }
+#own textarea { border: 1px solid #c9ccd3; border-radius: 6px;
+  padding: 8px; font-family: ui-monospace, monospace; font-size: 12px; }
+#status, #key, #results, #picked { padding: 0 !important; min-height: 0; }
+#under .html-container { padding: 0 !important; }
+.said { font-size: 14px; color: #16181d; }
+.said.bad { border-left: 3px solid #b3261e; padding: 4px 10px;
+  background: #fdf1f0; font-weight: 500; }
+.said.wait { border-left: 3px solid #16181d; padding: 4px 10px;
+  background: #f4f5f7; font-weight: 500; }
+.said.note { color: #5b606b; font-size: 13px; }
+#screen:has(.stale) #plot, #screen:has(.stale) #key,
+#screen:has(.stale) #results { opacity: 0.3; }
+#under { display: flex; flex-flow: row nowrap; align-items: flex-end;
+  gap: 24px !important; }
+#under > * { min-width: 0 !important; }
+#key { flex: 1 1 0; }
+#results { flex: 0 1 auto; width: auto !important; }
+.key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
+  color: #16181d; }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+#results table { font-size: 13px; border-collapse: collapse; margin: 0;
+  color: #16181d; }
+#results table, #results tr, #results tbody, #results thead {
+  border: 0 !important; background: none !important; }
+#results th, #results td { padding: 1px 0 1px 20px; text-align: right;
+  font-weight: 400; border: 0 !important;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+#results th { color: #5b606b; }
+#results td { font-weight: 600; }
+#results p { margin: 0; font-size: 13px; color: #5b606b; }
+#screen > #plot { flex: 1 1 0; min-height: 260px; padding: 0;
+  height: auto !important; }
+#plot > div:last-child, #plot .js-plotly-plot, #plot .plot-container {
+  height: 100% !important; }
+#plot .modebar-container { display: none; }
+#status:not(:has(.said)) { display: none; }
+#plot .progress-text, #plot .meta-text { display: none !important; }
+#screen:has(.busy) { position: relative; }
+#screen:has(.busy)::after { content: "Updating"; position: absolute;
+  top: 55%; left: 50%; transform: translate(-50%, -50%); padding: 6px 16px;
+  background: #16181d; color: #fff; border-radius: 6px; font-size: 14px;
+  font-weight: 500; }
+#more { max-width: 900px; padding-top: 16px; }
+#gone { position: sticky; top: 0; z-index: 1000; background: #16181d;
+  color: #fff; padding: 8px 24px; font: 500 14px system-ui, sans-serif; }
+#gone button { margin-left: 8px; text-decoration: underline; color: #fff;
+  background: none; border: 0; cursor: pointer; font: inherit; }
+@media (max-width: 900px) {
+  .gradio-container > .main { padding: 0 14px 20px !important; }
+  #screen { height: auto; min-height: 0; }
+  #bar { flex-wrap: wrap; gap: 10px; }
+  #bar .form { flex: 1 1 100%; flex-direction: column; gap: 10px !important; }
+  #example, #dates, #locations { flex: 0 0 auto; width: 100%; }
+  #bar > button { flex: 1 1 40%; margin-top: 0; }
+  #under > * { flex: 0 0 auto; }
+  #under { flex-direction: column; align-items: stretch; gap: 8px; }
+  #results table { width: 100%; }
+  #results th, #results td { white-space: normal; }
+  #results th, #results td { padding-left: 8px; }
+  #screen > #plot { flex: 0 0 auto; }
+  #own, #options { flex-direction: column; }
+}
 """
 
 GPU_BUSY = {
-    "ZeroGPUQuotaExceeded": "**No GPU time left.** Hugging Face gives each visitor a few minutes a day. Sign in to Hugging Face for more, or try again tomorrow.",
-    "ZeroGPUQueueTimeout": "**The GPUs are busy.** Please try again in a few minutes.",
+    "ZeroGPUQuotaExceeded": "No GPU time left. Hugging Face gives each visitor a few minutes a day. Sign in to Hugging Face for more, or try again tomorrow.",
+    "ZeroGPUQueueTimeout": "The GPUs are busy. Please try again in a few minutes.",
 }
 """What to say when ZeroGPU gives no GPU, by its error's type."""
 
-Result = tuple[str, go.Figure | None, str, pd.DataFrame | None, str]
-"""The message, plot, check against the final counts, table and CSV."""
+
+class Visit:
+    """What is held in memory for one visit to the page."""
+
+    def __init__(self) -> None:
+        self.results: Cache = {}
+        self.latest: tuple[Any, ...] | None = None
+        self.when = 0.0
+
+    def outdated(self, settings: tuple[Any, ...]) -> bool:
+        """Return whether the page has moved on from these settings."""
+        return self.latest is not None and self.latest != settings
+
+
+def note(*given: Any) -> None:
+    """Hold the settings now on the page, so a run for others can stop."""
+    *settings, when, visit = given
+    if float(when or 0) >= visit.when:
+        visit.when = float(when or 0)
+        visit.latest = tuple(settings)
+
+
+Cache = dict[tuple[Any, ...], "pd.DataFrame | None"]
+"""Results by data, nowcast date, model and settings."""
+
+_SHARED: Cache = {}
+"""The built-in examples' results, for every visitor."""
+
+
+class Picker(gr.Dropdown):
+    """A drop-down whose choices never reach the log.
+
+    Gradio's own names them, here the visitor's locations, when a value is
+    not among them. Values are checked by `refresh` instead.
+    """
+
+    is_template = True
+
+    def preprocess(self, payload: Any) -> Any:
+        """Return the value as sent."""
+        return payload
+
+    def _warn_if_invalid_choice(self, value: Any) -> None:
+        del value
 
 
 @cache
@@ -190,104 +431,93 @@ def example(name: str, counts: str = NEW) -> str:
     return rows.to_csv(index=False)
 
 
-def reformat(text: str, chosen: str | None, counts: str) -> str:
-    """Return an unedited example with its counts as asked, else `text`."""
-    if chosen is None:
-        return text
-    name = EXAMPLES[chosen]
-    unedited = text in (example(name, NEW), example(name, TOTAL))
-    return example(name, counts) if unedited else text
+def source(data: str | None, counts: str) -> str:
+    """Return the CSV text of the data, given as text or an example's name."""
+    data = data or ""
+    return example(data, counts) if data in OPENING else data
 
 
-def summary(table: pd.DataFrame, tri: triangle.Triangle) -> pd.DataFrame:
-    """Return the table shown: each date's median and intervals.
+def _mark(data: str) -> str:
+    """Return the data's fingerprint, to tell one set from another."""
+    return hashlib.sha256(data.encode()).hexdigest()
 
-    With any final counts known, those too, blank where they are not.
+
+def _day(date: str) -> str:
+    return triangle.said(pd.Timestamp(date), short=True)
+
+
+def spread(choice: str, chosen: Sequence[str], dates: list[str]) -> list[str]:
+    """Return the evenly spaced dates of a `SPREADS` choice.
+
+    They end on the latest of the dates `chosen`, or the latest there is.
+    Fewer are returned where the data do not go back far enough.
     """
-    wide = table.pivot(
-        index=["location", "reference_date", "type"],
-        columns="quantile_level",
-        values="value",
-    ).round()
-
-    def interval(low: float, high: float) -> pd.Series:
-        return (
-            wide[low].map("{:,.0f}".format)
-            + " to "
-            + wide[high].map("{:,.0f}".format)
-        )
-
-    out = pd.DataFrame(
-        {
-            "Median": wide[0.5].map("{:,.0f}".format),
-            "50% interval": interval(0.25, 0.75),
-            "90% interval": interval(0.05, 0.95),
-        }
-    ).reset_index()
-    if tri.final is not None:
-        counts = tri.final.unstack().swaplevel()
-        at = pd.MultiIndex.from_frame(out[["reference_date", "location"]])
-        out["Final count"] = [
-            "" if pd.isna(c) else f"{c:,.0f}" for c in counts.reindex(at)
-        ]
-    out["reference_date"] = out["reference_date"].dt.strftime("%Y-%m-%d")
-    return out.rename(
-        columns={
-            "location": "Location",
-            "reference_date": "Reference date",
-            "type": "Type",
-        }
-    )
-
-
-def _said(tri: triangle.Triangle, table: pd.DataFrame) -> str:
-    """Say what was run, and anything to know about the data."""
-    past = table.loc[table["type"] == "nowcast", "reference_date"]
-    said = triangle.said
-    lines = [
-        f"Nowcast from {said(past.min())} to {said(past.max())}, from what "
-        f"had been reported by {said(tri.cutoff)}. "
-        f"Forecast to {said(table['reference_date'].max())}."
+    n, weeks = SPREADS[choice.removeprefix(SPREAD)]
+    end = max([d for d in chosen if d in dates] or dates[-1:])
+    wanted = [
+        str((pd.Timestamp(end) - pd.Timedelta(weeks=weeks * k)).date())
+        for k in range(n)
     ]
-    if tri.step == "week":
-        lines[0] += " The data were read as weekly."
-    return "\n\n".join(
-        [*lines, *(f"**Note.** {n}" for n in map(escape, tri.notes))]
+    return sorted(d for d in wanted if d in dates)
+
+
+def settle(
+    data: str | None,
+    counts: str,
+    dates: list[str] | None,
+    places: list[str] | None,
+    delay: str | None,
+    held: str | None,
+) -> tuple[Any, ...]:
+    """Return the settings to show for the data, and what was read.
+
+    `held` is the fingerprint of the data the settings are for. Settings
+    chosen for other data are dropped, never carried over.
+    """
+    now = _mark(data or "")
+    try:
+        text = source(data, counts)
+        has = triangle.look(text)
+        read = _read(text, counts, has)
+    except triangle.InputError as err:
+        none = gr.update(choices=[], value=[])
+        return none, none, "", now, f"**Please check the data.** {_md(err)}"
+    offered = [str(d) for d in has.dates]
+    several = has.places != [triangle.ONE_PLACE]
+    if held != now:
+        dates = OPENING.get(data or "", offered[-1:])
+        places, delay = has.places[: triangle.MAX_PLACES], ""
+    elif quick := [d for d in dates or [] if d.startswith(SPREAD)]:
+        dates = spread(quick[-1], dates or [], offered)
+    else:
+        # The visitor's own choice stands, whatever they do meanwhile.
+        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), read
+    return (
+        gr.update(
+            choices=[(name, SPREAD + name) for name in SPREADS]
+            + [(_day(d), d) for d in reversed(offered)],
+            value=dates,
+        ),
+        gr.update(
+            choices=has.places,
+            value=places,
+            interactive=several,
+            label="Locations" if several else "Locations (only one)",
+        )
+        if held != now
+        else gr.skip(),
+        delay,
+        now,
+        read,
     )
 
 
-def _whole(value: float | None) -> int | None:
-    """Return a number as an integer, None if it is not a whole one."""
-    return int(value) if value is not None and value == int(value) else None
+def _md(text: object) -> str:
+    return escape(str(text))
 
 
-def _data(text: str) -> str:
-    """Return the text's fingerprint, to tell one set of data from another."""
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-@cache
-def _opening() -> dict[str, str]:
-    """Return the date each example's text opens at, in both formats."""
-    return {
-        _data(example(name, counts)): date
-        for name, date in DATES.items()
-        for counts in (NEW, TOTAL)
-    }
-
-
-def _problem(err: triangle.InputError) -> str:
-    which = "settings" if isinstance(err, triangle.SettingError) else "data"
-    return f"**Please check the {which}.** {escape(str(err))}"
-
-
-def loaded(text: str, counts: str) -> str:
-    """Say what was read from the data, before a run."""
-    try:
-        has = triangle.look(text)
-        tri = triangle.read(text, counts == TOTAL)
-    except triangle.InputError as err:
-        return _problem(err)
+def _read(text: str, counts: str, has: triangle.Loaded) -> str:
+    """Say what was read from the data."""
     n = len(has.places)
     where = ""
     if has.places != [triangle.ONE_PLACE]:
@@ -305,278 +535,610 @@ def loaded(text: str, counts: str) -> str:
             else "new reports on each report date."
         )
     )
+    tri = triangle.read(text, counts == TOTAL)
     notes = [n for n in tri.notes if "look like" in n]
     return "\n\n".join([line, *(f"**Note.** {n}" for n in notes)])
 
 
-def sync(
-    text: str | None,
-    counts: str,
-    date: str | None,
-    places: list[str] | None,
-    delay: float | None,
-    held: str | None,
-) -> tuple[Any, ...]:
-    """Return the settings to show for the data, and what was read.
-
-    `held` is the fingerprint of the data the settings are for. Settings
-    chosen for other data are dropped, never carried over.
-    """
-    text = text or ""
-    now = _data(text)
-    kept = held == now
+def _whole(value: float | str | None) -> int | None:
+    """Return a whole number, None if it is blank or not one."""
     try:
-        has = triangle.look(text)
-    except triangle.InputError as err:
-        none = gr.update(choices=[], value=None)
-        return none, none, None, now, _problem(err)
-    if not kept:
-        last = has.dates[-1] if has.dates else None
-        date = _opening().get(now, last)
-        places, delay = has.places[: triangle.MAX_PLACES], None
-    several = has.places != [triangle.ONE_PLACE]
-    many = len(has.places) > triangle.MAX_PLACES
-    info = "These data have one location."
-    if many:
-        info = (
-            f"These data have {len(has.places)} locations. The model reads "
-            f"at most {triangle.MAX_PLACES}, and only those chosen are read."
-        )
-    elif several:
-        info = (
-            "The model always reads all of them together, so choosing fewer "
-            "does not change the numbers of those left."
-        )
-    return (
-        gr.update(choices=has.dates, value=date),
-        gr.update(
-            choices=has.places, value=places, info=info, interactive=several
-        ),
-        delay,
-        now,
-        loaded(text, counts),
-    )
+        number = float(value or "")
+    except ValueError:
+        return None
+    return int(number) if number.is_integer() else None
 
 
-def run(
-    text: str,
-    counts: str,
+def _checked(
+    dates: list[str] | None,
+    places: list[str] | None,
     weeks: float | None,
     size: str,
-    date: str | None = None,
-    places: list[str] | None = None,
-    delay: float | None = None,
-) -> Result:
-    """Return the message, plot, check, table and CSV of one run."""
+    delay: str | None,
+) -> int:
+    """Return the weeks to forecast, or raise `SettingError`."""
+    wrong = triangle.SettingError
+    if not dates:
+        raise wrong("Choose at least one nowcast date.")
+    if len(dates) > MAX_DATES:
+        raise wrong(
+            f"Choose at most {MAX_DATES} nowcast dates: {len(dates)} are "
+            "chosen."
+        )
+    if not places:
+        raise wrong("Choose at least one location.")
+    if len(places) > triangle.MAX_PLACES:
+        raise wrong(
+            f"Choose at most {triangle.MAX_PLACES} locations: "
+            f"{len(places)} are chosen."
+        )
+    ahead = _whole(weeks)
+    if ahead is None or not 1 <= ahead <= model.MAX_WEEKS:
+        raise wrong(
+            f"The forecast can be from 1 to {model.MAX_WEEKS} weeks, in "
+            "whole weeks, as the model was trained to go no further."
+        )
+    if (delay or "").strip() and _whole(delay) is None:
+        raise wrong(
+            "The longest delay must be a whole number of days or weeks."
+        )
+    if size not in SIZES:
+        raise wrong("Choose Tiny or Mini.")
+    return ahead
+
+
+def _line(kind: str, text: str) -> str:
+    """Return a line of `#status`; `stale` ones dim the plot."""
+    role = "alert" if kind == "bad stale" else "status"
+    return f'<div class="said {kind}" role="{role}">{escape(text)}</div>'
+
+
+def _problem(text: str) -> tuple[Any, ...]:
+    """Say why there is no new result, leaving the last one, dimmed."""
+    last = " The plot below is from before this change."
+    return _line("bad stale", text + last), *[gr.skip()] * 8
+
+
+def refresh(
+    data: str | None,
+    counts: str,
+    dates: list[str] | None,
+    places: list[str] | None,
+    delay: str | None,
+    held: str | None,
+    weeks: float | None,
+    size: str,
+    draw_simple: bool,
+    compare: bool,
+    narrow: str,
+    visit: Visit,
+) -> Iterator[tuple[Any, ...]]:
+    """Run each nowcast date and yield what the page shows.
+
+    The status, plot, key, results, details, two tables and two CSVs. The
+    simple model is slower than ours, so its score comes in a second yield,
+    and the run stops there if the page has moved on. After a problem the
+    last plot stays, dimmed.
+    """
+    if held != _mark(data or "") or any(
+        str(d).startswith(SPREAD) for d in dates or []
+    ):
+        # The settings are not those of the data yet: `settle` is on its way.
+        yield (gr.skip(),) * 9
+        return
     try:
-        tri = triangle.read(text or "", counts == TOTAL, date, places)
-        shown = tri if places is None else triangle.pick(tri, places)
-        ahead = _whole(weeks)
-        if ahead is None or not 1 <= ahead <= model.MAX_WEEKS:
-            raise triangle.SettingError(
-                f"The forecast can be from 1 to {model.MAX_WEEKS} weeks, in "
-                "whole weeks, as the model was trained to go no further."
-            )
-        if delay is not None and _whole(delay) is None:
-            raise triangle.SettingError(
-                "The longest delay must be a whole number of days or weeks."
-            )
-        ahead *= 1 if tri.step == "week" else 7
-        table = model.forecast(tri, ahead, SIZES[size], _whole(delay))
-        table = table[table["location"].isin(shown.places)]
-        return (
-            _said(shown, table),
-            chart.draw(shown, table),
-            score.verdict(shown, table),
-            summary(table, shown),
-            table.to_csv(index=False, date_format="%Y-%m-%d"),
+        yield from _refresh(
+            data or "",
+            counts,
+            sorted(set(dates or [])),
+            places or [],
+            delay,
+            weeks,
+            size,
+            draw_simple,
+            compare,
+            narrow == "yes",
+            visit,
+            (
+                *(data, counts, dates, places, delay, held),
+                *(weeks, size, draw_simple, compare, narrow),
+            ),
         )
     except triangle.InputError as err:
-        return _problem(err), None, "", None, ""
+        yield _problem(str(err))
     except Exception as err:
         # The error's text can hold the data, so only its type is logged.
         kind = (
             str(err) if isinstance(err, model.RunError) else type(err).__name__
         )
         log.error("a run failed: %s", kind)
-        if kind in GPU_BUSY:
-            return GPU_BUSY[kind], None, "", None, ""
-        return (
-            "**Something went wrong** and there is no result. Please "
-            f"[open an issue]({REPO}/issues) without attaching your data.",
-            None,
-            "",
-            None,
-            "",
+        yield _problem(
+            GPU_BUSY.get(
+                kind,
+                "Something went wrong and there is no new result. Please "
+                "open an issue on GitHub, without attaching your data.",
+            )
         )
 
 
-def submit(
-    text: str | None,
+def _triangles(
+    data: str, counts: str, dates: list[str], places: list[str]
+) -> tuple[list[triangle.Triangle], list[triangle.Triangle]]:
+    """Return the triangle of each date, as read and with `places` alone."""
+    rows = triangle.parse(source(data, counts))
+    read = [
+        triangle.read(rows, counts == TOTAL, date, places) for date in dates
+    ]
+    return read, [triangle.pick(tri, places) for tri in read]
+
+
+def _refresh(
+    data: str,
     counts: str,
+    dates: list[str],
+    places: list[str],
+    delay: str | None,
     weeks: float | None,
     size: str,
-    date: str | None,
-    places: list[str] | None,
-    delay: float | None,
-    held: str | None,
+    draw_simple: bool,
+    compare: bool,
+    narrow: bool,
+    visit: Visit,
+    settings: tuple[Any, ...],
+) -> Iterator[tuple[Any, ...]]:
+    triangle.look(source(data, counts))
+    n_weeks = _checked(dates, places, weeks, size, delay)
+    read, shown = _triangles(data, counts, dates, places)
+    ahead = n_weeks * (1 if read[0].step == "week" else 7)
+    lag = _whole(delay)
+    kept = visit.results
+    # An example's results are the same for everyone.
+    held = _SHARED if data in OPENING else kept
+    mark = _mark(data)
+
+    def keyed(what: str, tri: triangle.Triangle, *by: Any) -> tuple[Any, ...]:
+        date = str(tri.cutoff.date())
+        return (mark, counts, date, tuple(tri.places), ahead, what, *by)
+
+    def of(what: str, *by: Any) -> list[pd.DataFrame | None]:
+        out = []
+        for tri in read:
+            table = held[keyed(what, tri, *by)]
+            if table is not None:
+                table = table[table["location"].isin(places)]
+            out.append(table)
+        return out
+
+    def forecast(what: str, tuned: bool) -> list[pd.DataFrame | None]:
+        by = (size, lag)
+        todo = [t for t in read if keyed(what, t, *by) not in held]
+        if todo:
+            tables = model.forecast(todo, ahead, SIZES[size], lag, tuned)
+            for tri, table in zip(todo, tables, strict=True):
+                held[keyed(what, tri, *by)] = table
+        return of(what, *by)
+
+    ours = forecast("ours", tuned=True)
+    others: dict[str, list[pd.DataFrame | None]] = {}
+    if compare:
+        others["base"] = forecast("base", tuned=False)
+    checkable = bool(score.scored(shown, ours))
+    todo = [t for t in read if keyed("simple", t) not in held]
+    if (checkable or draw_simple) and todo:
+        yield _show(shown, ours, others, size, narrow, checkable, False)
+        for tri in todo:
+            if visit.outdated(settings):
+                return
+            held[keyed("simple", tri)] = baseline.forecast(tri, ahead)
+    if checkable or draw_simple:
+        others["simple"] = of("simple")
+    while len(kept) > KEEP:
+        kept.pop(next(iter(kept)))
+    yield _show(shown, ours, others, size, narrow, False, draw_simple)
+
+
+def _show(
+    tris: list[triangle.Triangle],
+    ours: list[pd.DataFrame],
+    others: dict[str, list[pd.DataFrame | None]],
+    size: str,
+    narrow: bool,
+    waiting: bool,
+    draw_simple: bool,
 ) -> tuple[Any, ...]:
-    """Return `run`'s results, then the settings shown, as `sync` gives."""
-    settings = sync(text, counts, date, places, delay, held)
-    if held != settings[3]:
-        date, places = (s.get("value") for s in settings[:2])
-        delay = settings[2]
-    return *run(text or "", counts, weeks, size, date, places, delay), *settings
+    """Return what `refresh` yields for these results."""
+    drawn = {k: v for k, v in others.items() if k == "base" or draw_simple}
+    pairs = [score.pair(t, o) for t, o in zip(tris, ours, strict=True)]
+    paired = {
+        k: [score.pair(t, o) for t, o in zip(tris, v, strict=True)]
+        for k, v in others.items()
+    }
+    known = any(len(p) for p in pairs)
+    notes = list(dict.fromkeys(n for tri in tris for n in tri.notes))
+    status = "".join(_line("note", n) for n in notes[:2])
+    if known:
+        results = score.strip(pairs, **paired, waiting=waiting)
+        detail = score.details(tris, pairs, **paired)
+        scores = score.table(pairs, **paired)
+    else:
+        results = f"<p>{escape(score.unknown(tris))}</p>"
+        detail, scores = "", None
+    names = {"simple": "Random walk nowcast", "base": f"Chronos-3 {size}"}
+    long = [
+        t.assign(nowcast_date=tri.cutoff, model=name)
+        for name, tables in (
+            (f"Fine-tuned {size}", ours),
+            *((names[k], v) for k, v in others.items()),
+        )
+        for tri, t in zip(tris, tables, strict=True)
+        if t is not None
+    ]
+    return (
+        status,
+        chart.draw(tris, ours, drawn, narrow),
+        f'<div class="key">{chart.key(len(tris) == 1, list(drawn))}</div>',
+        results,
+        detail,
+        scores,
+        summary(ours, tris),
+        pd.concat(long)[["model", "nowcast_date", *model.COLUMNS]].to_csv(
+            index=False, date_format="%Y-%m-%d"
+        ),
+        "" if scores is None else scores.to_csv(index=False),
+    )
 
 
-def switch(
-    text: str,
-    chosen: str | None,
+def summary(
+    tables: Sequence[pd.DataFrame], tris: Sequence[triangle.Triangle]
+) -> pd.DataFrame:
+    """Return each date's median and intervals, with any final count."""
+    parts = []
+    for tri, table in zip(tris, tables, strict=True):
+        index = ["location", "reference_date", "type"]
+        wide = table.pivot(
+            index=index, columns="quantile_level", values="value"
+        )
+        text = wide.apply(lambda c: c.map("{:,.0f}".format))
+        out = pd.DataFrame(
+            {
+                "Median": text[0.5],
+                "50% interval": text[0.25] + " to " + text[0.75],
+                "90% interval": text[0.05] + " to " + text[0.95],
+            }
+        ).reset_index()
+        if tri.final is not None:
+            at = pd.MultiIndex.from_frame(out[["location", "reference_date"]])
+            out["Final count"] = [
+                "" if pd.isna(c) else f"{c:,.0f}"
+                for c in tri.final.unstack().reindex(at)
+            ]
+        out.insert(0, "Nowcast date", _day(str(tri.cutoff.date())))
+        parts.append(out)
+    out = pd.concat(parts, ignore_index=True).fillna("")
+    said = triangle.said
+    out["reference_date"] = [said(d, short=True) for d in out["reference_date"]]
+    out["type"] = out["type"].str.capitalize()
+    return out.rename(
+        columns={
+            "location": "Location",
+            "reference_date": "Reference date",
+            "type": "Type",
+        }
+    )
+
+
+def warm() -> None:
+    """Run the simple model for the examples, so visitors need not wait."""
+    for name, dates in OPENING.items():
+        places = triangle.look(example(name)).places
+        ran = (name, NEW, dates, places, "", _mark(name), 2, "Tiny")
+        for _ in refresh(*ran, False, False, "", Visit()):
+            pass
+
+
+def waiting(
+    data: str | None,
     counts: str,
-    date: str | None,
+    dates: list[str] | None,
     places: list[str] | None,
-    delay: float | None,
     held: str | None,
+    narrow: str,
 ) -> tuple[Any, ...]:
-    """Return the data as the counts are now said to be, and `sync`'s."""
-    new = reformat(text, chosen, counts)
-    # The same data in the other format, so its settings still hold.
-    held = _data(new) if held == _data(text) else held
-    return new, *sync(new, counts, date, places, delay, held)
+    """Mark the plot out of date, on ZeroGPU where a run needs asking for."""
+    del counts, dates, places, narrow
+    if held != _mark(data or ""):
+        return (gr.skip(),)
+    return (
+        _line("wait stale", "The settings have changed. Press Run to update."),
+    )
+
+
+def theme() -> gr.themes.Base:
+    """Return a plain theme that looks the same in light and dark mode."""
+    ink, line = chart.INK, "#c9ccd3"
+    font = ["system-ui", "sans-serif"]
+    look = gr.themes.Base(
+        font=font, font_mono=["ui-monospace", "monospace"]
+    ).set(
+        body_background_fill="#ffffff",
+        body_text_color=ink,
+        body_text_color_subdued=chart.MUTED,
+        background_fill_primary="#ffffff",
+        background_fill_secondary="#ffffff",
+        block_background_fill="#ffffff",
+        block_border_width="0px",
+        block_label_background_fill="#ffffff",
+        block_label_text_color=ink,
+        block_title_text_color=ink,
+        block_title_text_weight="500",
+        block_title_text_size="13px",
+        block_info_text_color=chart.MUTED,
+        border_color_primary=line,
+        input_background_fill="#ffffff",
+        input_placeholder_color=chart.MUTED,
+        button_primary_background_fill=ink,
+        button_primary_background_fill_hover="#3a3e47",
+        button_primary_text_color="#ffffff",
+        button_secondary_background_fill="#ffffff",
+        button_secondary_background_fill_hover="#f4f5f7",
+        button_secondary_border_color=line,
+        button_secondary_text_color=ink,
+        checkbox_background_color_selected=ink,
+        checkbox_border_color=chart.MUTED,
+        checkbox_border_color_selected=ink,
+        checkbox_label_background_fill="#ffffff",
+        checkbox_label_background_fill_selected="#ffffff",
+        checkbox_label_text_color=ink,
+        checkbox_label_text_color_selected=ink,
+        link_text_color="#1c5aa6",
+        slider_color=ink,
+        table_text_color=ink,
+        table_even_background_fill="#ffffff",
+        table_odd_background_fill="#ffffff",
+    )
+    for name in [n for n in vars(look) if n.endswith("_dark")]:
+        setattr(look, name, getattr(look, name.removesuffix("_dark"), None))
+    return look
 
 
 def build() -> gr.Blocks:
-    """Return the page, showing the first example's run."""
-    first = example(next(iter(EXAMPLES.values())))
-    start = sync(first, NEW, None, None, None, None)
+    """Return the page, showing the first example."""
+    first = next(iter(EXAMPLES.values()))
+    start = settle(first, NEW, None, None, None, None)
+    dates_at, places_at, _, held_at, read_at = start
     # On ZeroGPU a run needs a visitor's GPU time, so none is made here.
-    message, figure, check, table, quantiles = (
-        ("Press Run to nowcast the example.", None, "", None, "")
-        if model.ZERO
-        else run(first, NEW, 2, "Tiny", start[0]["value"])
-    )
-    with gr.Blocks(
-        title="Nowcast a reporting triangle", analytics_enabled=False
-    ) as page:
-        gr.Markdown(ABOUT)
-        with gr.Row():
-            with gr.Column(min_width=320), gr.Group():
-                gr.Markdown("### Try an example", elem_classes="lead")
-                chosen = gr.Dropdown(
+    if model.ZERO:
+        _, tris = _triangles(first, NEW, dates_at["value"], places_at["value"])
+        blank = [None] * len(tris)
+        opened: tuple[Any, ...] = (
+            _line("wait", "Press Run to nowcast these dates."),
+            chart.draw(tris, blank),
+            f'<div class="key">{chart.key(len(tris) == 1)}</div>',
+            *("", "", None, None, "", ""),
+        )
+    else:
+        *_, opened = refresh(
+            first,
+            NEW,
+            dates_at["value"],
+            places_at["value"],
+            None,
+            held_at,
+            2,
+            "Tiny",
+            False,
+            False,
+            "",
+            Visit(),
+        )
+    with gr.Blocks(title=TITLE, analytics_enabled=False) as page:
+        with gr.Column(elem_id="screen"):
+            gr.Markdown(ABOUT, elem_id="about")
+            with gr.Row(elem_id="bar"):
+                chosen = Picker(
                     list(EXAMPLES),
                     value=next(iter(EXAMPLES)),
                     label="Example",
+                    elem_id="example",
                 )
-                # Any value is let through, to be checked by `run`: Gradio
-                # logs the choices, here the visitor's, on a wrong one.
-                free: dict[str, Any] = {"allow_custom_value": True}
-                date = gr.Dropdown(
-                    start[0]["choices"],
-                    value=start[0]["value"],
-                    label="Nowcast date",
-                    info="Report dates with enough data before them. Type to "
-                    "search.",
-                    elem_id="nowcast-date",
-                    **free,
+                dates = Picker(
+                    dates_at["choices"],
+                    value=dates_at["value"],
+                    label="Nowcast dates",
+                    multiselect=True,
+                    elem_id="dates",
                 )
-                places = gr.Dropdown(
-                    start[1]["choices"],
-                    value=start[1]["value"],
-                    label="Locations",
-                    info=start[1]["info"],
-                    interactive=start[1]["interactive"],
+                places = Picker(
+                    places_at["choices"],
+                    value=places_at["value"],
+                    label=places_at["label"],
+                    interactive=places_at["interactive"],
                     multiselect=True,
                     elem_id="locations",
-                    **free,
                 )
-            with gr.Column(min_width=320), gr.Group():
-                gr.Markdown(OWN, elem_classes="lead")
-                with gr.Row():
-                    upload = gr.Button("Upload a CSV file", variant="primary")
-                    template = gr.Button("Download a template")
-                picked = gr.Markdown(container=False)
-                data = gr.Textbox(
-                    first,
-                    label="Or paste it here, over the data in use",
-                    lines=4,
-                    max_lines=4,
-                    elem_id="csv-text",
+                own_button = gr.Button(
+                    "Use your own data", elem_id="own-button"
                 )
-                with gr.Accordion("Data format and limits", open=False):
-                    gr.Markdown(DATA)
-        read = gr.Markdown(start[4], elem_id="read")
-        with gr.Row():
-            with gr.Column(scale=2, min_width=320):
-                counts = gr.Radio(
-                    [NEW, TOTAL], value=NEW, label="What the counts are"
+                options_button = gr.Button("Options", elem_id="options-button")
+                go = gr.Button(
+                    "Run",
+                    variant="primary",
+                    elem_id="run",
+                    visible=model.ZERO,
                 )
+            status = gr.HTML(opened[0], elem_id="status")
+            with gr.Row(elem_id="own"):
+                with gr.Column(scale=3, min_width=280):
+                    gr.Markdown(OWN_DATA)
+                    with gr.Row():
+                        upload = gr.Button("Upload a CSV", variant="primary")
+                        template = gr.Button("Download a template")
+                    picked = gr.Markdown(elem_id="picked")
+                    read = gr.Markdown(read_at, elem_id="read")
+                with gr.Column(scale=3, min_width=280):
+                    paste = gr.Textbox(
+                        "",
+                        label="Or paste it here",
+                        placeholder="reference_date,report_date,count",
+                        lines=3,
+                        max_lines=3,
+                        elem_id="csv-text",
+                    )
+                    use = gr.Button("Use pasted data")
+                with gr.Column(scale=2, min_width=240):
+                    counts = gr.Radio(
+                        [NEW, TOTAL], value=NEW, label="What the counts are"
+                    )
+            with gr.Row(elem_id="options"):
                 weeks = gr.Slider(
                     1,
                     model.MAX_WEEKS,
                     value=2,
                     step=1,
                     label="Weeks to forecast",
+                    min_width=180,
                 )
-                with gr.Accordion("Options", open=False):
-                    size = gr.Radio(
-                        list(SIZES),
-                        value="Tiny",
-                        label="Model",
-                        info="Mini is larger and slower.",
+                size = gr.Radio(
+                    list(SIZES),
+                    value="Tiny",
+                    label="Model size (Mini is slower)",
+                    min_width=180,
+                )
+                delay = gr.Textbox(
+                    "",
+                    label="Longest reporting delay, days or weeks",
+                    placeholder="From the data",
+                    min_width=220,
+                    elem_id="delay",
+                )
+                with gr.Column(min_width=300):
+                    draw_simple = gr.Checkbox(
+                        False, label="Draw the random walk nowcast"
                     )
-                    delay = gr.Number(
-                        None,
-                        precision=None,
-                        label="Longest reporting delay",
-                        info="In days, or weeks for weekly data. Older dates "
-                        "are taken as settled. Leave it blank to work it out "
-                        "from the data.",
+                    compare = gr.Checkbox(
+                        False,
+                        label="Compare with Chronos-3 before fine-tuning",
                     )
-                go_button = gr.Button("Run", variant="primary")
-            with gr.Column(scale=5, min_width=480):
-                said = gr.Markdown(message)
-                plot = gr.Plot(figure, show_label=False)
-                checked = gr.Markdown(check, elem_id="checked")
-                save = gr.Button("Download quantiles (CSV)")
-                with gr.Accordion("Table", open=False):
-                    shown = gr.Dataframe(
-                        table, interactive=False, show_label=False
-                    )
+            plot = gr.Plot(opened[1], show_label=False, elem_id="plot")
+            with gr.Row(elem_id="under"):
+                key = gr.HTML(opened[2], elem_id="key")
+                results = gr.HTML(opened[3], elem_id="results")
+        with gr.Column(elem_id="more"):
+            with gr.Accordion("About these results", open=False):
+                detail = gr.Markdown(opened[4], elem_id="detail")
+            with gr.Accordion("Tables and downloads", open=False):
+                with gr.Row():
+                    save = gr.Button("Download quantiles (CSV)")
+                    save_scores = gr.Button("Download scores (CSV)")
+                scores = gr.Dataframe(
+                    opened[5], interactive=False, label="Scores"
+                )
+                table = gr.Dataframe(
+                    opened[6], interactive=False, label="Nowcast and forecast"
+                )
+            with gr.Accordion("Data format and limits", open=False):
+                gr.Markdown(DATA)
+            with gr.Accordion("How it works", open=False):
                 gr.Markdown(NOTES)
-        out = gr.Textbox(quantiles, visible="hidden")
-        blank = gr.Textbox(TEMPLATE, visible="hidden")
-        held = gr.Textbox(start[3], visible="hidden")
-        settings = [date, places, delay, held]
-        synced = [*settings, read]
-        inputs = [data, counts, weeks, size, *settings]
-        outputs = [said, plot, checked, shown, out, *synced]
+        hidden: dict[str, Any] = {"visible": "hidden"}
+        data = gr.Textbox(first, **hidden)
+        out = gr.Textbox(opened[7], **hidden)
+        out_scores = gr.Textbox(opened[8], **hidden)
+        blank_csv = gr.Textbox(TEMPLATE, **hidden)
+        held = gr.Textbox(held_at, **hidden)
+        narrow = gr.Textbox("", **hidden)
+        when = gr.Textbox("", **hidden)
+        visit = gr.State(Visit(), time_to_live=KEEP_SECONDS)
+
+        settings = [dates, places, delay, held]
         private: dict[str, Any] = {"api_visibility": "private"}
-        refresh = {
-            "fn": sync,
-            "inputs": [data, counts, *settings],
-            "outputs": synced,
+        quick: dict[str, Any] = {
             **private,
+            "queue": False,
+            "show_progress": "hidden",
         }
-        upload.click(
-            None, [data, chosen], [data, picked, chosen], js=PICK, **private
-        ).then(**refresh)
-        data.blur(**refresh)
+        settling = {
+            "fn": settle,
+            "inputs": [data, counts, *settings],
+            "outputs": [*settings, read],
+            **quick,
+        }
+        # Data, then the settings for them.
         chosen.input(
-            lambda name, counts: (example(EXAMPLES[name], counts), ""),
-            [chosen, counts],
-            [data, picked],
+            lambda name, now: (
+                EXAMPLES.get(name, now),
+                gr.update(choices=list(EXAMPLES)) if name != OWN else gr.skip(),
+                "",
+                "",
+            ),
+            [chosen, data],
+            [data, chosen, paste, picked],
+            **quick,
+        ).then(**settling)
+
+        def mine() -> dict[str, Any]:
+            # Made anew each time, as Gradio changes the one it is given.
+            return gr.update(choices=[*EXAMPLES, OWN], value=OWN)
+
+        upload.click(None, data, [data, picked], js=PICK, **private).then(
+            lambda now: gr.skip() if now in OPENING else mine(),
+            data,
+            chosen,
+            **quick,
+        ).then(**settling)
+        gr.on(
+            [paste.blur, use.click],
+            lambda text, now: (
+                (text, mine(), "") if text.strip() else (now, gr.skip(), "")
+            ),
+            [paste, data],
+            [data, chosen, picked],
+            **quick,
+        ).then(**settling)
+        gr.on([dates.input, counts.input], **settling)
+
+        inputs = [data, counts, *settings, weeks, size]
+        inputs += [draw_simple, compare, narrow]
+        shown = [status, plot, key, results, detail]
+        shown += [scores, table, out, out_scores]
+        changes = [held.change, dates.change, places.change, counts.change]
+        changes += [weeks.change, size.change, delay.submit, delay.blur]
+        changes += [draw_simple.change, compare.change, narrow.change]
+        running: dict[str, Any] = {
             **private,
-        ).then(submit, inputs, outputs, **private)
-        counts.input(
-            switch,
-            [data, chosen, counts, *settings],
-            [data, *synced],
+            "trigger_mode": "always_last",
+            "show_progress": "minimal",
+            "show_progress_on": plot,
+        }
+        if model.ZERO:
+            gr.on(
+                changes,
+                waiting,
+                [data, counts, dates, places, held, narrow],
+                [status],
+                **quick,
+            )
+            go.click(None, None, status, js=BUSY, **private)
+            go.click(refresh, [*inputs, visit], shown, **running)
+        else:
+            gr.on(changes, None, None, status, js=BUSY, **private)
+            gr.on(changes, note, [*inputs, when, visit], None, js=NOW, **quick)
+            gr.on(changes, refresh, [*inputs, visit], shown, **running)
+        page.load(
+            None,
+            None,
+            narrow,
+            js="() => window.innerWidth <= 900 ? 'yes' : ''",
             **private,
         )
-        go_button.click(submit, inputs, outputs, **private)
+        for button, panel in ((own_button, "own"), (options_button, "options")):
+            button.click(
+                None, None, None, js=TOGGLE.replace("PANEL", panel), **private
+            )
         for button, text, name in (
             (save, out, "nowcast-quantiles.csv"),
-            (template, blank, "reporting-triangle-template.csv"),
+            (save_scores, out_scores, "nowcast-scores.csv"),
+            (template, blank_csv, "reporting-triangle-template.csv"),
         ):
             button.click(
                 None, text, None, js=SAVE.replace("NAME", name), **private
@@ -588,4 +1150,13 @@ def build() -> gr.Blocks:
 if __name__ == "__main__":
     if model.ZERO:
         model.preload()
-    build().launch(css=CSS, ssr_mode=False, footer_links=["gradio"])
+    page = build()
+    if not model.ZERO:
+        threading.Thread(target=warm, daemon=True).start()
+    page.launch(
+        css=CSS,
+        head=HEAD,
+        theme=theme(),
+        ssr_mode=False,
+        footer_links=["gradio"],
+    )

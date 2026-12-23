@@ -35,6 +35,7 @@ It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simu
 
 - This is a research demo.
 - It forecasts up to 4 weeks past the nowcast date.
+- It runs at most 6 nowcast dates at once, each from only what had been reported by that date.
 - It reads at most 10 locations at once, 365 days or weeks up to the nowcast date and 40,000 rows.
 
 ## Run it locally
@@ -49,10 +50,18 @@ task -d demo/huggingface run
 Then open <http://127.0.0.1:7860>.
 Each model downloads when first used, about 140 MB for both.
 
+## Checks shown
+
+Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.
+It also gives the weighted interval score on the log scale, as a ratio to that of a random walk nowcast (`randomwalknowcast` in the repository) for the same counts.
+Under Options the same can be asked for Chronos-3 before fine-tuning.
+A few dates from one outbreak are a small check, not an overall measure of the model.
+
 ## Your data
 
-The browser reads your file and sends its text to the Space, which uses it in memory for each run.
-It is not saved or logged.
+The browser reads your file and sends its text to the Space with each change.
+The Space uses it in memory and keeps the results in memory until you close the page or for an hour after your last change.
+Nothing is saved or logged.
 Do not give data that could identify anyone.
 
 ## Examples and licences

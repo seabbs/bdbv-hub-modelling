@@ -4,80 +4,96 @@ import io
 import logging
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from test_model import simulated
 
 import app
+import baseline
 import model
+
+DAILY = "simulated-daily"
+DATES = app.OPENING[DAILY]
+SHOWN = (
+    "status",
+    "plot",
+    "key",
+    "results",
+    "detail",
+    "scores",
+    "table",
+    "quantiles",
+    "scores_csv",
+)
+
+
+def fake(tri, ahead, value=10.0):
+    dates = pd.date_range(tri.dates[-3], periods=3 + ahead)
+    return pd.DataFrame(
+        [
+            (p, d, "nowcast" if s <= 0 else "forecast", s, q, value * q)
+            for p in tri.places
+            for s, d in enumerate(dates, start=-2)
+            for q in model.LEVELS
+        ],
+        columns=list(model.COLUMNS),
+    )
 
 
 @pytest.fixture
-def quick(monkeypatch):
-    def forecast(tri, ahead, size, delay=None):
-        del size, delay
-        dates = pd.date_range(tri.dates[-3], periods=3 + ahead)
-        return pd.DataFrame(
-            [
-                (p, d, "nowcast" if s <= 0 else "forecast", s, q, 10 * q)
-                for p in tri.places
-                for s, d in enumerate(dates, start=-2)
-                for q in model.LEVELS
-            ],
-            columns=list(model.COLUMNS),
-        )
+def ran(monkeypatch):
+    """Stand in for the models, and record the dates and models run."""
+    calls = []
+
+    def forecast(tris, ahead, size, delay=None, tuned=True):
+        del delay
+        dates = [str(t.cutoff.date()) for t in tris]
+        calls.append((size if tuned else "base", dates, tris[0].places))
+        return [fake(t, ahead) for t in tris]
+
+    def simple(tri, ahead):
+        calls.append(("simple", [str(tri.cutoff.date())], tri.places))
+        return fake(tri, ahead, 20.0)
 
     monkeypatch.setattr(model, "forecast", forecast)
+    monkeypatch.setattr(baseline, "forecast", simple)
+    monkeypatch.setattr(app, "_SHARED", {})
+    return calls
 
 
-EXAMPLE = app.example("simulated-daily")
-
-
-@pytest.mark.usefixtures("quick")
-def test_a_run_gives_a_plot_a_table_and_a_csv():
-    message, figure, _, table, text = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    assert "13 August 2026" in message
-    assert figure.data
-    # Three nowcast days and two weeks ahead.
-    assert len(table) == 17
-    out = pd.read_csv(io.StringIO(text))
-    assert list(out.columns) == list(model.COLUMNS)
-    assert len(out) == 17 * len(model.LEVELS)
-
-
-def test_changing_what_the_counts_are_changes_an_example_with_it():
-    name = next(iter(app.EXAMPLES))
-    total = app.example(app.EXAMPLES[name], app.TOTAL)
-    assert app.reformat(EXAMPLE, name, app.TOTAL) == total
-    assert app.reformat(total, name, app.NEW) == EXAMPLE
-    # The visitor's own data are theirs to change.
-    assert app.reformat("mine", None, app.TOTAL) == "mine"
-    assert app.reformat(EXAMPLE + "2026", name, app.TOTAL) == EXAMPLE + "2026"
-
-
-@pytest.mark.usefixtures("quick")
-def test_an_example_of_totals_runs_as_the_same_counts_do():
-    text = app.example("simulated-daily", app.TOTAL)
-    message, figure, *_ = app.run(text, app.TOTAL, 2, "Tiny")
-    want, same, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    assert message == want
-    assert figure.to_json() == same.to_json()
-
-
-@pytest.mark.usefixtures("quick")
-def test_the_final_counts_are_shown_with_the_check_and_the_table():
-    _, figure, check, table, _ = app.run(
-        EXAMPLE, app.NEW, 2, "Tiny", "2026-04-20"
+def steps(data=DAILY, dates=DATES, places=("All",), visit=None, **other):
+    """Every step of a run, each by the names of what it shows."""
+    given = {
+        "counts": app.NEW,
+        "delay": "",
+        "held": app._mark(data),
+        "weeks": 2,
+        "size": "Tiny",
+        "draw_simple": False,
+        "compare": False,
+        "narrow": "",
+        **other,
+    }
+    out = app.refresh(
+        data,
+        dates=list(dates),
+        places=list(places),
+        visit=visit or app.Visit(),
+        **given,
     )
-    assert "Final count" in {t.name for t in figure.data}
-    assert "**Nowcast.** Of 3 final counts" in check
-    assert "**Forecast.** Of 14 final counts" in check
-    assert "" not in set(table["Final count"])
-    *_, check, table, _ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    assert "not known yet" in check
-    assert "Final count" not in table
+    return [dict(zip(SHOWN, step, strict=True)) for step in out]
 
 
+def run(*args, **other):
+    return steps(*args, **other)[-1]
+
+
+def skipped(value):
+    return isinstance(value, dict) and value.get("__type__") == "update"
+
+
+EXAMPLE = app.example(DAILY)
 AREAS = "\n".join(
     [
         "reference_date,report_date,count,location",
@@ -86,71 +102,187 @@ AREAS = "\n".join(
 )
 
 
-@pytest.mark.usefixtures("quick")
-def test_the_locations_chosen_are_those_shown(monkeypatch):
-    read = []
-    real = model.forecast
+def test_each_date_is_in_the_plot_the_tables_and_the_csvs(ran):
+    out = run()
+    assert ran[0] == ("tiny", DATES, ["All"])
+    shown = ["12 Apr 2026", "10 May 2026", "7 Jun 2026"]
+    assert list(out["table"]["Nowcast date"].unique()) == shown
+    assert list(out["scores"]["Nowcast date"].unique()) == ["All", *shown]
+    long = pd.read_csv(io.StringIO(out["quantiles"]))
+    assert list(long.columns) == ["model", "nowcast_date", *model.COLUMNS]
+    assert sorted(long["nowcast_date"].unique()) == DATES
+    assert set(long["model"]) == {"Fine-tuned Tiny", "Random walk nowcast"}
+    assert "Score relative to" in out["scores_csv"].splitlines()[0]
+    assert "(9 of 9)" not in out["results"]
+    assert "of 42)" in out["results"]
 
-    def record(tri, *rest):
-        read.append(tri.places)
-        return real(tri, *rest)
 
-    monkeypatch.setattr(model, "forecast", record)
-    _, _, _, table, text = app.run(
-        AREAS, app.NEW, 2, "Tiny", "2026-04-20", ["Y"]
+def test_results_are_kept_for_the_visit_and_run_once(ran):
+    visit = app.Visit()
+    run(AREAS, DATES[:2], ["X"], visit)
+    before = len(ran)
+    run(AREAS, DATES[:2], ["X", "Y"], visit)
+    run(AREAS, DATES[1:2], ["Y"], visit)
+    assert len(ran) == before
+    # One more date runs that date alone.
+    run(AREAS, DATES, ["X"], visit)
+    assert [c[1] for c in ran[before:]] == [DATES[2:], DATES[2:]]
+    # Another visitor's are their own.
+    run(AREAS, DATES[:1], ["X"])
+    assert ran[-2][1] == DATES[:1]
+    assert not app._SHARED
+
+
+@pytest.mark.usefixtures("ran")
+def test_the_coverage_comes_before_the_simple_model_s_score():
+    first, last = steps()
+    assert "&hellip;" in first["results"]
+    assert "&hellip;" not in last["results"]
+    assert "Nowcast" in first["results"]
+
+
+@pytest.mark.usefixtures("ran")
+def test_a_run_stops_once_the_page_has_moved_on():
+    visit = app.Visit()
+    settings = [DAILY, app.NEW, DATES, ["All"], "", app._mark(DAILY)]
+    settings += [2, "Tiny", False, False, ""]
+    app.note(*settings, "5", visit)
+    assert len(steps(visit=visit)) == 2
+    app._SHARED.clear()
+    app.note(*settings[:6], 3, *settings[7:], "7", visit)
+    # An older note that arrives late changes nothing.
+    app.note(*settings, "6", visit)
+    assert len(steps(visit=visit)) == 1
+
+
+def test_the_model_before_fine_tuning_runs_only_when_asked(ran):
+    out = run()
+    assert "base" not in {c[0] for c in ran}
+    assert "before fine-tuning" not in out["results"] + out["detail"]
+    with_it = run(compare=True)
+    assert "base" in {c[0] for c in ran}
+    assert "before fine-tuning" in with_it["results"]
+    assert "given the same counts so far" in with_it["detail"]
+    assert "before fine-tuning" in with_it["key"]
+    # Ours are the same with and without it.
+    assert with_it["table"].equals(out["table"])
+
+
+def test_a_date_the_simple_model_cannot_run_is_left_out_and_said(
+    ran, monkeypatch
+):
+    real = baseline.forecast
+    monkeypatch.setattr(
+        baseline,
+        "forecast",
+        lambda tri, ahead: (
+            None if str(tri.cutoff.date()) == DATES[0] else real(tri, ahead)
+        ),
     )
+    out = run()
+    assert ran
+    assert "could not run for 1 of the 3 dates" in out["detail"]
+
+
+@pytest.mark.usefixtures("ran")
+def test_totals_give_the_same_as_new_counts():
+    want, got = run(), run(counts=app.TOTAL)
+    assert got["plot"].to_json() == want["plot"].to_json()
+    own = run(app.example(DAILY, app.TOTAL), counts=app.TOTAL)
+    assert own["quantiles"] == want["quantiles"]
+
+
+@pytest.mark.usefixtures("ran")
+def test_final_counts_not_known_yet_are_said_to_be():
+    out = run(dates=["2026-08-13"])
+    assert "not known yet" in out["results"]
+    assert out["scores"] is None
+    assert "" in set(out["table"].get("Final count", [""]))
+
+
+def test_the_locations_chosen_are_those_shown(ran):
+    out = run(AREAS, DATES[:1], ["Y"])
     # The model reads them all, so the numbers do not depend on the choice.
-    assert read == [["X", "Y"]]
-    assert set(table["Location"]) == {"Y"}
-    assert set(pd.read_csv(io.StringIO(text))["location"]) == {"Y"}
-    message, *_ = app.run(AREAS, app.NEW, 2, "Tiny", "2026-04-20", [])
-    assert "at least one location" in message
+    assert ran[0][2] == ["X", "Y"]
+    assert set(out["table"]["Location"]) == {"Y"}
+    long = pd.read_csv(io.StringIO(out["quantiles"]))
+    assert set(long["location"]) == {"Y"}
+
+
+@pytest.mark.usefixtures("ran")
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({"dates": []}, "at least one nowcast date"),
+        ({"dates": [f"2026-05-0{d}" for d in range(1, 8)]}, "at most 6"),
+        ({"dates": ["2027-01-01"]}, "13 August 2026"),
+        ({"places": []}, "at least one location"),
+        ({"places": [f"P{k}" for k in range(11)]}, "at most 10"),
+        ({"weeks": 5}, "from 1 to 4 weeks"),
+        ({"weeks": None}, "from 1 to 4 weeks"),
+        ({"delay": "1.5"}, "whole number"),
+        ({"delay": "ten"}, "whole number"),
+        ({"size": "Huge"}, "Tiny or Mini"),
+        ({"data": "a,b\n1,2"}, "Missing column"),
+    ],
+)
+def test_a_problem_is_said_and_the_last_plot_is_kept(given, message):
+    status, *rest = run(**given).values()
+    assert 'role="alert"' in status
+    assert "stale" in status
+    assert message in status
+    assert all(skipped(value) for value in rest)
 
 
 def test_settings_follow_new_data_and_never_carry_over():
-    date, places, delay, held, said = app.sync(
-        EXAMPLE, app.NEW, None, None, None, None
+    dates, places, delay, held, said = app.settle(
+        DAILY, app.NEW, None, None, None, None
     )
-    # An example opens in the past, where its final counts are known.
-    assert date["value"] == "2026-05-10"
-    assert date["choices"][-1] > "2026-05-10"
+    assert dates["value"] == DATES
+    assert ("12 Apr 2026", "2026-04-12") in dates["choices"]
     assert places["value"] == ["All"]
     assert not places["interactive"]
     assert "daily" in said
-    # Kept while the data are the same.
-    date, _, delay, *_ = app.sync(
-        EXAMPLE, app.NEW, "2026-04-01", ["All"], 9, held
-    )
-    assert (date["value"], delay) == ("2026-04-01", 9)
-    # Dropped for others, whatever they were.
-    date, places, delay, new, _ = app.sync(
-        AREAS, app.NEW, "2026-04-01", ["All"], 9, held
+    # Nothing is sent back for the visitor's own choices.
+    same = app.settle(DAILY, app.NEW, ["2026-04-01"], ["All"], "9", held)
+    assert all(skipped(value) for value in same[:4])
+    # Dropped for other data, whatever they were.
+    dates, places, delay, new, _ = app.settle(
+        AREAS, app.NEW, ["2026-04-01"], ["All"], "9", held
     )
     assert new != held
-    assert date["value"] == date["choices"][-1]
+    assert dates["value"] == ["2026-08-13"]
     assert places["value"] == ["X", "Y"]
-    assert delay is None
+    assert delay == ""
 
 
-@pytest.mark.usefixtures("quick")
-def test_a_run_right_after_a_paste_drops_the_old_settings():
-    old = app.sync(EXAMPLE, app.NEW, None, None, None, None)[3]
-    message, *_ = app.submit(
-        AREAS, app.NEW, 2, "Tiny", "2026-04-01", ["All"], 9, old
+def test_settings_of_other_data_are_never_run(ran):
+    out = run(AREAS, held=app._mark(DAILY))
+    assert all(skipped(value) for value in out.values())
+    assert not ran
+
+
+def test_evenly_spaced_dates_end_on_the_latest_chosen():
+    held = app._mark(DAILY)
+    choice = app.SPREAD + "3 dates, 2 weeks apart"
+    dates, *_ = app.settle(
+        DAILY, app.NEW, ["2026-05-10", choice], ["All"], "", held
     )
-    assert "1 April" not in message
-    assert "Nowcast from" in message
-
-
-def test_the_format_of_an_example_changes_without_its_settings():
-    name = next(iter(app.EXAMPLES))
-    held = app.sync(EXAMPLE, app.NEW, None, None, None, None)[3]
-    text, date, *_, said = app.switch(
-        EXAMPLE, name, app.TOTAL, "2026-04-01", ["All"], None, held
+    assert dates["value"] == ["2026-04-12", "2026-04-26", "2026-05-10"]
+    # As many as the data go back for.
+    dates, *_ = app.settle(
+        DAILY, app.NEW, ["2026-02-01", choice], ["All"], "", held
     )
-    assert text == app.example("simulated-daily", app.TOTAL)
-    assert date["value"] == "2026-04-01"
-    assert "running totals" in said
+    assert dates["value"] == ["2026-01-18", "2026-02-01"]
+    dates, *_ = app.settle(DAILY, app.NEW, [choice], ["All"], "", held)
+    assert dates["value"][-1] == "2026-08-13"
+
+
+def test_every_opening_date_is_offered_and_ends_before_the_test_half():
+    for name, opened in app.OPENING.items():
+        dates, *_ = app.settle(name, app.NEW, None, None, None, None)
+        assert set(opened) <= {value for _, value in dates["choices"]}
+    assert max(app.OPENING["german-hospitalisations"]) < "2022-02-10"
 
 
 def test_more_locations_than_the_limit_are_offered_not_refused():
@@ -161,58 +293,36 @@ def test_more_locations_than_the_limit_are_offered_not_refused():
             *(f"{r},P{k:02d}" for k in range(12) for r in rows),
         ]
     )
-    _, places, *_, said = app.sync(text, app.NEW, None, None, None, None)
+    _, places, *_, said = app.settle(text, app.NEW, None, None, None, None)
     assert len(places["choices"]) == 12
     assert len(places["value"]) == 10
-    assert "only those chosen are read" in places["info"]
     assert "12 locations" in said
 
 
 def test_the_template_is_in_the_format_read():
-    said = app.loaded(app.TEMPLATE, app.NEW)
+    *_, said = app.settle(app.TEMPLATE, app.NEW, None, None, None, None)
     assert said.startswith("**Data read:** daily, reference dates 1 January")
     assert "Note" not in said
 
 
 def test_data_that_cannot_be_read_empty_the_settings_and_say_why():
-    date, places, *_, said = app.sync("a,b", app.NEW, "x", ["y"], None, "z")
-    assert date["choices"] == places["choices"] == []
+    dates, places, *_, said = app.settle(
+        "a,b", app.NEW, ["x"], ["y"], None, "z"
+    )
+    assert dates["choices"] == places["choices"] == []
     assert "Missing column" in said
 
 
-@pytest.mark.usefixtures("quick")
-@pytest.mark.parametrize(
-    ("weeks", "date", "delay", "message"),
-    [
-        (5, "", None, "from 1 to 4 weeks"),
-        (0, "", None, "from 1 to 4 weeks"),
-        (None, "", None, "from 1 to 4 weeks"),
-        (1.5, "", None, "from 1 to 4 weeks"),
-        (2, "2027-01-01", None, "13 August 2026"),
-        (2, "20/04/2026", None, "YYYY-MM-DD"),
-        (2, "", 1.5, "whole number"),
-    ],
-)
-def test_a_setting_the_model_cannot_take_is_said(weeks, date, delay, message):
-    said, *rest = app.run(EXAMPLE, app.NEW, weeks, "Tiny", date, None, delay)
-    assert "Please check the settings" in said
-    assert message in said
-    assert rest == [None, "", None, ""]
-
-
-def test_bad_data_gives_its_message_and_nothing_else():
-    message, *rest = app.run("a,b\n1,2", app.NEW, 2, "Tiny")
-    assert "Missing column" in message
-    assert rest == [None, "", None, ""]
-
-
-@pytest.mark.usefixtures("quick")
+@pytest.mark.usefixtures("ran")
 def test_a_place_name_is_shown_as_text_not_markup():
-    text = EXAMPLE.splitlines()
-    rows = [f"{r},<img src=x onerror=alert(1)>" for r in text[1:]]
-    out = app.run("\n".join([text[0] + ",location", *rows]), app.NEW, 1, "Tiny")
-    assert "<img" not in out[0]
-    assert "<img" not in out[1].to_json()
+    name = "<img src=x onerror=alert(1)>"
+    head, *rows = EXAMPLE.splitlines()
+    text = "\n".join([head + ",location", *(f"{r},{name}" for r in rows)])
+    out = run(text, places=[name])
+    for part in ("status", "key", "results", "detail"):
+        assert "<img" not in out[part]
+    assert "<img" not in out["plot"].to_json()
+    assert "<img" not in app.settle(text, app.NEW, *[None] * 4)[-1]
 
 
 def test_a_failure_neither_shows_nor_logs_the_data(monkeypatch, caplog):
@@ -220,18 +330,54 @@ def test_a_failure_neither_shows_nor_logs_the_data(monkeypatch, caplog):
         raise RuntimeError("secret-place 123")
 
     monkeypatch.setattr(model, "forecast", fail)
+    monkeypatch.setattr(app, "_SHARED", {})
     with caplog.at_level(logging.DEBUG):
-        message, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    assert "secret-place" not in message + caplog.text
+        status = run()["status"]
+    assert "Something went wrong" in status
+    assert "secret-place" not in status + caplog.text
     assert "RuntimeError" in caplog.text
 
 
+def test_the_choices_are_never_named_in_an_error_or_a_warning(recwarn):
+    box = app.Picker(["secret-place"], multiselect=True)
+    assert box.preprocess(["other"]) == ["other"]
+    assert box.postprocess(["other"]) == ["other"]
+    assert not recwarn.list
+
+
+def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
+    class ZeroGPUQuotaExceeded(Exception):  # noqa: N818
+        """As the `spaces` package names it."""
+
+    def fail(*_):
+        raise ZeroGPUQuotaExceeded("60s requested")
+
+    monkeypatch.setattr(model, "forecast", fail)
+    monkeypatch.setattr(app, "_SHARED", {})
+    assert "No GPU time left" in run()["status"]
+
+
 def test_the_page_says_what_happens_to_data_and_that_it_is_a_demo():
-    text = app.ABOUT + app.OWN
-    for words in ("not saved", "identif", "research demo"):
+    text = app.ABOUT + app.OWN_DATA
+    for words in ("not saved", "identif", "Research demo"):
         assert words in text
     assert "decisions" not in text
-    assert "only" not in app.ABOUT
+    assert "simulated outbreaks only" not in text
+    assert "an hour after" in app.DATA
+    assert app.KEEP_SECONDS == 3600
+
+
+def test_the_page_gives_the_measured_coverage_and_the_low_medians():
+    assert "**How well it does.**" in app.NOTES
+    assert "too low" in app.NOTES
+
+
+def test_light_and_dark_mode_look_the_same():
+    look = app.theme()
+    for name, value in vars(look).items():
+        if name.endswith("_dark"):
+            light = getattr(look, name.removesuffix("_dark"), None)
+            assert value == light, name
 
 
 def test_the_front_matter_matches_the_code():
@@ -256,44 +402,20 @@ def test_the_front_matter_matches_the_code():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", list(app.EXAMPLES.values()))
+@pytest.mark.parametrize("name", list(app.OPENING))
 @pytest.mark.parametrize(
-    ("counts", "earlier", "delay"),
-    [(app.NEW, 0, None), (app.TOTAL, 0, None), (app.NEW, 28, 5)],
+    ("counts", "delay"), [(app.NEW, ""), (app.TOTAL, ""), (app.NEW, "5")]
 )
-def test_each_example_runs_from_text_to_csv(name, counts, earlier, delay):
-    end = pd.Timestamp(app.DATES[name])
-    date = str((end - pd.Timedelta(days=earlier)).date())
-    message, figure, _, table, text = app.run(
-        app.example(name, counts), counts, 2, "Tiny", date, None, delay
-    )
-    assert "Nowcast" in message
-    assert figure.data
-    assert len(table)
-    out = pd.read_csv(io.StringIO(text))
-    assert (out["value"] >= 0).all()
+def test_each_example_runs_from_text_to_csv(name, counts, delay):
+    dates, places, *_ = app.settle(name, counts, *[None] * 4)
+    out = run(name, dates["value"], places["value"], counts=counts, delay=delay)
+    assert "stale" not in out["status"]
+    long = pd.read_csv(io.StringIO(out["quantiles"]))
+    assert (long["value"] >= 0).all()
+    assert np.isfinite(long["value"]).all()
 
 
 @pytest.mark.slow
 def test_two_places_run_end_to_end():
-    tri = simulated()
-    out = model.forecast(tri, 7, "tiny")
+    (out,) = model.forecast([simulated()], 7, "tiny")
     assert set(out["location"]) == {"A", "B"}
-
-
-def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
-    class ZeroGPUQuotaExceeded(Exception):  # noqa: N818
-        """As the `spaces` package names it."""
-
-    def fail(*_):
-        raise ZeroGPUQuotaExceeded("60s requested")
-
-    monkeypatch.setattr(model, "forecast", fail)
-    message, *_ = app.run(EXAMPLE, app.NEW, 2, "Tiny")
-    assert "No GPU time left" in message
-
-
-def test_the_page_gives_the_measured_coverage_and_the_low_medians():
-    assert "should fall" not in app.NOTES
-    assert "**How well it does.**" in app.NOTES
-    assert "too low" in app.NOTES

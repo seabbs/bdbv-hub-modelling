@@ -1,8 +1,10 @@
-"""Plot the counts so far with the nowcast and the forecast."""
+"""Plot the counts with each nowcast and forecast over them."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from html import escape
+from math import ceil
 
 import numpy as np
 import pandas as pd
@@ -11,16 +13,24 @@ from plotly.subplots import make_subplots
 
 from triangle import ONE_PLACE, Triangle, said
 
-INK, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#ffffff"
-COLOURS = {"nowcast": "#2a78d6", "forecast": "#eb6834"}
-"""The first two slots of the repository's categorical palette."""
+NOWCAST, FORECAST = "#2a78d6", "#eb6834"
+INK, MUTED, GRID, SURFACE = "#16181d", "#5b606b", "#eceef1", "#ffffff"
+SO_FAR = "#777c87"
+"""The page's colours, all here. The two hues hold apart with every common
+colour blindness; the counts and other models are neutral, told apart by
+their marks."""
 
-FINAL = "#1baf7a"
-"""Final counts, the palette's third slot."""
+KINDS = {"nowcast": NOWCAST, "forecast": FORECAST}
+OTHERS = {
+    "simple": ("Random walk nowcast", "dash"),
+    "base": ("Chronos-3 before fine-tuning", "dot"),
+}
+"""The other models' names and line styles."""
 
-BANDS = ((0.05, 0.95, "90% interval", 0.18), (0.25, 0.75, "50% interval", 0.38))
-PANEL = 380
-"""Height of one panel, pixels; several are shorter."""
+HISTORY = 30
+"""Fewest steps shown before the first nowcast date."""
+
+Runs = Sequence["pd.DataFrame | None"]
 
 
 def _rgba(colour: str, alpha: float) -> str:
@@ -28,45 +38,51 @@ def _rgba(colour: str, alpha: float) -> str:
     return f"rgba({red},{green},{blue},{alpha})"
 
 
-def _hover(
-    date: pd.Timestamp,
-    counts: dict[pd.Timestamp, float],
-    wide: pd.DataFrame,
-    last: pd.Timestamp,
-    final: pd.Series,
-) -> str:
-    """Return what is known and estimated of one date."""
-    lines = [f"<b>{said(date)}</b>"]
-    if date in counts:
-        so_far = " so far" if date in wide.index else ""
-        lines.append(f"Reported{so_far}: {counts[date]:,.0f}")
-    if date in wide.index:
-        q = wide.loc[date]
-        lines += [
-            f"{'Forecast' if date > last else 'Nowcast'}: {q[0.5]:,.0f}",
-            f"50% interval: {q[0.25]:,.0f} to {q[0.75]:,.0f}",
-            f"90% interval: {q[0.05]:,.0f} to {q[0.95]:,.0f}",
-        ]
-    if date in final.index:
-        lines.append(f"Final count: {final[date]:,.0f}")
-    return "<br>".join(lines)
+def grid(n: int, narrow: bool = False) -> tuple[int, int]:
+    """Return the rows and columns of `n` panels."""
+    if narrow:
+        return n, 1
+    columns = n if n <= 3 else 2 if n == 4 else 3 if n <= 9 else 4
+    return ceil(n / columns), columns
 
 
-def _place(
-    figure: go.Figure, tri: Triangle, i: int, wide: pd.DataFrame, first: int
+def _unsettled(tri: Triangle, dates: pd.DatetimeIndex) -> np.ndarray:
+    """Return which dates had not settled on the nowcast date."""
+    if tri.settles is None:
+        return np.ones(len(dates), dtype=bool)
+    return np.asarray(dates + pd.Timedelta(days=tri.settles) > tri.cutoff)
+
+
+def _finals(tris: Sequence[Triangle]) -> pd.DataFrame:
+    """Return the final counts known, over every triangle's dates."""
+    known = pd.DataFrame()
+    for tri in tris:
+        if tri.final is not None:
+            known = known.combine_first(tri.final)
+    return known
+
+
+def _wide(table: pd.DataFrame, place: str) -> pd.DataFrame:
+    return table[table["location"] == place].pivot(
+        index="reference_date", columns="quantile_level", values="value"
+    )
+
+
+def _run(
+    figure: go.Figure, tri: Triangle, wide: pd.DataFrame, one: bool, at: dict
 ) -> None:
-    """Draw one location's panel; `first` is its first step in view."""
-    key = {"showlegend": i == 0}
-    at = {"row": i + 1, "col": 1}
+    """Draw one nowcast date's nowcast and forecast on a panel."""
     last = tri.dates[-1]
+    wide = wide[_unsettled(tri, wide.index)]
     parts = {
         "nowcast": wide[wide.index <= last],
-        # From the last nowcast, so the two bands meet.
+        # From the last nowcast, so the two meet.
         "forecast": wide[wide.index >= last],
     }
+    bands = ((0.05, 0.95, 0.18), (0.25, 0.75, 0.32))
     for kind, part in parts.items():
-        name, colour = kind.capitalize(), COLOURS[kind]
-        for low, high, label, alpha in BANDS:
+        colour = KINDS[kind]
+        for low, high, alpha in bands if one else bands[:1]:
             figure.add_scatter(
                 x=part.index.append(part.index[::-1]),
                 y=np.r_[part[high], part[low][::-1]],
@@ -75,145 +91,239 @@ def _place(
                 line={"width": 0},
                 mode="lines",
                 hoverinfo="skip",
-                name=f"{name}, {label}",
-                legendgroup=f"{kind}{label}",
-                **key,
+                name=f"{kind} {high - low:.0%}",
                 **at,
             )
+        # The nowcast date itself is the nowcast's to describe.
+        told = part.index != last if kind == "forecast" else part.index <= last
+        name = kind.capitalize()
+        if not one:
+            name += f" from {said(tri.cutoff, short=True)}"
         figure.add_scatter(
             x=part.index,
             y=part[0.5],
             mode="lines",
             line={"color": colour, "width": 2},
-            hoverinfo="skip",
-            name=f"{name}, median",
-            legendgroup=f"{kind}median",
-            **key,
+            customdata=[
+                f"{name}: {q[0.5]:,.0f} (90% interval "
+                f"{q[0.05]:,.0f} to {q[0.95]:,.0f})"
+                if t
+                else ""
+                for t, (_, q) in zip(told, part.iterrows(), strict=True)
+            ],
+            hovertemplate="%{customdata}<extra></extra>",
+            name=f"{kind} median",
             **at,
         )
-    dates = tri.dates[first:]
-    counts = tri.reported[i, first:]
-    settled = dates < wide.index[0]
-    for mask, label, fill in (
-        (settled, "Reported, settled", INK),
-        (~settled, "Reported so far, still filling in", SURFACE),
-    ):
-        figure.add_scatter(
-            x=dates[mask],
-            y=counts[mask],
-            mode="markers+lines" if fill == INK else "markers",
-            line={"color": INK, "width": 1},
-            marker={
-                "color": fill,
-                "size": 5,
-                "line": {"color": INK, "width": 1},
-            },
-            hoverinfo="skip",
-            name=label,
-            legendgroup=label,
-            **key,
-            **at,
-        )
-    final = pd.Series(dtype=float)
-    if tri.final is not None:
-        final = tri.final[tri.places[i]].dropna()
-        final = final[final.index.isin(wide.index)]
-        figure.add_scatter(
-            x=final.index,
-            y=final,
-            mode="markers",
-            marker={
-                "color": FINAL,
-                "symbol": "diamond",
-                "size": 7,
-                "line": {"color": SURFACE, "width": 1},
-            },
-            hoverinfo="skip",
-            name="Final count",
-            legendgroup="final",
-            **key,
-            **at,
-        )
-    shown = dates.union(wide.index)
-    known = dict(zip(dates, counts, strict=True))
+
+
+def _dots(
+    figure: go.Figure,
+    counts: pd.Series,
+    name: str,
+    final: bool,
+    size: int,
+    at: dict,
+) -> None:
+    """Draw counts: final ones filled and joined, others hollow."""
     figure.add_scatter(
-        x=shown,
-        y=wide[0.5].reindex(shown).fillna(pd.Series(counts, dates)),
-        mode="markers",
-        marker={"opacity": 0, "size": 12},
-        customdata=[_hover(d, known, wide, last, final) for d in shown],
-        hovertemplate="%{customdata}<extra></extra>",
-        showlegend=False,
+        x=counts.index,
+        y=counts,
+        mode="lines+markers" if final else "markers",
+        line={"color": INK, "width": 1},
+        marker={
+            "color": INK if final else SURFACE,
+            "symbol": "circle" if final else "diamond",
+            "size": size if final else size + 2,
+            "line": {
+                "color": INK if final else SO_FAR,
+                "width": 1.2 if size > 3 else 1,
+            },
+        },
+        hovertemplate=f"{name}: %{{y:,.0f}}<extra></extra>",
+        name=name,
         **at,
     )
-    top = max(
-        counts.max(), wide[0.95].max(), final.max() if len(final) else 0, 1
-    )
-    title = f"Count per {tri.step}"
-    if tri.places != [ONE_PLACE]:
-        title = f"{escape(tri.places[i][:40])}<br>{title}"
-    figure.update_yaxes(range=[0, top * 1.05], title_text=title, **at)
 
 
-def draw(tri: Triangle, table: pd.DataFrame) -> go.Figure:
-    """Return the plot, a panel per location on one time axis.
+def draw(
+    tris: Sequence[Triangle],
+    tables: Runs,
+    others: dict[str, Runs] | None = None,
+    narrow: bool = False,
+) -> go.Figure:
+    """Return the plot: a panel per location on one time axis.
 
     Parameters
     ----------
-    tri : Triangle
-        The triangle.
-    table : pandas.DataFrame
-        `model.forecast`'s output.
+    tris : sequence of Triangle
+        The triangle at each nowcast date, oldest first, of the same
+        places.
+    tables : sequence of pandas.DataFrame or None
+        `model.forecast`'s output for each, None before a run.
+    others : dict, optional
+        Other models' output whose medians to draw, by key of `OTHERS`.
+    narrow : bool
+        Whether the panels go one under another, as on a phone.
     """
-    n = len(tri.places)
-    height = PANEL if n == 1 else 260
-    total = height * n + 130
+    newest = tris[-1]
+    places = newest.places
+    rows, columns = grid(len(places), narrow)
     figure = make_subplots(
-        rows=n,
-        cols=1,
-        shared_xaxes=True,
-        vertical_spacing=min(0.03, 0.5 / n),
+        rows=rows,
+        cols=columns,
+        shared_xaxes="all",
+        subplot_titles=None
+        if places == [ONE_PLACE]
+        else [escape(p[:40]) for p in places],
+        horizontal_spacing=0.12 / columns if columns > 1 else 0,
+        vertical_spacing=0.12 / rows if rows > 1 else 0,
     )
-    ahead = table["reference_date"].nunique()
-    # The nowcast and forecast fill a third or more of the axis.
-    settled = len(tri.dates) - int((table["steps_ahead"] <= 0).sum()) // (
-        n * table["quantile_level"].nunique()
-    )
-    first = max(0, settled - max(2 * ahead, 30))
-    for i, place in enumerate(tri.places):
-        wide = table[table["location"] == place].pivot(
-            index="reference_date", columns="quantile_level", values="value"
-        )
-        _place(figure, tri, i, wide, first)
+    done = [t for t in tables if t is not None]
+    ahead = max((t["steps_ahead"].max() for t in done), default=0)
+    freq = pd.Timedelta(days=7 if newest.step == "week" else 1)
+    begin = min(t.dates[-1] - freq * max(2 * ahead, HISTORY) for t in tris)
+    begin = max(begin, tris[0].dates[0])
+    end = max([t["reference_date"].max() for t in done] or [newest.dates[-1]])
+    settled = _finals(tris)
+    # Smaller where the points would run into each other.
+    dot = 4 if (end - begin) / freq * columns < 200 and not narrow else 2
+    for i, place in enumerate(places):
+        at = {"row": i // columns + 1, "col": i % columns + 1}
+        final = settled.get(place, pd.Series(dtype=float)).dropna()
+        final = final[(final.index >= begin) & (final.index <= end)]
+        top = [float(final.max()) if len(final) else 0.0, 1.0]
+        for tri, table in zip(tris, tables, strict=True):
+            figure.add_vline(
+                x=tri.dates[-1], line={"color": MUTED, "width": 1}, **at
+            )
+            if table is not None and place in tri.places:
+                wide = _wide(table, place)
+                _run(figure, tri, wide, len(tris) == 1, at)
+                top.append(wide.loc[_unsettled(tri, wide.index), 0.95].max())
+        for key, runs in (others or {}).items():
+            name, dash = OTHERS[key]
+            for tri, table in zip(tris, runs, strict=True):
+                if table is None or place not in tri.places:
+                    continue
+                median = _wide(table, place)[0.5]
+                median = median[_unsettled(tri, median.index)]
+                figure.add_scatter(
+                    x=median.index,
+                    y=median,
+                    mode="lines",
+                    line={"color": INK, "width": 1.5, "dash": dash},
+                    hovertemplate=f"{name}: %{{y:,.0f}}<extra></extra>",
+                    name=name,
+                    **at,
+                )
+        _dots(figure, final, "Final count", True, dot, at)
+        for tri in tris:
+            if place not in tri.places:
+                continue
+            at_place = tri.places.index(place)
+            counts = pd.Series(tri.reported[at_place], tri.dates)
+            counts = counts[_unsettled(tri, counts.index)]
+            counts = counts[counts.index >= begin]
+            by = said(tri.cutoff, short=True)
+            _dots(figure, counts, f"Reported by {by}", False, dot, at)
+            top.append(counts.max() if len(counts) else 0)
+        figure.update_yaxes(range=[0, max(top) * 1.05], **at)
+    small = columns > 1 or narrow
     axis = {
-        "showline": True,
-        "linecolor": MUTED,
+        "showline": False,
         "ticks": "outside",
-        "tickcolor": MUTED,
+        "tickcolor": GRID,
         "gridcolor": GRID,
         "zeroline": False,
-        "minor": {"ticks": "outside", "ticklen": 3, "tickcolor": MUTED},
+        "tickfont": {"size": 11 if small else 12},
     }
-    figure.update_xaxes(**axis, nticks=14, tickformat="%-d %b\n%Y")
-    figure.update_yaxes(**axis, nticks=9, tickformat=",")
-    figure.update_xaxes(title_text="Reference date", row=n, col=1)
+    pad = freq * 0.7
+    figure.update_xaxes(
+        **axis,
+        range=[begin - pad, end + pad],
+        nticks=max(4, 12 // columns) if not narrow else 5,
+        tickformat="%-d %b\n%Y",
+        showgrid=False,
+        hoverformat="%-d %b %Y",
+    )
+    figure.update_yaxes(
+        **axis, nticks=max(4, 9 - 2 * rows) if rows > 1 else 8, tickformat=","
+    )
+    for row in range(1, rows + 1):
+        figure.update_yaxes(
+            title_text=f"Count per {newest.step}", row=row, col=1
+        )
+    figure.update_annotations(
+        font={"size": 13, "color": INK}, yshift=2 if rows > 1 else 4
+    )
     figure.update_layout(
-        height=total,
+        autosize=True,
+        height=max(340, 210 * rows) if narrow else None,
+        showlegend=False,
         paper_bgcolor=SURFACE,
         plot_bgcolor=SURFACE,
-        font={"color": MUTED, "size": 13, "family": "system-ui, sans-serif"},
-        hovermode="x",
+        font={"color": MUTED, "size": 12, "family": "system-ui, sans-serif"},
+        hovermode="x unified",
+        hoverlabel={
+            "bgcolor": SURFACE,
+            "bordercolor": GRID,
+            "font": {"color": INK, "size": 12},
+        },
         modebar={
             "remove": ["select", "lasso", "zoomIn", "zoomOut", "autoScale"]
         },
-        hoverlabel={"bgcolor": SURFACE, "font": {"color": INK}},
-        margin={"l": 80, "r": 20, "t": 10, "b": 60},
-        legend={
-            "orientation": "h",
-            "yanchor": "bottom",
-            "y": 1 + 12 / (height * n),
-            "x": 0,
-            "traceorder": "normal",
+        margin={
+            "l": 60,
+            "r": 12,
+            "t": 12 if places == [ONE_PLACE] else 28,
+            "b": 44,
         },
     )
     return figure
+
+
+def key(one: bool, others: Sequence[str] = ()) -> str:
+    """Return the plot's key, as HTML."""
+
+    def band(colour: str) -> str:
+        fill = _rgba(colour, 0.25)
+        return (
+            f'<rect x="0" y="1" width="22" height="12" fill="{fill}"/>'
+            f'<path d="M0 7H22" stroke="{colour}" stroke-width="2"/>'
+        )
+
+    what = "median, 50% and 90%" if one else "median and 90%"
+    items = [
+        (
+            f'<path d="M0 7H22" stroke="{INK}"/>'
+            f'<circle cx="11" cy="7" r="3" fill="{INK}"/>',
+            "Final count",
+        ),
+        (
+            f'<path d="M11 2L16 7L11 12L6 7Z" fill="{SURFACE}" '
+            f'stroke="{SO_FAR}" stroke-width="1.5"/>',
+            "Reported by the nowcast date",
+        ),
+        (band(NOWCAST), f"Nowcast, {what} interval{'s' if one else ''}"),
+        (band(FORECAST), "Forecast"),
+        (
+            f'<path d="M11 0V14" stroke="{MUTED}"/>',
+            "Nowcast date",
+        ),
+    ]
+    dashes = {"dash": "6 4", "dot": "2 3"}
+    for other in others:
+        name, dash = OTHERS[other]
+        items.append(
+            (
+                f'<path d="M0 7H22" stroke="{INK}" stroke-width="1.5" '
+                f'stroke-dasharray="{dashes[dash]}"/>',
+                f"{name}, median",
+            )
+        )
+    return "".join(
+        f'<span><svg width="22" height="14" aria-hidden="true">{mark}</svg>'
+        f"{name}</span>"
+        for mark, name in items
+    )
