@@ -140,3 +140,11 @@ def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
     assert "lora" not in flowruns.trainer_options(trained[0])
     rates = [r.ft["learning_rate"] for r in trained]
     assert rates == [1e-5, 1e-5, 1e-5, 1e-6]
+
+
+def test_runs_limit_a_variant_s_own_runs():
+    from flowlib import runs as flowruns
+
+    chosen = ["lora-r8", "lora-r8-ff"]
+    cfg = variants.apply(flowruns.load_config(), "update-size", chosen)
+    assert cfg["train_runs"] == [f"update-size-{r}" for r in chosen]
