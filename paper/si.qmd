@@ -11,6 +11,10 @@ format:
   pdf:
     toc: true
     number-sections: false
+    # LaTeX cannot measure the longest captions on one line.
+    include-in-header:
+      text: |
+        \AtBeginDocument{\captionsetup{singlelinecheck=off}}
     # The figures' vector copies, where the pipeline wrote them.
     filters:
       - vector-figures.lua
