@@ -863,9 +863,10 @@ validation, German and Ebola units); every zero-shot unit at one Chronos-3
 size (a run's zero-shot validation loss, the synthetic references, the
 German reference and the zero-shot BDBV check and Ebola forecasts), so a
 size waits once for a GPU and loads its model once; a run's zero-shot
-validation forecasts, which only the dashboard reads, alone, so that if
-they fail no score fails with them; a released checkpoint's German unit; and a fine-tuned BDBV check model.
-The profile's `group-components` merges each one's units."""
+validation forecasts alone, as only the dashboard reads them, so their
+failure fails no score; a released checkpoint's German unit; and a
+fine-tuned BDBV check model. The profile's `group-components` merges each
+one's units."""
 
 
 ZERO_SHOT_UNITS = 16
