@@ -210,3 +210,43 @@ def test_an_offloaded_run_backfills_with_the_start_loss_it_scores(
         got = json.loads((out / f"n{n}" / fs.sidecar.SIDECAR).read_text())
         assert got["held_out_loss_start"] == step0["held_out_loss"]
         assert np.isfinite(got["held_out_loss"])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("options", "lora"),
+    [
+        (
+            ("--lora-rank", "4", "--lora-alpha", "8"),
+            {"r": 4, "alpha": 8},
+        ),
+        (
+            ("--lora-feed-forward",),
+            {"r": 8, "alpha": 16, "feed_forward": True},
+        ),
+        (("--train-all",), {"all_weights": True}),
+    ],
+)
+def test_a_run_of_another_size_resumes_and_is_scored(
+    tmp_path, toy, options, lora
+):
+    # Trained a segment at a time and in one process, then its checkpoints
+    # loaded and scored as the evaluator scores them.
+    import json
+
+    runs = {"segments": tmp_path / "a" / "train", "one": tmp_path / "b/train"}
+    size = ("--prefixes", "2", "6", *options)
+    toy(runs["segments"], *size, "--until", "2")
+    toy(runs["segments"], *size, "--until", "6")
+    toy(runs["one"], *size, "--until", "6", "--keep-states")
+    for n in (2, 6):
+        assert _adapter(runs["one"], n) == _adapter(runs["segments"], n)
+        assert _hash(runs["one"], n) == _hash(runs["segments"], n)
+        where = runs["one"] / f"n{n}"
+        assert json.loads((where / "settings.json").read_text())["lora"] == lora
+        scored = json.loads((where / fs.sidecar.SIDECAR).read_text())
+        assert np.isfinite(scored["held_out_loss"])
+        assert scored["held_out_loss"] != scored["held_out_loss_start"]
+    # A segment never carries on another size's state.
+    with pytest.raises((ValueError, RuntimeError)):
+        toy(runs["segments"], "--prefixes", "2", "6", "--until", "6")
