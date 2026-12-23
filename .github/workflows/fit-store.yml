@@ -728,13 +728,9 @@ jobs:
           CELL: ${{ matrix.cell }}
           MODEL: ${{ matrix.model }}
           RUN: ${{ matrix.run }}
-          WITH: >-
-            ${{ matrix.with || '' }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2086
-          digest=$(uv run bdbvhub digest --model "$MODEL" --text "$RUN" \
-            --with $WITH)
+          digest=$(uv run bdbvhub digest --model "$MODEL" --text "$RUN")
           if [ -z "$digest" ]; then
             echo "::error::digest printed nothing; refusing to key the cache"
             exit 1
