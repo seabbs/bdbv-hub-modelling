@@ -79,7 +79,8 @@ Teams without the capacity to set up specialist models could also use them direc
   - Most of the currently used foundation models come with tools that allow them to be fine-tuned on new data.
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
   - Some recent infectious disease forecasting models fine-tune a foundation model on real surveillance data [@dhauser_fluchronos; @fluxengine_atlas].
-  - Several existing methods incorporate domain knowledge using simulated data but all of these approaches use custom neural network architectures [@Dudley2026; @umass_axial; @Dudley2025].
+  - Several existing methods incorporate domain knowledge using simulated data, most with custom neural network architectures [@Dudley2026; @umass_axial; @Dudley2025].
+    Mantis 2 trains a foundation model, Chronos-2, further on simulated outbreaks and surveillance data to forecast across diseases [@Dudley2026mantis2].
   - Outside of infectious disease forecasting fine tuning using domain-specific synthetic data has been shown to improve performance in other domains, including weather forecasting [@Dooley2023] and financial time series [@Muller2022].
   - As well as fine tuning, foundation time series models can be adapted with small changes to their architecture.
     One such change adds learned values to the attention scores, so the model knows which series are related, such as a place and the region that contains it [@Woo2024; @Yang2022].
@@ -801,7 +802,8 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
     However, the German case study includes the hub's epinowcast-based model [@Wolffram2023].
   - We ported the epinowcast model to PyRenew rather than using it directly.
     However, we validated the port through the renewal models' real-time Ebola hub submissions (Summary; Supporting Information, *Renewal model*).
-  - We did not compare directly with Mantis or other custom neural networks trained for this task [@Dudley2026].
+  - We compared with Mantis 2 on development data only and on weekly counts, the cadence it takes (Supporting Information, *Comparison with Mantis 2*) [@Dudley2026mantis2].
+    We did not compare directly with the original Mantis or other custom neural networks trained for this task [@Dudley2026].
     The ACCIDDA-Chromantis hub submission is one such model, a negative binomial nowcast followed by neural networks trained on past Ebola outbreaks, and we compare with it only through its Ebola hub forecasts [@bdbv_accidda_chromantis; @bdbv_modeling_hub_2026].
   - No Ebola round is held out from model development, as we kept looking at the data while submitting.
     We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
@@ -838,6 +840,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
     Our model learns the delays itself, so nowcasting and forecasting happen in one step.
   - Hub models fine-tuned on real surveillance data state no delay handling [@dhauser_fluchronos; @fluxengine_atlas].
   - Mantis and the UMass axial model use simulations to teach transmission dynamics to custom neural network architectures, while we use them to teach reporting delays to a general foundation model and keep its own forecasting [@Dudley2026; @umass_axial].
+    Mantis 2 is closer to our approach, as it starts from Chronos-2, but it forecasts later values of the series it is given, while ours also estimates the settled counts of recent weeks from the reporting triangle (Supporting Information, *Comparison with Mantis 2*) [@Dudley2026mantis2].
   - Mantis simulates single populations, with one final series per outbreak, no releases or revisions and delays as a weighted kernel over days rather than double interval censored distributions, while our grid simulates linked places and age groups, their releases and revisions, and the model nowcasts them jointly [@Dudley2026].
   - Mantis is evaluated retrospectively and does not state that its test sets were fixed before its simulators were built, while we fixed our test sets in advance, the German test period and a fresh simulated test set, and submitted to the Ebola hub in real time [@Dudley2026].
   - Domain knowledge enters our model in two ways, through the simulations and through the attention biases, which tell the model which series belong to which place and how places nest, rather than leaving it to learn these from the values [@Woo2024; @Yang2022].
@@ -859,7 +862,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - Key references: [@bastos; @Seaman2022; @Bergstrom2022; @Gressani2024; @Schneble2021; @vandeKassteele2019; @Overton2023-dk; @Mellor2025; @Tang2025; @stonerPowerfulModellingFramework2020; @Kamarthi2021; @Koemen2025; @Wilsens2025].
 - **Future work.**
   - Other foundation models, and more case studies.
-  - A direct comparison with Mantis, and fine-tuning Mantis on our simulations for nowcasting, as reporting delays, revisions and surveillance quirks are not in its training simulations [@Dudley2026].
+  - Fine-tuning Mantis 2 on our simulations for nowcasting, as its training simulations include reporting delays but, as described, no reporting triangles, releases or revisions [@Dudley2026mantis2; @Dudley2026reservoir].
   - A model fine-tuned on epinowcast simulations may emulate epinowcast in a fraction of its run time.
     Testing this needs a direct comparison with epinowcast, and the same approach could emulate other slow packages.
   - Extending the simulator and fine-tuning to proportions and other non-count targets.
