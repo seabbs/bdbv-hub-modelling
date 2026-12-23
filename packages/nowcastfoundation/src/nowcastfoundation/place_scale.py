@@ -228,13 +228,22 @@ def _embed_by_place(
 
 
 def install(model: Any) -> None:
-    """Scale a model's inputs by place (module docstring)."""
+    """Scale a model's inputs by place (module docstring).
+
+    With the slot for each row's place (`series_bias.STATE`) that
+    `series_bias.assigned` fills, so a model without the series bias,
+    such as the base model beside a checkpoint, takes its rows too.
+    """
     import types
+
+    from nowcastfoundation import series_bias
 
     base = _model(model)
     if not getattr(base, _INSTALLED, False):
         base._embed = types.MethodType(_embed_by_place, base)
         setattr(base, _INSTALLED, True)
+    if not hasattr(base, series_bias.STATE):
+        setattr(base, series_bias.STATE, {"rows": None})
 
 
 def apply(model: Any, mode: str) -> None:
