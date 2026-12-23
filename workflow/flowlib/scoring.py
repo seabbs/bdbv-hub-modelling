@@ -339,14 +339,17 @@ def report_args(
     references: Iterable[str],
     unit_dir: str,
     size: str = runs.SIZE,
+    real: bool = False,
 ) -> str:
     """Return the German report's LABEL=NAME arguments and reference folders.
 
     `saved` are the run's saved prefixes; each reference label's rows,
     randomwalknowcast's among them, are read from `unit_dir`/<label> at
-    the run's `size` (`sized`).
+    the run's `size` (`sized`). The names of a run on real data alone
+    (`real`) say it trained on the dates.
     """
-    names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}" for n in saved}
+    note = f", {runs.TRAINED_ON}" if real else ""
+    names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}{note}" for n in saved}
     args = [shlex.quote(f"{k}={v}") for k, v in names.items()]
     args += [f"--from {lb}={unit_dir}/{sized(lb, size)}" for lb in references]
     return " ".join(args)
@@ -1042,6 +1045,7 @@ class Scoring:
             self.sc["reference"],
             f"{self.cache}/{GERMANY_UNIT}",
             self.training.runs[wc.run].size,
+            self.training.runs[wc.run].real,
         )
 
     def scored_runs(self) -> list[str]:

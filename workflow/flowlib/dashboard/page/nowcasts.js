@@ -181,6 +181,8 @@ function scoreCols(w){return w>=1084?3:w>=544?2:1}
 function niceTicks(top,n){n=n||3;var raw=top/n,p=Math.pow(10,Math.floor(Math.log10(raw||1))),
  step=[1,2,2.5,5,10].map(function(k){return k*p}).find(function(s){return s>=raw}),out=[];
  for(var v=0;v<=top+1e-9;v+=step)out.push(v);return out}
+// What a starred row's note says, once each, for the series shown.
+function scoreNotes(meta,sel){var o=[];meta.forEach(function(m){if(m.note&&sel.indexOf(m.id)>=0&&o.indexOf(m.note)<0)o.push(m.note)});return o.map(function(n){return '<div class=mut style="font-size:11px">* '+n.charAt(0).toUpperCase()+n.slice(1)+', so not out of sample.</div>'}).join("")}
 function wisChart(d,eff,ds){
  // The scores of the horizon shown (d.ranges), else of every day.
  var HR=HZR(),R=(HR&&d.ranges&&d.ranges[HR[0]])||{score:d.score,stats:d.stats,parts:d.parts};
@@ -222,7 +224,7 @@ function wisChart(d,eff,ds){
  function key(){var c="var(--fg)";var o=ORDER.map(function(k){return '<span class=lg><svg width=16 height=12 viewBox="0 0 16 12">'+'<rect x=".5" y=".5" width="15" height="11" fill="'+fill(c,k)+'" stroke="'+c+'" stroke-width=".8" /></svg>'+PN[k]+'</span>'}).join("");
   return '<svg width=0 height=0 style="position:absolute">'+defs()+'</svg>'+o}
  var wis=REL?sel.map(function(id){return relMean(W_(id),W_(zsOf(id)),com)}):mean(function(id,o){return W_(id)[o]}),c50=mean(function(id,o){return X_(id)[o][0]}),c95=mean(function(id,o){return X_(id)[o][1]}),band=sel.map(function(id){return com.every(function(o){return X_(id)[o][3]==90})?90:95}),bias=mean(function(id,o){return X_(id)[o][2]});
- function shortLab(id){var m=C.meta.find(function(x){return x.id==id});if(!m)return id;var r=RUNS.find(function(r){return r.key==m.run});return r?r.label+" n"+m.n:m.label}
+ function shortLab(id){var m=C.meta.find(function(x){return x.id==id});if(!m)return id;var r=RUNS.find(function(r){return r.key==m.run});return (r?r.label+" n"+m.n:m.label)+(m.note?" *":"")}
  // Each row's swatch is its plot line (colour and dash); the text stays in text colour.
  var rk={};eff.forEach(function(e){rk[e.id]=e.run=="ref"?0:e.rank});
  function lab(id,y){return '<line x1="0" x2="22" y1="'+(y+5)+'" y2="'+(y+5)+'" stroke="'+colour(id)+'" stroke-width="2.2"'+lineDash(id,rk[id]||0)+' /><text x="28" y="'+(y+9)+'" class=ax>'+shortLab(id)+'</text>'}
@@ -304,7 +306,7 @@ function wisChart(d,eff,ds){
  // One legend on top: the three parts' fills, labelled, in stack order;
  // its hidden defs hold every bar's pattern once.
  var top=(any?'<div style="font-size:11px">'+key()+'</div>':'<svg width=0 height=0 style="position:absolute">'+defs()+'</svg>');
- $("gwis").innerHTML=top+'<div class=gscores style="grid-template-columns:repeat('+NC+',minmax(0,1fr))">'+rows("mean "+C.metric+RS,h1+one(mx,H2),H2,"wis")+(any?rows("mean "+C.metric+" on the log scale, log(x + 1)"+RS,h4+one(lmx,H2),H2,"logwis"):'')+rows("coverage 50% and "+outs.join("% or ")+"% (dashed: nominal)",h2,H2,"coverage")+rows("bias (+: forecast above truth)",h3,H2,"biasscore")
+ $("gwis").innerHTML=top+scoreNotes(C.meta,sel)+'<div class=gscores style="grid-template-columns:repeat('+NC+',minmax(0,1fr))">'+rows("mean "+C.metric+RS,h1+one(mx,H2),H2,"wis")+(any?rows("mean "+C.metric+" on the log scale, log(x + 1)"+RS,h4+one(lmx,H2),H2,"logwis"):'')+rows("coverage 50% and "+outs.join("% or ")+"% (dashed: nominal)",h2,H2,"coverage")+rows("bias (+: forecast above truth)",h3,H2,"biasscore")
   +rows(C.metric+" by part of the horizon"+RS,h5,H5,"wissplit",'<div style="font-size:11px">'+hzKey+'</div>'+hzNote)+byDay+'</div>'
   +'<div class=mut style="font-size:11px">'+com.length+' common nowcast dates</div>'+leftNote;
 }

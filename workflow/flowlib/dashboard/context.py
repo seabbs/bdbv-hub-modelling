@@ -297,7 +297,10 @@ def sized_runs(
                     key = flowruns.zero_shot_key(found, config)
                 except (KeyError, TypeError, ValueError):
                     key = ""
-            r = dataclasses.replace(r, size=found.size, zero_shot=key)
+            note = flowruns.TRAINED_ON if found.real else ""
+            r = dataclasses.replace(
+                r, size=found.size, zero_shot=key, note=note
+            )
         out.append(r)
     return out
 

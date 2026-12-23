@@ -385,7 +385,8 @@ def fans(
     The panels read OUT_DIR/data/germany/<location>.json. Folders are
     linked into OUT_DIR/fans-src under the names the dashboard reads:
     zero-shot as `reference`, the baseline as `reference-rw`, and each
-    checkpoint as its own run, `<run> n<N>` from its name.
+    checkpoint as its own run, `<run> n<N>` from its name, with any note
+    after a comma.
     """
     src = out_dir / "fans-src"
     src.mkdir(parents=True, exist_ok=True)
@@ -400,7 +401,8 @@ def fans(
     run_list, sizes = [], {}
     for label in ft:
         key = spec.split_label(label)[0]
-        run, _, size = names[label].partition(" n")
+        name, _, note = names[label].partition(", ")
+        run, _, size = name.partition(" n")
         n = int(size) if size.isdigit() else 0
         c, _ = colour(label, "foundation_zeroshot", ft)
         run_list.append(
@@ -409,6 +411,7 @@ def fans(
                 label=run or label,
                 colour=c,
                 hashes=(key,),
+                note=note,
             )
         )
         sizes[key] = n

@@ -40,6 +40,11 @@ SIZE = "base"
 (`nowcastfoundation.backends.chronos3.SIZE`)."""
 
 
+TRAINED_ON = "trained on these dates"
+"""What the German scores say of a run on real data alone, which trains on
+the German development half."""
+
+
 @dataclass(frozen=True)
 class Run:
     """A run's settings and folders."""
