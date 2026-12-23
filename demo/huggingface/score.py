@@ -155,19 +155,13 @@ def share(held: int, n: int) -> str:
 
 SIMPLE = "a random walk nowcast"
 NAMES = {
-    "complete": "Not fine-tuned, complete counts",
-    "base": "Not fine-tuned, reporting triangle",
-    "ours": "Fine-tuned, reporting triangle",
+    "complete": "Chronos-3, complete data only",
+    "base": "Chronos-3, with reporting delays",
+    "ours": "Fine-tuned, with reporting delays",
 }
 """Each model's name by its input, in the order they are shown."""
 
 BETTER = " (below 1 is better)"
-
-
-def _untuned(model: str) -> str:
-    """Return the name of Chronos-3 as published, within a sentence."""
-    name = NAMES[model]
-    return f"Chronos-3 {name[0].lower()}{name[1:]}"
 
 
 def scored(tris: Sequence[Triangle], tables: Pairs) -> int:
@@ -211,8 +205,6 @@ def strip(
                 cells += [share(r.in90, r.n), share(r.in50, r.n)]
             elif all(p is None for p in pairs):
                 cells += ["could not run", ""]
-            elif kind == "nowcast" and got["forecast"].n:
-                cells += ["no nowcast", ""]
             else:
                 cells += ["not in the data", ""]
             if against is not None:
@@ -283,8 +275,8 @@ def table(
             name: relative(mine, part(other, date, place))
             for name, other in (
                 (SIMPLE, simple),
-                (_untuned("complete"), complete),
-                (_untuned("base"), base),
+                (NAMES["complete"], complete),
+                (NAMES["base"], base),
             )
             if other is not None
         }
@@ -313,14 +305,8 @@ def table(
 
 
 UNTUNED = {
-    "complete": (
-        "given only the counts up to the last date judged 95% reported in "
-        "every location. It is not given the later counts or any delays, and "
-        "it forecasts every date after that one, so its nowcast is a "
-        "forecast too. It is scored only on the dates it forecasts, which "
-        "can be fewer than the other models'."
-    ),
-    "base": "given the same counts so far.",
+    "complete": "given the counts to the last complete date.",
+    "base": "given the same counts so far as our model.",
 }
 """What Chronos-3 as published is given."""
 
@@ -367,7 +353,7 @@ def details(
             continue
         found = results(given[model])
         names.append(
-            f"{NAMES[model]}, is Amazon's own Chronos-3 of the same size, at "
+            f"**{NAMES[model]}** is Amazon's own model of the same size, at "
             f"its own settings, {told} "
             + " ".join(
                 f"Its 90% interval held {share(found[k].in90, found[k].n)} "

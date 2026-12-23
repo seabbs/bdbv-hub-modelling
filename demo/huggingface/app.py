@@ -173,7 +173,7 @@ The results of several locations need not add up to a total.
 
 **Models.**
 [Tiny](https://huggingface.co/{model.CHECKPOINTS["tiny"].repo}) and [Mini](https://huggingface.co/{model.CHECKPOINTS["mini"].repo}) are LoRA adapters of Amazon's Chronos-3, all under Apache-2.0.
-Chronos-3 can also be shown without fine-tuning, given either the reporting triangle or only the counts that are complete.
+Chronos-3 can also be shown without fine-tuning, with the reporting delays or with complete data only.
 The code is [on GitHub]({REPO}) under the MIT licence.
 
 **Examples.**
@@ -818,28 +818,22 @@ def _refresh(
             out.append(table)
         return out
 
-    def forecast(what: str) -> list[pd.DataFrame | None]:
-        # The longest delay does not change the complete counts.
-        by = (size,) if what == "complete" else (size, lag)
-        todo = [t for t in read if keyed(what, t, *by) not in held]
-        if todo:
-            tables = (
-                model.complete(todo, ahead, SIZES[size])
-                if what == "complete"
-                else model.forecast(
-                    todo, ahead, SIZES[size], lag, what == "ours"
-                )
-            )
-            for tri, table in zip(todo, tables, strict=True):
+    by = (size, lag)
+    wanted = {
+        what: [t for t in read if keyed(what, t, *by) not in held]
+        for what in chosen
+    }
+    wanted = {what: todo for what, todo in wanted.items() if todo}
+    if wanted:
+        for what, tables in model.run(wanted, ahead, SIZES[size], lag).items():
+            for tri, table in zip(wanted[what], tables, strict=True):
                 held[keyed(what, tri, *by)] = table
-        return of(what, *by)
-
     *rest, main = chosen
-    others = {k: forecast(k) for k in rest}
-    ours = forecast(main)
+    others = {what: of(what, *by) for what in rest}
+    ours = of(main, *by)
     if all(table is None for table in ours):
         raise triangle.SettingError(
-            "There are not enough complete counts by these nowcast dates for "
+            "There are not enough complete data by these nowcast dates for "
             "this model. Choose later dates or another model."
         )
     checkable = bool(score.scored(shown, ours))
@@ -908,8 +902,8 @@ def _show(
     names = {
         "ours": f"Fine-tuned {size}",
         "simple": "Random walk nowcast",
-        "base": f"Chronos-3 {size}",
-        "complete": f"Chronos-3 {size}, complete counts",
+        "base": f"Chronos-3 {size}, with reporting delays",
+        "complete": f"Chronos-3 {size}, complete data only",
     }
     long = [
         t.assign(nowcast_date=tri.cutoff, model=name)

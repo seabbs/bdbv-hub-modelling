@@ -76,7 +76,11 @@ of the 16 GB that a free Space has."""
 
 
 GPU_SECONDS = (10, 5)
-"""GPU time asked of ZeroGPU: to start, and for each nowcast date."""
+"""GPU time asked of ZeroGPU: to start, and for each block."""
+
+MOST_SECONDS = 60
+"""Most GPU time asked for at once, `spaces`' own default. ZeroGPU refuses a
+visitor with less than this left, however little a call would use."""
 
 
 class RunError(RuntimeError):
@@ -130,7 +134,7 @@ def gpu_seconds(size: str, blocks: Sequence[Any], *_: Any) -> int:
     """Return the GPU time to ask for a call of `_quantiles`."""
     del size
     start, each = GPU_SECONDS
-    return start + each * len(blocks)
+    return min(start + each * len(blocks), MOST_SECONDS)
 
 
 def _on_gpu(task: Callable[..., Any]) -> Callable[..., Any]:
@@ -140,30 +144,37 @@ def _on_gpu(task: Callable[..., Any]) -> Callable[..., Any]:
 
 @_on_gpu
 def _quantiles(
-    size: str, blocks: Sequence[Any], horizons: Sequence[int], tuned: bool
+    size: str,
+    blocks: Sequence[Any],
+    horizons: Sequence[int],
+    tuned: Sequence[bool],
 ) -> list[np.ndarray] | str:
     """Return each block's quantiles, or the type of the error met.
 
     ZeroGPU runs this in a process of its own, which logs the traceback of
     an error that leaves it. It is given counts and place codes, not names.
     The blocks are forecast one by one, so a date's numbers do not depend
-    on which others are asked for.
+    on which others are asked for. `tuned` says which of them are for our
+    fine-tuned model.
     """
     out = []
+    start = time.perf_counter()
     try:
-        loaded = pipeline(size) if tuned else base_pipeline(size)
-        for block, horizon in zip(blocks, horizons, strict=True):
-            steps = horizon
-            if not tuned:
+        for block, horizon, ours in zip(blocks, horizons, tuned, strict=True):
+            loaded = pipeline(size) if ours else base_pipeline(size)
+            steps, given = horizon, block
+            if not ours:
                 # Its context upsampling depends on the horizon, so it is
                 # given the repository's: whole output patches, then cut.
                 steps = forecaster._whole_patches(loaded, horizon)
-                block = forecaster._widened(block, steps)
-            (q,) = _predict(loaded, [block], steps, np.array(LEVELS))
+                given = forecaster._widened(block, steps)
+            (q,) = _predict(loaded, [given], steps, np.array(LEVELS))
             q = q.float().cpu().numpy() if hasattr(q, "cpu") else np.asarray(q)
             out.append(np.sort(q[:, :horizon], axis=-1))
     except Exception as err:
         return type(err).__name__
+    took = time.perf_counter() - start
+    print(f"forecast {len(out)} blocks, {size}: {took:.2f} s", flush=True)
     return out
 
 
@@ -313,71 +324,104 @@ def forecast(
     RunError
         If the model fails.
     """
-    return _run(tris, [_block(t, ahead, delay) for t in tris], size, tuned)
+    what = "ours" if tuned else "base"
+    return run({what: tris}, ahead, size, delay)[what]
 
 
 def complete(
-    tris: Sequence[Triangle], ahead: int, size: str
+    tris: Sequence[Triangle], ahead: int, size: str, delay: int | None = None
 ) -> list[pd.DataFrame | None]:
-    """Forecast from the complete counts alone, with Chronos-3 as published.
+    """Forecast from the complete data alone, with Chronos-3 as published.
 
-    As the repository's `foundation_zeroshot_complete`. The model is not
-    given the counts still filling in, or any delay. It forecasts from the
-    first date whose count is not complete, so the dates it takes as
-    complete are not in its output.
+    As the repository's `foundation_zeroshot_complete`: it is given the
+    counts to the last complete date, and no delay, and forecasts every date
+    after it. Complete dates among those `forecast` gives have the count
+    reported at every level.
 
     Parameters
     ----------
-    tris, ahead, size
-        As `forecast`.
+    tris, ahead, size, delay
+        As `forecast`, whose dates these are.
 
     Returns
     -------
     list of pandas.DataFrame or None
-        As `forecast`, None for a triangle with under two complete counts.
+        As `forecast`, None for a triangle with under two complete dates.
 
     Raises
     ------
-    RunError
-        If the model fails.
+    SettingError, RunError
+        As `forecast`.
     """
-    starts = [_complete_steps(tri) for tri in tris]
-    able = [t for t, s in zip(tris, starts, strict=True) if s is not None]
-    if not able:
-        return [None] * len(tris)
-    laid = [
-        _laid(tri, ahead, "complete", 1, start)
-        for tri, start in zip(tris, starts, strict=True)
-        if start is not None
-    ]
-    out = iter(_run(able, laid, size, tuned=False))
-    return [None if start is None else next(out) for start in starts]
+    return run({"complete": tris}, ahead, size, delay)["complete"]
 
 
-def _run(
-    tris: Sequence[Triangle], laid: Sequence[Laid], size: str, tuned: bool
-) -> list[pd.DataFrame]:
-    """Forecast each triangle's input."""
-    got = _asked(
+def run(
+    wanted: dict[str, Sequence[Triangle]],
+    ahead: int,
+    size: str,
+    delay: int | None = None,
+) -> dict[str, list[pd.DataFrame | None]]:
+    """Forecast with several models in one call for the GPU.
+
+    Parameters
+    ----------
+    wanted : dict
+        The triangles for each model: `ours`, `base` for Chronos-3 as
+        published, and `complete` for it given the complete data alone.
+    ahead, size, delay
+        As `forecast`.
+
+    Returns
+    -------
+    dict
+        Each model's tables, as `forecast` and `complete` give them.
+    """
+    jobs = []
+    for what, tris in wanted.items():
+        for tri in tris:
+            first = len(tri.dates) - _lags(tri, delay)
+            if what != "complete":
+                laid = _block(tri, ahead, delay)
+            elif start := _complete_steps(tri):
+                laid = _laid(tri, ahead, "complete", 1, start)
+            else:
+                laid = None
+            jobs.append((what, tri, first, laid))
+    able = [(what, laid) for what, _, _, laid in jobs if laid]
+    got = able and _asked(
         size,
-        [block for block, _, _ in laid],
-        [len(dates) - start for _, start, dates in laid],
-        tuned,
+        [block for _, (block, _, _) in able],
+        [len(dates) - start for _, (_, start, dates) in able],
+        [what == "ours" for what, _ in able],
     )
     if isinstance(got, str):
         raise RunError(got)
-    return [
-        _table(tri, q, start, dates)
-        for tri, q, (_, start, dates) in zip(tris, got, laid, strict=True)
-    ]
+    left = iter(got)
+    out: dict[str, list[pd.DataFrame | None]] = {what: [] for what in wanted}
+    for what, tri, first, laid in jobs:
+        out[what].append(
+            _table(tri, next(left), laid[1], laid[2], first) if laid else None
+        )
+    return out
 
 
 def _table(
-    tri: Triangle, q: np.ndarray, start: int, dates: pd.DatetimeIndex
+    tri: Triangle,
+    q: np.ndarray,
+    start: int,
+    dates: pd.DatetimeIndex,
+    first: int,
 ) -> pd.DataFrame:
-    """Return a block's quantiles as `forecast` gives them."""
+    """Return a block's quantiles from step `first`, as `forecast` gives them.
+
+    Steps before the forecast's `start` have the count reported at every
+    level, as the repository gives them.
+    """
     last = len(tri.dates) - 1
-    steps = np.arange(start, len(dates)) - last
+    known = np.repeat(tri.reported[:, first:start, None], len(LEVELS), axis=2)
+    q = np.concatenate([known, q[:, max(first - start, 0) :]], axis=1)
+    steps = np.arange(first, len(dates)) - last
     index = pd.MultiIndex.from_product(
         [tri.places, steps, LEVELS],
         names=["location", "steps_ahead", "quantile_level"],

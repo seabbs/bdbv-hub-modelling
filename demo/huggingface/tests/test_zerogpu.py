@@ -4,6 +4,7 @@ A real ZeroGPU host is not available here, so these check only how the app
 asks for the GPU.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -48,6 +49,28 @@ def test_zerogpu_is_asked_for_time_to_match_the_dates():
     assert out == "_quantiles 25 cuda fp32"
 
 
+def test_three_models_at_six_dates_ask_for_no_more_than_the_most():
+    import model
+
+    assert model.gpu_seconds("mini", [{}] * 9) == 55
+    assert model.gpu_seconds("mini", [{}] * 18) == model.MOST_SECONDS == 60
+
+
+def test_a_call_logs_its_time_and_nothing_of_the_data(monkeypatch, capfd):
+    import numpy as np
+
+    import model
+
+    monkeypatch.setattr(model, "pipeline", lambda size: size)
+    monkeypatch.setattr(
+        model, "_predict", lambda *_: [np.full((1, 2, 7), 987654.0)]
+    )
+    block = {"target": np.full((1, 5), 123456.0), "places": ["P1"]}
+    model._quantiles("tiny", [block] * 3, [2] * 3, [True] * 3)
+    said = capfd.readouterr().out
+    assert re.fullmatch(r"forecast 3 blocks, tiny: \d+\.\d\d s\n", said)
+
+
 def test_plain_cpu_ignores_an_installed_spaces_package():
     code = STAND_IN + "import os, model; print(asked, os.environ['DEVICE'])"
     assert run(code) == "[] cpu"
@@ -55,7 +78,7 @@ def test_plain_cpu_ignores_an_installed_spaces_package():
 
 def test_zerogpu_does_not_spend_gpu_time_on_starting():
     code = STAND_IN + (
-        "import app, model; model.forecast = None; app.build(); print('built')"
+        "import app, model; model.run = None; app.build(); print('built')"
     )
     assert run(code, SPACES_ZERO_GPU="true") == "built"
 
@@ -119,7 +142,7 @@ def test_zerogpu_opens_on_a_result_computed_before():
         STAND_IN
         + """
 import app, model
-model.forecast = app.baseline.forecast = None
+model.run = app.baseline.forecast = None
 page = app.build()
 text = str([b.value for b in page.blocks.values() if hasattr(b, "value")])
 print("98% (62 of 63)" in text, "computed earlier" in text)

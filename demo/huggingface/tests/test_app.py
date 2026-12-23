@@ -492,7 +492,7 @@ def test_a_failure_neither_shows_nor_logs_the_data(monkeypatch, caplog):
     def fail(*_):
         raise RuntimeError("secret-place 123")
 
-    monkeypatch.setattr(model, "forecast", fail)
+    monkeypatch.setattr(model, "run", fail)
     monkeypatch.setattr(app, "_SHARED", {})
     with caplog.at_level(logging.DEBUG):
         status = run()["status"]
@@ -515,7 +515,7 @@ def test_a_visitor_out_of_gpu_time_is_told_so(monkeypatch):
     def fail(*_):
         raise ZeroGPUQuotaExceeded("60s requested")
 
-    monkeypatch.setattr(model, "forecast", fail)
+    monkeypatch.setattr(model, "run", fail)
     monkeypatch.setattr(app, "_SHARED", {})
     assert "No GPU time left" in run()["status"]
 
@@ -528,7 +528,7 @@ def test_a_call_zerogpu_drops_twice_is_said_to_be_that(monkeypatch):
     def drop(*_, **__):
         raise ZeroGPUTaskException("worker")
 
-    monkeypatch.setattr(model, "forecast", drop)
+    monkeypatch.setattr(model, "run", drop)
     status = run()["status"]
     assert "The GPU was not available. Please press Run again." in status
     assert "issue" not in status

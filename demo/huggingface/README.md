@@ -76,7 +76,14 @@ Each model downloads when first used, about 140 MB for both sizes.
 
 Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.
 It also gives the weighted interval score on the log scale, as a ratio to that of a random walk nowcast (`randomwalknowcast` in the repository) for the same counts.
-Under Options, Chronos-3 before fine-tuning can be shown alone or beside our model.
+Under Options, each of three models can be shown alone or beside the others.
+
+| Model | In the repository |
+|---|---|
+| Chronos-3, complete data only | `foundation_zeroshot_complete` |
+| Chronos-3, with reporting delays | `foundation_zeroshot` |
+| Fine-tuned, with reporting delays | `foundation` |
+
 On the examples here our forecasts score better than the random walk nowcast in most cases, and our nowcasts mostly score worse.
 A few dates from one outbreak are a small check, not an overall measure of the model.
 
