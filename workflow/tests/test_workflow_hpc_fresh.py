@@ -100,6 +100,7 @@ def test_the_laptop_passes_fresh_to_the_submit_alone(monkeypatch):
     sent = []
     monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
     monkeypatch.setattr(
         hpc.subprocess,
         "run",

@@ -446,3 +446,23 @@ def test_a_second_launch_leaves_the_live_run_as_it_is(
     assert submitted() == (1, [])
     assert "7" in capsys.readouterr().err
     assert not (host / "new").exists()
+
+
+def test_a_second_launch_readies_nothing_on_the_host(
+    host, tmp_path, monkeypatch, capsys
+):
+    # The live run reads its worktree and the paper's files in it.
+    name = f"bdbv-controller-{compute.root_key(host / 'new')}"
+    _script(tmp_path / "bin" / "squeue", f"echo '7 {name}'")
+    readied = []
+    monkeypatch.setattr(hpc, "pushed_commit", readied.append)
+    monkeypatch.setattr(hpc.paperstage, "send_rounds", readied.append)
+    assert hpc.main(["train", "--ref", "main", "--root", "new"]) == 1
+    assert "controller 7" in capsys.readouterr().err
+    assert readied == []
+    monkeypatch.delenv("HOST_ROOT")
+    assert hpc.live_there("hpc", f"{host}/repo") == []
+
+
+def test_a_host_with_no_checkout_yet_has_no_live_run(host):
+    assert hpc.live_there("hpc", f"{host}/none") == []

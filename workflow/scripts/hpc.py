@@ -402,6 +402,9 @@ def submit(
     (`submit_once`).
     """
     host, path = cluster(localconfig.read())
+    if live := live_there(host, path):
+        print(said_live(live), file=sys.stderr)
+        return 0 if once else 1
     commit, url = pushed_commit(ref or "HEAD")
     ready = (
         worktree_command(path, commit)
@@ -431,6 +434,33 @@ def submit(
     return subprocess.run(
         ["ssh", host, f"bash -lc {shlex.quote(command)}"]
     ).returncode
+
+
+def said_live(jobs: Sequence[str]) -> str:
+    """Return why nothing is submitted beside this ROOT's controllers."""
+    return (
+        "not submitted: this ROOT's run is live, controller "
+        f"{' '.join(jobs)}. task workflow:status shows it; to start it "
+        "again, task workflow:stop first"
+    )
+
+
+def live_there(host: str, path: str) -> list[str]:
+    """Return the ids of the ROOT's controllers live on the host.
+
+    Asked before a submit readies anything there, as a live run reads its
+    worktree. Empty where the host does not answer or has no checkout
+    yet; `login_submit` looks again.
+    """
+    ask = on_slurm(
+        f"{jobs_shell('%i %j')}; printf '%s\\n' \"$jobs\" | "
+        f'awk \'$1 == "ours" && $3 ~ /^{JOB_PREFIX}-controller/ '
+        "{print $2}'"
+    )
+    got = subprocess.run(
+        on_cluster(host, path, ask), capture_output=True, text=True
+    )
+    return re.findall(r"^\d\S*$", got.stdout or "", re.M)
 
 
 ONCE = "SUBMIT_ONCE"
@@ -1147,12 +1177,7 @@ def login_submit(target: str) -> int:
         return 1
     if live := own_controllers():
         # Before anything is moved or cancelled: its jobs are the live run's.
-        print(
-            f"not submitted: this ROOT's run is live, controller "
-            f"{' '.join(live)}. task workflow:status shows it; to start it "
-            "again, task workflow:stop first",
-            file=sys.stderr,
-        )
+        print(said_live(live), file=sys.stderr)
         return 1
     os.environ.update(OFFLINE)
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
