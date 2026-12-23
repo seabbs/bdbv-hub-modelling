@@ -98,10 +98,17 @@ KEEP_SECONDS = 3600
 
 REPO = "https://github.com/seabbs/bdbv-hub-modelling"
 
-ABOUT = """
+OUR_MODELS = " and ".join(
+    f"[{name.lower()}](https://huggingface.co/{model.CHECKPOINTS[size].repo})"
+    for name, size in SIZES.items()
+)
+
+ABOUT = f"""
 # Nowcast a reporting triangle
 
 Estimate what recent counts will be once late reports are in, and forecast the weeks after, with a fine-tuned [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny). Research demo.
+
+Our models: {OUR_MODELS}. [Training data](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting). [Research project]({REPO}).
 """
 
 SUPPORT = """
@@ -280,6 +287,10 @@ HEAD = """
     const box = event.target;
     if (event.key === "Escape" && box.role === "combobox") box.blur();
   }, true);
+  // Hugging Face shows the page in a frame that grows to fit it.
+  if (window.self !== window.top) {
+    document.documentElement.style.setProperty("--screen", "760px");
+  }
   // The plot fills what the rest of the page leaves it.
   new ResizeObserver(() => window.dispatchEvent(new Event("resize")))
     .observe(document.documentElement);
@@ -309,7 +320,7 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
   overflow: visible;
 }
 #screen { display: flex; flex-flow: column nowrap; gap: 8px;
-  height: 100vh; min-height: 560px; padding: 12px 0 20px; }
+  height: var(--screen, 100vh); min-height: 560px; padding: 12px 0 20px; }
 #screen > * { flex: 0 0 auto; }
 #about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
 #about p { font-size: 14px; margin: 0; color: var(--muted); }
@@ -377,7 +388,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 .key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
   color: var(--ink); }
 .key em { color: var(--muted); font-style: normal; }
-#screen:has(.rows-4) { height: max(100vh, 860px); }
+#screen:has(.rows-4) { height: max(var(--screen, 100vh), 860px); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 #results table { font-size: 13px; border-collapse: collapse; margin: 0;
   color: var(--ink); }

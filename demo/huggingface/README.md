@@ -13,6 +13,8 @@ models:
   - seabbs/chronos-3-mini-nowcast
   - amazon/chronos-3-tiny
   - amazon/chronos-3-mini
+datasets:
+  - seabbs/simulated-outbreak-reporting
 preload_from_hub:
   - amazon/chronos-3-tiny config.json,model.safetensors 2e83f1493447bff4ff28c9e810298afca3d52273
   - amazon/chronos-3-mini config.json,model.safetensors 5cb6b99d5bc3d8c2817dd54045e683835aba4746
@@ -33,15 +35,6 @@ We fine-tuned Amazon's Chronos-3 on thousands of simulated outbreaks so it could
 Give it counts by event date and report date, and it estimates what recent counts will become (a nowcast) and where they are heading (a forecast), with no model to configure.
 
 This page runs the tiny and mini sizes, as LoRA adapters fine-tuned in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
-
-<video controls width="100%">
-  <source src="https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4" type="video/mp4">
-</video>
-
-The video shows the tiny size of three models in turn, then together.
-The first is Chronos-3 without fine-tuning, given only the complete counts.
-The second is the same model given the reporting triangle.
-The third is our fine-tuned model, given the reporting triangle.
 
 ## Limits
 
@@ -79,26 +72,12 @@ Later runs open in under a minute.
 On Linux, add `--torch-backend cpu` after `uvx`, or the first run also downloads GPU libraries, about 2.8 GB in all.
 Each model downloads when first used, about 140 MB for both sizes.
 
-## Update it
-
-The steps to move the demo to a new model are in the [workflow's README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#update-the-demo).
-
 ## Checks shown
 
 Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.
 It also gives the weighted interval score on the log scale, as a ratio to that of a random walk nowcast (`randomwalknowcast` in the repository) for the same counts.
-Under Options, each of three models can be shown alone or beside the others:
-
-| Model | Given | In the repository |
-|---|---|---|
-| Not fine-tuned, complete counts | the counts up to the last date judged 95% reported in every location | `foundation_zeroshot_complete` |
-| Not fine-tuned, reporting triangle | the counts so far, by reporting delay | `foundation_zeroshot` |
-| Fine-tuned, reporting triangle | the counts so far, by reporting delay | `foundation` |
-
-The first is not given the later counts or any delays, and forecasts every date after its last complete one.
-It is scored only on the dates it forecasts, which can be fewer than the other models'.
+Under Options, Chronos-3 before fine-tuning can be shown alone or beside our model.
 On the examples here our forecasts score better than the random walk nowcast in most cases, and our nowcasts mostly score worse.
-Without fine-tuning, giving the tiny model the reporting triangle improves its scores for the same dates on the simulated examples and makes them worse on the German ones.
 A few dates from one outbreak are a small check, not an overall measure of the model.
 
 ## Your data
