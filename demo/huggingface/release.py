@@ -174,7 +174,7 @@ def upload(folder: Path, *, really: bool) -> str:
     missing = [n for n in (*FILES, *MEDIA) if not (folder / n).is_file()]
     if missing:
         raise SystemExit(
-            f"{folder} lacks {', '.join(missing)}: build it with MEDIA=<folder>."
+            f"{folder} lacks {', '.join(missing)}: build it with MEDIA."
         )
     if found := problems(folder):
         raise SystemExit("\n".join(found))
