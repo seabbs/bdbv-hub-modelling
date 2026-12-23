@@ -11,8 +11,8 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "video"))
 
-import music  # noqa: E402
-import record  # noqa: E402
+import music
+import record
 
 
 class Clock:
