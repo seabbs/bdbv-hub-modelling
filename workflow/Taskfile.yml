@@ -369,13 +369,15 @@ tasks:
   # Starting and watching a run (workflow/README.md, "Where the run
   # lives"): each acts where the run lives, the host CLUSTER names in
   # config/local.env or this machine, and that host's COMPUTE picks how.
-  # LOCAL=1 acts on this machine's run whatever CLUSTER says.
+  # LOCAL=1 acts on this machine's run whatever CLUSTER says. ROOT=<folder>
+  # acts on the run under that folder there, whatever ROOT the host's
+  # config/local.env names; a name alone is under its home folder.
   train:
     dir: ..
     aliases: [submit]
-    desc: "Train every run of train_runs, in its order, where the run lives: on the host CLUSTER names, its checkout brought to this pushed commit, then the doctor, the data fetched and the run started (on Slurm the controller of TARGET, finetune by default, on two GPUs, SHARE=normal for one; elsewhere its coordinator); on this machine, the submit on Slurm, else TARGET's task. PARALLEL_RUNS=<n>, REF=, VARIANT=, FRESH=<run>[,<run>] trains those runs from step 0 (their training and checkpoints moved aside). One run: task workflow:<run>"
+    desc: "Train every run of train_runs, in its order, where the run lives: on the host CLUSTER names, its checkout brought to this pushed commit, then the doctor, the data fetched and the run started (on Slurm the controller of TARGET, finetune by default, on two GPUs, SHARE=normal for one; elsewhere its coordinator); on this machine, the submit on Slurm, else TARGET's task. PARALLEL_RUNS=<n>, REF= (a worktree of its own there), ROOT=<folder there>, VARIANT=, FRESH=<run>[,<run>] trains those runs from step 0 (their training and checkpoints moved aside). One run: task workflow:<run>"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py train --run "{{.RUN}}" --runs "{{.RUNS}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py train --run "{{.RUN}}" --runs "{{.RUNS}}" --target "{{.TARGET}}" --ref "{{.REF}}" --root "{{.ROOT}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"'
 
 
   # A run by its name in workflow/config.yaml's `runs`, such as
@@ -387,21 +389,21 @@ tasks:
     vars:
       NAME: "{{index .MATCH 0}}"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py train --run "{{.NAME}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py train --run "{{.NAME}}" --target "{{.TARGET}}" --ref "{{.REF}}" --root "{{.ROOT}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}" --fresh "{{.FRESH}}"'
 
 
   status:
     dir: ..
     desc: "The run where it lives: its controllers and jobs on Slurm, and each run's newest checkpoint, trainer stage, step and speed, and checkpoints scored"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py status'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py status --root "{{.ROOT}}"'
 
 
   dashboard:
     dir: ..
     desc: "Serve the dashboard's snapshot here on DASHBOARD_HOST:DASHBOARD_PORT, every run's (RUN= for one), kept current every 5 minutes: copied from the host CLUSTER names, or served from this machine's ROOT, written here while no run writes it; and this machine's hub reports at /hub/"
     cmds:
-      - python3 workflow/scripts/hpc.py dashboard --run "{{.RUN}}"
+      - python3 workflow/scripts/hpc.py dashboard --run "{{.RUN}}" --root "{{.ROOT}}"
 
 
   dashboard-write:
@@ -409,7 +411,7 @@ tasks:
     aliases: [dashboard-snapshot, dashboard-static]
     desc: "Write the dashboard's snapshot once where the run lives (<DASHBOARD_ROOT>/reports/dashboard-snapshot/, or dashboard-snapshot-<RUN>/ for one run), as a run does every 5 minutes"
     cmds:
-      - python3 workflow/scripts/hpc.py dashboard-write --run "{{.RUN}}"
+      - python3 workflow/scripts/hpc.py dashboard-write --run "{{.RUN}}" --root "{{.ROOT}}"
 
 
   dashboard-publish:
@@ -423,21 +425,21 @@ tasks:
     dir: ..
     desc: "The run's newest controller log and RUN's newest trainer log (any run's when unset), LINES (40) of each, where the run lives"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py logs --run "{{.RUN}}" --lines {{.LINES | default "40"}}'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py logs --run "{{.RUN}}" --root "{{.ROOT}}" --lines {{.LINES | default "40"}}'
 
 
   stop:
     dir: ..
     desc: "Stop the run's controller where it lives: on Slurm the controller (VARIANT= for one variant's) and its scoring jobs, the sims and trainers running on, or with ALL=1 every job of its ROOT, sims and trainers too (a trainer resumes from its last saved state); elsewhere the coordinator, after its running tick"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py stop{{if eq (.ALL | default "0") "1"}} --all{{end}} --variant "{{.VARIANT}}"'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py stop{{if eq (.ALL | default "0") "1"}} --all{{end}} --variant "{{.VARIANT}}" --root "{{.ROOT}}"'
 
 
   results:
     dir: ..
     desc: "Bring the run home from the host CLUSTER names: copy what it keeps (checkpoints, scores, reports and the rounds' simulations but the test round's) into this machine's ROOT with their times, as that host lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; with the run here, says where it keeps them"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py results --run "{{.RUN}}"'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py results --run "{{.RUN}}" --root "{{.ROOT}}"'
 
 
   setup:
