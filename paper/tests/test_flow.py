@@ -755,17 +755,12 @@ def test_each_paper_run_has_a_progress_figure_from_its_own_tables(
     assert "realdata" in runs
     for run in runs:
         files = flow.progress_files(run)
-        # Simulated runs' checkpoints are also scored on their validation
-        # simulations; the real-data run has none.
+        # A real-data run has its losses alone: it trains on the German
+        # development half and BDBV, and has no validation simulations.
         real = run.startswith("realdata")
-        validation = set() if real else {"validation"}
-        assert set(files) == {
-            "loss",
-            "seven_day",
-            "bdbv",
-            "horizons",
-            *validation,
-        }
+        assert flow.is_real(run) == real
+        scores = {"seven_day", "bdbv", "horizons", "validation"}
+        assert set(files) == {"loss"} | (set() if real else scores)
         assert all(f"/runs/{run}/reports/" in f for f in files.values())
     outputs = flow.outputs(SimpleNamespace(mode="development", study=""))
     assert flow.progress_figure("development", runs[0]) in outputs

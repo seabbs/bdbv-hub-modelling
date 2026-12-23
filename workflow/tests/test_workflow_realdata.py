@@ -116,7 +116,7 @@ def test_the_real_trainer_takes_the_configured_validation_split(
     assert "--held-out-dates" not in opts
 
 
-def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
+def test_one_target_cuts_trains_selects_and_publishes(tmp_path):
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nRUNS=realdata\n"
     )
@@ -126,10 +126,9 @@ def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
     assert jobs["realdata_blocks_bdbv"] == 1
     assert jobs["realdata_blocks_sierra_leone"] == 1
     assert jobs["train_real"] == len(prefixes)
-    # Scored on the German development half as every run's checkpoints.
-    assert jobs["score_run_germany"] == len(prefixes)
-    assert jobs["run_table"] == 1
-    assert jobs["german_report"] == 1
+    # It trains on the German development half, so nothing scores it there.
+    for rule in ("score_run_germany", "run_table", "german_report"):
+        assert rule not in jobs
     # The reported checkpoint, its lowest validation loss, is chosen once
     # every checkpoint is saved; it is released once chosen.
     assert jobs["select_checkpoint"] == 1
