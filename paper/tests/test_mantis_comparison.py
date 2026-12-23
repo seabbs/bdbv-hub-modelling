@@ -65,6 +65,13 @@ def test_the_markdown_table_has_a_row_for_each_model(script):
     assert lines[2].startswith("| Random walk nowcast | Triangle | 1.00")
 
 
+def test_a_model_a_study_lacks_has_an_empty_cell(script):
+    ebola = [_scores(m, [2.0]) for m in script.names()[:2]]
+    germany = _scores(script.names()[0], [2.0]).assign(study="germany")
+    text = script.markdown(script.table(pd.concat([*ebola, germany])))
+    assert text.splitlines()[-1].endswith("1.00 / 1.00 |  |")
+
+
 def test_no_forecasts_leave_a_note_in_place_of_the_table(
     script, tmp_path, monkeypatch
 ):

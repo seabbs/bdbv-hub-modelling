@@ -1574,10 +1574,12 @@ In places with almost no cases, or whose cases restart after falling to zero, Ma
 **Results.**
 @tbl-mantis2 gives the scores.
 On development data, further training did not consistently improve or degrade Chronos-2 for this task.
-On complete data, Mantis 2 scored worse than Chronos-2 on the log scale on the Ebola hub and for Germany as a whole, similarly for the German age groups and the simulated outbreaks' national series, and better for the German states and the simulated outbreaks' strata.
+On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub, for Germany as a whole and for the nested strata of the simulated outbreaks, similarly for the German age groups and the simulated outbreaks' national series, and better for the German states and the simulated outbreaks' first level of strata.
 Given the delays, it scored better than Chronos-2 in every study and at every level.
 The delays did not consistently improve Mantis 2 over complete data, which we expected, as it was not trained on them.
-Our fine-tuned Chronos-3 base [scored better than / matched] every zero-shot model and Mantis 2 on the log scale.
+Our fine-tuned Chronos-3 base scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level.
+It scored better than the random walk nowcast on the Ebola hub and the nested strata of the simulated outbreaks, and similarly or worse elsewhere.
+Fine-tuned tiny and mini did less well, and for the country on the Ebola hub they scored worse than the same sizes zero-shot.
 Results on test data are to be added.
 
 These scores say little about how Mantis 2 forecasts on its own task, over longer horizons and from settled data, which its authors evaluate.

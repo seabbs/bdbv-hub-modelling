@@ -409,6 +409,9 @@ def markdown(scores: pd.DataFrame, part: str = "all") -> str:
         base, _, given = name.rpartition("_")
         cells = [LABELS[base or name], (given if base else "triangle").title()]
         for study, level in columns:
+            if (study, level, name) not in ratios.index:
+                cells.append("")
+                continue
             row = ratios.loc[(study, level, name)]
             cells.append(f"{_ratio(row.rel_log_wis)} / {_ratio(row.rel_wis)}")
         lines.append("| " + " | ".join(cells) + " |")
