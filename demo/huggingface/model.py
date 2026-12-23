@@ -82,6 +82,20 @@ CHECKPOINTS = checkpoints.PUBLISHED
 """Each size's adapter on the Hugging Face Hub, at one commit."""
 
 
+def _placed(load: Callable[[], Any]) -> Any:
+    """Load a pipeline onto the device, by way of the CPU on ZeroGPU.
+
+    Its card is lent for each call alone, so weights cannot be read straight
+    onto it. `spaces` keeps a model moved there until a call.
+    """
+    device = os.environ["DEVICE"]
+    with checkpoints._settings("cpu" if ZERO else device):
+        loaded = load()
+    if ZERO:
+        loaded.model.to(device)
+    return loaded
+
+
 @cache
 def pipeline(size: str) -> Any:
     """Return a size's fine-tuned pipeline, loaded once and checked.
@@ -90,8 +104,7 @@ def pipeline(size: str) -> Any:
     of the negated series and makes the medians too low.
     """
     found = checkpoints.load(size)
-    with checkpoints._settings(os.environ["DEVICE"]):
-        loaded = checkpoints._pipeline(found.checkpoint)
+    loaded = _placed(lambda: checkpoints._pipeline(found.checkpoint))
     loaded.options = replace(loaded.options, symmetric_averaging=False)
     return loaded
 
@@ -103,8 +116,7 @@ def base_pipeline(size: str) -> Any:
     As the repository's `foundation_zeroshot`: the block the fine-tuned
     model is given, forecast at upstream's own options.
     """
-    with checkpoints._settings(os.environ["DEVICE"]):
-        return chronos3.load(chronos3.weights_of(size=size))
+    return _placed(lambda: chronos3.load(chronos3.weights_of(size=size)))
 
 
 def gpu_seconds(size: str, blocks: Sequence[Any], *_: Any) -> int:

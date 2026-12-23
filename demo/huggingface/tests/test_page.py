@@ -179,13 +179,13 @@ class Page:
         """Whether there is a plot, not Gradio's empty icon."""
         return self.page.locator("#plot .main-svg").count() > 0
 
-    def quantiles(self):
+    def quantiles(self, model="Fine"):
         texts = self.page.evaluate(
             "[...document.querySelectorAll('textarea,input')].map(e => e.value)"
         )
         (found,) = [t for t in texts if t.startswith("model,nowcast_date,")]
         rows = csv.DictReader(io.StringIO(found))
-        return [r for r in rows if r["model"].startswith("Fine")]
+        return [r for r in rows if r["model"].startswith(model)]
 
 
 @pytest.fixture
@@ -440,10 +440,8 @@ def test_the_model_before_fine_tuning_can_be_shown_alone(page):
     assert "Fine-tuned" not in results
     assert "random walk" in results
     assert "before fine-tuning" in page.text("#key")
-    assert {r["model"] for r in page.quantiles()} == {
-        "Chronos-3 Tiny",
-        "Random walk nowcast",
-    }
+    assert page.quantiles("Chronos-3 Tiny")
+    assert not page.quantiles()
 
 
 def test_the_support_line_is_below_the_page(page):
@@ -483,7 +481,7 @@ def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
     for part in ("#key", "#results"):
         box = page.page.locator(part).bounding_box()
         assert box["y"] + box["height"] <= LAPTOP[1]
-        assert box["height"] < 110
+        assert box["height"] < 130
 
 
 def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):

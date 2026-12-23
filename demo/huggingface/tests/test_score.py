@@ -133,7 +133,7 @@ def test_the_strip_names_the_other_model_only_when_it_ran():
     # Each model has rows of its own, with its own score.
     assert both.count("Fine-tuned") == both.count("Before fine-tuning") == 2
     assert both.count("1.00") == 4
-    assert both.count("<th scope=\"col\">") == 4
+    assert both.count('<th scope="col">') == 4
 
 
 @pytest.mark.parametrize(

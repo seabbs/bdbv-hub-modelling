@@ -27,9 +27,12 @@ tags:
 
 # Nowcast a reporting triangle
 
-Recent counts of cases look low because reports are still coming in.
-This Space estimates what they will be once the reports are in (a nowcast) and goes on past the last report (a forecast).
-It uses Amazon's Chronos-3 (tiny and mini) with LoRA adapters fine-tuned on simulated outbreaks in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
+**Surveillance expertise, built into a forecasting model.**
+The most recent counts in an outbreak are almost always too low, because reports take time to arrive.
+We fine-tuned Amazon's Chronos-3 on thousands of simulated outbreaks so it could learn how surveillance data behave.
+Give it counts by event date and report date, and it estimates what recent counts will become (a nowcast) and where they are heading (a forecast), with no model to configure.
+
+This page runs the tiny and mini sizes, as LoRA adapters fine-tuned in [seabbs/bdbv-hub-modelling](https://github.com/seabbs/bdbv-hub-modelling).
 
 ## Limits
 
@@ -71,7 +74,8 @@ Each model downloads when first used, about 140 MB for both sizes.
 
 Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.
 It also gives the weighted interval score on the log scale, as a ratio to that of a random walk nowcast (`randomwalknowcast` in the repository) for the same counts.
-Under Options the same can be asked for Chronos-3 before fine-tuning.
+Under Options, Chronos-3 before fine-tuning can be shown alone or beside our model.
+On the examples here our forecasts score better than the random walk nowcast in most cases, and our nowcasts mostly score worse.
 A few dates from one outbreak are a small check, not an overall measure of the model.
 
 ## Your data
@@ -88,3 +92,7 @@ The files `examples/simulated-*.csv` are simulated outbreaks that were not used 
 The rows were cut to those dates and put in the demo's columns.
 The colours are the Blue_Pitta palette of the R package [birdcolors](https://cran.r-project.org/package=birdcolors) by Ben Tonelli and Casey Youngflesh, under the MIT licence.
 The code is under the MIT licence, and the models are under Apache-2.0.
+
+## Support
+
+**Support this project.** This work is limited by compute and capacity. We would like to hear from organisations with either, especially those training foundation models, who want to collaborate on work of this kind. Get in touch: [contact@samabbott.co.uk](mailto:contact@samabbott.co.uk).
