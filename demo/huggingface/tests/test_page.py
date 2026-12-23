@@ -621,3 +621,34 @@ def test_nothing_of_the_data_is_left_on_disk_or_in_the_log(page, files, server):
     for path in folder.rglob("*"):
         if path.is_file():
             assert MARK.encode() not in path.read_bytes(), path
+
+
+def test_nothing_of_a_visit_is_left_in_memory_after_it(browser, files):
+    demo = app.build()
+    port = free_port()
+    demo.launch(
+        server_port=port, prevent_thread_lock=True, quiet=True, ssr_mode=False
+    )
+    held = demo.state_holder.session_data
+    try:
+        page = Page(browser, f"http://127.0.0.1:{port}")
+        page.press("Use your own data")
+        text = (files / "new.csv").read_text()
+        page.page.locator("#csv-text textarea").evaluate(
+            "(e, text) => { e.value = text;"
+            " e.dispatchEvent(new Event('input', {bubbles: true})); }",
+            text,
+        )
+        page.press("Use pasted data")
+        time.sleep(1)
+        page.settle()
+        assert MARK in str([s.config_values for s in held.values()])
+        page.page.goto("about:blank")
+        page.page.close()
+        for _ in range(60):
+            if MARK not in str([s.config_values for s in held.values()]):
+                break
+            time.sleep(1)
+        assert not held
+    finally:
+        demo.close()

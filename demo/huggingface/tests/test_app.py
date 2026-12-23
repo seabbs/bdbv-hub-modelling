@@ -184,6 +184,21 @@ def test_a_date_the_simple_model_cannot_run_is_left_out_and_said(
     assert "could not run for 1 of the 3 dates" in out["detail"]
 
 
+def test_a_visit_unused_for_an_hour_is_forgotten():
+    from datetime import datetime, timedelta
+
+    from gradio.state_holder import StateHolder
+
+    holder = StateHolder()
+    now = datetime(2026, 1, 1, 12)
+    for name, minutes in (("old", 61), ("new", 59)):
+        holder.session_data[name] = object()
+        holder.time_last_used[name] = now - timedelta(minutes=minutes)
+    app.forget(holder, now)
+    assert list(holder.session_data) == ["new"]
+    assert list(holder.time_last_used) == ["new"]
+
+
 @pytest.mark.usefixtures("ran")
 def test_totals_give_the_same_as_new_counts():
     want, got = run(), run(counts=app.TOTAL)
