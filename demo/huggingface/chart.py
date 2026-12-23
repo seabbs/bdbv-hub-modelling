@@ -11,6 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from score import NAMES
 from triangle import ONE_PLACE, Triangle, said
 
 BLUE_PITTA = (
@@ -22,11 +23,20 @@ Benjamin Tonelli). Of its palettes, the one whose two main hues hold apart
 best with every common colour blindness."""
 
 NOWCAST, _, FORECAST, ALERT, BEFORE, INK = BLUE_PITTA
+COMPLETE = "#B0479B"
 MUTED, GRID, LINE, SURFACE = "#5b606b", "#eceef1", "#c9ccd3", "#ffffff"
 SO_FAR = "#777c87"
 """The page's colours, all here. The counts and the random walk nowcast are
 neutral, told apart by their marks. `BEFORE` is Chronos-3 before fine-tuning,
-whose medians are dotted, as brown and orange can look alike."""
+whose medians are dotted, as brown and orange can look alike. `COMPLETE` is it
+given complete counts alone, a purple that holds apart from the others."""
+
+UNTUNED = {
+    "complete": ("complete: ", COMPLETE, "dashdot", "7 2 2 2"),
+    "base": ("before: ", BEFORE, "dot", "2 3"),
+}
+"""How Chronos-3 as published is drawn, by its input: the tag of its traces,
+its colour, and its line's dash in the plot and in the key."""
 
 KINDS = {"nowcast": NOWCAST, "forecast": FORECAST}
 OTHERS = {"simple": ("Random walk nowcast", "dash")}
@@ -80,13 +90,13 @@ def _run(
     wide: pd.DataFrame,
     one: bool,
     at: dict,
-    before: bool = False,
+    model: str = "ours",
 ) -> None:
     """Draw one nowcast date's nowcast and forecast on a panel.
 
-    `before` draws them as Chronos-3's before fine-tuning.
+    `model` is whose they are, a key of `NAMES`.
     """
-    tag = "before: " if before else ""
+    tag, own, dash, _ = UNTUNED.get(model, ("", "", "solid", ""))
     last = tri.dates[-1]
     wide = wide[_unsettled(tri, wide.index)]
     parts = {
@@ -98,7 +108,7 @@ def _run(
     wide_alpha = 0.16 if one else 0.1
     bands = ((0.05, 0.95, wide_alpha), (0.25, 0.75, 0.3))
     for kind, part in parts.items():
-        colour = BEFORE if before else KINDS[kind]
+        colour = own or KINDS[kind]
         for low, high, alpha in bands if one else bands[:1]:
             figure.add_scatter(
                 x=part.index.append(part.index[::-1]),
@@ -114,8 +124,8 @@ def _run(
         # The nowcast date itself is the nowcast's to describe.
         told = part.index != last if kind == "forecast" else part.index <= last
         name = kind.capitalize()
-        if before:
-            name = f"Before fine-tuning, {kind}"
+        if own:
+            name = f"{NAMES[model]}, {kind}"
         if not one:
             name += f" from {said(tri.cutoff, short=True)}"
         figure.add_scatter(
@@ -125,7 +135,7 @@ def _run(
             line={
                 "color": colour,
                 "width": 2,
-                "dash": "dot" if before else "solid",
+                "dash": dash,
             },
             customdata=[
                 f"{name}: {q[0.5]:,.0f} (90% interval "
@@ -186,15 +196,15 @@ def draw(
     tables : sequence of pandas.DataFrame or None
         `model.forecast`'s output for each, None before a run.
     others : dict, optional
-        Other models' output to draw: `simple`'s medians, and `base`, for
-        Chronos-3 before fine-tuning, with its bands.
+        Other models' output to draw: `simple`'s medians, and those of
+        `UNTUNED`, with their bands.
     narrow : bool
         Whether the panels go one under another, as on a phone.
     main : str
-        Whose output `tables` is: `ours`, or `base`.
+        Whose output `tables` is, a key of `NAMES`.
     """
     others = dict(others or {})
-    base = others.pop("base", None)
+    layers = [(others.pop(k), k, False) for k in UNTUNED if k in others]
     one = len(tris) == 1
     newest = tris[-1]
     places = newest.places
@@ -227,14 +237,12 @@ def draw(
             figure.add_vline(
                 x=tri.dates[-1], line={"color": MUTED, "width": 1}, **at
             )
-        layers = [(base, True, False)] if base else []
-        layers.append((tables, main == "base", one))
-        for runs, before, inner in layers:
+        for runs, model, inner in [*layers, (tables, main, one)]:
             for tri, table in zip(tris, runs, strict=True):
                 if table is None or place not in tri.places:
                     continue
                 wide = _wide(table, place)
-                _run(figure, tri, wide, inner, at, before)
+                _run(figure, tri, wide, inner, at, model)
                 top.append(wide.loc[_unsettled(tri, wide.index), 0.95].max())
         for key, runs in others.items():
             name, dash = OTHERS[key]
@@ -336,9 +344,14 @@ def key(one: bool, others: Sequence[str] = (), main: str = "ours") -> str:
             f"{dash}/>"
         )
 
-    dots = band(BEFORE, ' stroke-dasharray="2 3"')
+    untuned = {
+        k: band(colour, f' stroke-dasharray="{dash}"')
+        for k, (_, colour, _, dash) in UNTUNED.items()
+    }
     what = "median, 50% and 90%" if one else "median and 90%"
     plural = "s" if one else ""
+    beside = set(others) & set(UNTUNED)
+    ours = f"{NAMES['ours']}, nowcast" if beside else "Nowcast"
     items = [
         (
             f'<path d="M0 7H22" stroke="{INK}"/>'
@@ -350,15 +363,15 @@ def key(one: bool, others: Sequence[str] = (), main: str = "ours") -> str:
             f'stroke="{SO_FAR}" stroke-width="1.5"/>',
             "Reported by the nowcast date",
         ),
+        *((untuned[k], NAMES[k]) for k in UNTUNED if k in others),
         *(
-            [(dots, f"Chronos-3 before fine-tuning, {what} interval{plural}")]
-            if main == "base"
+            [(untuned[main], f"{NAMES[main]}, {what} interval{plural}")]
+            if main in UNTUNED
             else [
-                (band(NOWCAST), f"Nowcast, {what} interval{plural}"),
+                (band(NOWCAST), f"{ours}, {what} interval{plural}"),
                 (band(FORECAST), "Forecast"),
             ]
         ),
-        *([(dots, "Chronos-3 before fine-tuning")] if "base" in others else []),
         (
             f'<path d="M11 0V14" stroke="{MUTED}"/>',
             "Nowcast date",

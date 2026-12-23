@@ -93,7 +93,7 @@ set-resources:
   # partitions' 3-day limit, and ends a part before it at a checkpoint
   # (flowlib.trainrun); the next part resumes.
   - train_run:runtime=4320
-  - train_real:runtime=360
+  - train_real:runtime=1440
   - real_training_blocks:runtime=120
   - realdata_blocks_germany:runtime=120
   - realdata_blocks_bdbv:runtime=120

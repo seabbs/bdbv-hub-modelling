@@ -63,10 +63,10 @@ def test_the_space_readme_links_the_video():
     assert VIDEO in (ROOT / "demo/huggingface/README.md").read_text()
 
 
-def test_the_readme_says_what_the_animation_shows_and_the_wider_scores():
+def test_the_readme_says_what_the_animation_shows_without_scores():
     above = (ROOT / "README.md").read_text().partition("## Quick links")[0]
     caption = above.partition(LOOP)[2]
     assert "one simulated outbreak" in caption
     assert "one nowcast date" in caption
-    for score in ("1.36", "0.71", "2.76", "2.61"):
-        assert score in caption
+    assert "|" not in caption
+    assert not re.search(r"\bscores?\b", caption)

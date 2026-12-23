@@ -23,12 +23,10 @@ On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU l
 From a clone, `task demo` does the same.
 The [tiny](https://huggingface.co/seabbs/chronos-3-tiny-nowcast) and [mini](https://huggingface.co/seabbs/chronos-3-mini-nowcast) models and the [simulated outbreaks](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting) are on the Hugging Face Hub.
 
-[![Animation of the demo on a simulated outbreak. Recent counts look low because reports arrive late. Chronos-3 before fine-tuning forecasts too high from 7 June 2026. The fine-tuned tiny model is closer to the final counts, though a random walk nowcast still scores better on the nowcast.](assets/demo/nowcast-demo-loop.gif)](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4)
+[![Animation of the demo on a simulated outbreak. Recent counts look low because reports arrive late. From 7 June 2026, Chronos-3 forecasts far too high when given only the complete counts, and less so when given the reporting triangle. The fine-tuned tiny model is closest to the final counts, though a random walk nowcast still scores better on the nowcast.](assets/demo/nowcast-demo-loop.gif)](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4)
 
-The animation shows the tiny model on one simulated outbreak and one nowcast date, chosen as an example.
+The animation shows the tiny size of three models on one simulated outbreak and one nowcast date, chosen as an example.
 It links to the [full video](https://huggingface.co/spaces/seabbs/chronos-3-nowcast/resolve/main/media/nowcast-demo.mp4).
-Over the three dates the demo opens on for this outbreak, the model scores 1.36 for nowcasts and 0.71 for forecasts, relative to a random walk nowcast (below 1 is better).
-Chronos-3 before fine-tuning scores 2.76 and 2.61.
 
 ## Quick links
 
@@ -93,7 +91,7 @@ task --list-all                                 # every task
 |---|---|
 | Run the tests and checks | `task test` and `task lint` |
 | Try the models | the [Getting started](https://samabbott.co.uk/bdbv-hub-modelling/getting-started/) page |
-| Simulate, fine-tune and score | `task workflow:all`, see the [workflow](workflow/README.md) |
+| Go from training to the paper | `task workflow:all`, see the [workflow](workflow/README.md#from-training-to-the-paper) |
 | Render the paper | `task paper`, see the [paper](paper/README.md) |
 | Start and watch a run on the HPC | `task workflow:<run>`, `task workflow:status`, `task workflow:dashboard` |
 

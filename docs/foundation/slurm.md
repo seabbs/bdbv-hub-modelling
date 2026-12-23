@@ -13,6 +13,16 @@ You need ssh access to the login node, and `git`, [uv](https://docs.astral.sh/uv
 From the laptop, at a pushed commit, once the cluster is set up (steps 1 and 2):
 
 ```sh
+task workflow:all                       # start every run, wait for it, bring it home and build the development paper
+```
+
+This one command goes from training to the paper.
+Interrupt it at any time: the run on the cluster goes on, and calling it again picks up from there.
+It never submits beside a live run of the same `ROOT`.
+A failed or stopped run is reported and not submitted again unless you add `RESTART=1`.
+Each step has its own task too:
+
+```sh
 task workflow:tiny-finetuned            # start tiny: bring the checkout to this commit, run the doctor, submit on two GPUs
 task workflow:finetuned                 # start base the same way
 task workflow:train                     # start every run of train_runs, one after another in its order
@@ -175,7 +185,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 
 | Job | Asks for | Partition |
 |---|---|---|
-| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned (`hpc.py controller`) | 1 core, 8 GB, 7 days | the site's default |
+| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned, and records how it ended in `<ROOT>/logs/controller-state.json` (`hpc.py controller`) | 1 core, 8 GB, 14 days or the CPU partitions' shortest limit (7 days without `SLURM_PARTITIONS`) | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
 | Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once, from when its first segment's batches exist; it streams the later ones as they land | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
 | Wait for each checkpoint (`await_segment`), from when its segment's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |
