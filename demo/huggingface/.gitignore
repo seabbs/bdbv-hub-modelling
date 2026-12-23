@@ -1,5 +1,5 @@
 # Gradio writes one for a module that defines a component.
 *.pyi
-# Written by `uvx --from ./demo/huggingface`.
+# Written by `uvx -p 3.12 --from ./demo/huggingface`.
 build/
 *.egg-info/

@@ -51,7 +51,7 @@ The demo is a web page that nowcasts and forecasts example data or your own repo
 It runs on your own computer and needs only [uv](https://docs.astral.sh/uv/getting-started/installation/), with no clone and no GPU:
 
 ```sh
-uvx --torch-backend cpu --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
 ```
 
 From a clone, `task demo` does the same.

@@ -45,7 +45,7 @@ You do not need a GPU.
 Without cloning anything:
 
 ```sh
-uvx --torch-backend cpu --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
+uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
 ```
 
 From a clone of the repository, with [Task](https://taskfile.dev/):
@@ -57,11 +57,12 @@ task demo
 From a clone with uv alone:
 
 ```sh
-uvx --torch-backend cpu --from ./demo/huggingface nowcast-demo
+uvx -p 3.12 --from ./demo/huggingface nowcast-demo
 ```
 
 Each opens the page in your browser, and prints its address.
 Press Ctrl+C to stop it.
+On Linux, add `--torch-backend cpu` after `uvx`, or it also downloads the much larger GPU libraries.
 Each model downloads when first used, about 140 MB for both.
 
 ## Checks shown

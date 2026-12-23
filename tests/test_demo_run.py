@@ -14,6 +14,8 @@ def test_each_page_gives_the_same_command_without_a_clone():
     ]
     assert found[0]
     assert found == [found[0]] * len(PAGES)
+    # torch has no build for the newest Python, which uv would pick.
+    assert "-p 3.12" in found[0][0]
     folder = re.search(r"#subdirectory=([\w/]+)", found[0][0])[1]
     assert (ROOT / folder / "pyproject.toml").is_file()
 
