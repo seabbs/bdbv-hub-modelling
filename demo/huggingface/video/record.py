@@ -4,7 +4,7 @@
 
 Serves the page, drives it in Chromium and writes `nowcast-demo.mp4`,
 `nowcast-demo-loop.gif` and `nowcast-demo-still.png`. Every frame is a
-screenshot of the page: the pointer and captions are drawn on after, and
+screenshot of the page: the pointer and captions are added after, and
 waits for the models are cut. Read the captions against the new scores,
 which it prints, before using a recording: they say what the plots show.
 """
@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import imageio_ffmpeg
+import segno
 from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import Locator, Page, sync_playwright
 
@@ -29,9 +30,16 @@ from score import NAMES
 NAME = "nowcast-demo"
 PORT = "7893"
 FPS = 30
-SCALE = 1.5
-WIDTH, HEIGHT = 1280, 664
+SCALE = 1.25
+WIDTH, HEIGHT = 1536, 796
 FRAME = (1920, 1080)
+BAND = 85
+"""Height of the captions' band, above the page."""
+
+SCREEN = 664
+"""Height of the page's first screen, in its own pixels. It ends above the
+bottom 15% of the frame, which a player's controls can cover."""
+
 DARK = "#070708"
 ARROW = ((0, 0), (0, 17), (4, 13.2), (6.6, 19.4), (9.4, 18.2), (6.8, 12.2))
 OPENING = (
@@ -40,10 +48,12 @@ OPENING = (
 )
 LOW = "Recent counts look low (diamonds) because reports arrive late"
 COMPLETE, TRIANGLE, OURS = NAMES.values()
-FIRST = "1. Chronos-3 given only the complete counts, not fine-tuned (purple)"
-SECOND = "2. Give it the reporting triangle, still not fine-tuned (brown)"
+FIRST = "1. Chronos-3, complete data only (purple)"
+SECOND = "2. Chronos-3, with reporting delays (brown)"
 ASK = "3. What if we fine-tune it on simulated outbreaks?"
-THIRD = "Fine-tuned: blue is the nowcast, orange the forecast"
+THIRD = "Fine-tuned, with reporting delays: nowcast (blue), forecast (orange)"
+ALL = "All three on the same dates. Black: the final counts"
+ADDRESS = "huggingface.co/spaces/seabbs/chronos-3-nowcast"
 BUSY = """() => document.querySelector("#results").innerText.includes("…")
   || !!document.querySelector(".busy, .stale, .said.bad")"""
 
@@ -56,6 +66,17 @@ def font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
         return ImageFont.load_default(size)
 
 
+def captioned(image: Image.Image, text: str) -> Image.Image:
+    """Return a view of the page below a band with a caption."""
+    full = Image.new("RGB", (image.width, image.height + BAND), DARK)
+    full.paste(image, (0, BAND))
+    at = (image.width / 2, BAND / 2)
+    ImageDraw.Draw(full).text(
+        at, text, font=font(40), fill="white", anchor="mm"
+    )
+    return full
+
+
 class Film:
     """A page being recorded."""
 
@@ -64,10 +85,10 @@ class Film:
         self.out = out
         self.pointer = (640.0, 420.0)
         self.caption = ""
+        self.still: Image.Image
         self.owed = 0.0
         self.frames = 0
         self.cut = 0.0
-        self.font = font(38)
         command = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error"]
         command += ["-f", "rawvideo", "-pix_fmt", "rgb24"]
         command += ["-s", f"{FRAME[0]}x{FRAME[1]}", "-r", str(FPS), "-i", "-"]
@@ -87,15 +108,19 @@ class Film:
         """Return the page as it is."""
         return Image.open(io.BytesIO(self.page.screenshot())).convert("RGB")
 
+    def view(self) -> Image.Image:
+        """Return the page's first screen, from its controls down."""
+        box = self.page.locator("#bar").bounding_box()
+        assert box is not None
+        top, end = int(box["y"] * SCALE), int(SCREEN * SCALE)
+        return self.shot().crop((0, top, FRAME[0], end))
+
     def frame(self, image: Image.Image, press: float = 0) -> None:
         """Add a frame of the page, with the caption and pointer."""
-        full = Image.new("RGB", FRAME, DARK)
-        full.paste(image, (0, 0))
+        full = captioned(image, self.caption)
         draw = ImageDraw.Draw(full, "RGBA")
-        draw.text(
-            (960, 1038), self.caption, font=self.font, fill="white", anchor="mm"
-        )
         x, y = (v * SCALE for v in self.pointer)
+        y += BAND
         if press:
             r = 14 + 26 * press
             faint = (45, 67, 171, int(130 * (1 - press)))
@@ -221,6 +246,31 @@ def card(film: Film, seconds: float) -> None:
         film.write(image)
 
 
+def closing() -> Image.Image:
+    """Return the last card: where to try the demo, with its QR code.
+
+    It is all in the middle half, clear of a phone player's controls.
+    """
+    image = Image.new("RGB", FRAME, DARK)
+    draw = ImageDraw.Draw(image)
+    for y, size, fill, line in (
+        (345, 58, "white", "Try the demo, or download"),
+        (415, 58, "white", "the model and use it yourself"),
+        (512, 46, "white", ADDRESS),
+        (585, 40, "white", "We are still improving it."),
+        (685, 34, "#c9ccd3", "Building general-purpose foundation models?"),
+        (733, 34, "#c9ccd3", "We would love to hear from you."),
+    ):
+        draw.text((120, y), line, font=font(size), fill=fill, anchor="lm")
+    code = io.BytesIO()
+    # Four light modules on each side, the whole quiet zone.
+    made = segno.make(f"https://{ADDRESS}", error="m", micro=False)
+    made.save(code, kind="png", scale=11, border=4, dark=DARK, light="white")
+    shown = Image.open(code).convert("RGB")
+    image.paste(shown, (1800 - shown.width, 540 - shown.height // 2))
+    return image
+
+
 def swap(film: Film, on: Sequence[str], off: Sequence[str]) -> None:
     """Tick and untick models under Options, and wait for the results."""
     film.button("Options")
@@ -250,7 +300,7 @@ def story(film: Film) -> dict[str, Image.Image]:
     time.sleep(1.2)
 
     card(film, 3.4)
-    kept = {"complete": film.shot()}
+    kept = {"complete": film.view()}
     film.say(LOW, 3.2)
     film.say(FIRST, 3.8)
     film.say("Its scores against a random walk nowcast: below 1 is better")
@@ -258,18 +308,19 @@ def story(film: Film) -> dict[str, Image.Image]:
     film.scores(2.4)
     film.say(SECOND)
     swap(film, [TRIANGLE], [COMPLETE])
-    kept["triangle"] = film.shot()
+    kept["triangle"] = film.view()
     film.show()
     film.scores(2.4)
     film.say(ASK)
     swap(film, [OURS], [TRIANGLE])
-    kept["ours"] = film.shot()
+    kept["ours"] = film.view()
     film.say(THIRD, 3)
     film.show()
     film.scores(1.8)
-    film.say("All three: same outbreak, same date, same scoring")
+    film.say(ALL)
     swap(film, [COMPLETE, TRIANGLE], [])
-    kept["all"] = film.shot()
+    kept["all"] = film.view()
+    film.still = captioned(film.shot(), ALL)
     film.show()
     film.scores(3.2)
     film.say("Add an earlier nowcast date")
@@ -285,7 +336,7 @@ def story(film: Film) -> dict[str, Image.Image]:
     film.settle(1)
     film.show()
     film.hold(3.4)
-    film.say("Here the triangle helps Chronos-3 only once it is fine-tuned")
+    film.say("Here the delays help Chronos-3 only once it is fine-tuned")
     film.scores(3.4)
     film.say(
         "A random walk nowcast still beats our nowcasts here, not our forecasts"
@@ -298,26 +349,25 @@ def story(film: Film) -> dict[str, Image.Image]:
     with page.expect_download():
         film.button("Download a template")
     film.live(1.8)
+    last = closing()
+    last.save(film.out / f"{NAME}-closing.png")
+    for _ in range(8 * FPS):
+        film.write(last)
     return kept
 
 
-def stills(kept: dict[str, Image.Image], out: Path) -> None:
-    """Make the loop and the still from the views of the page."""
+def stills(kept: dict[str, Image.Image], film: Film) -> None:
+    """Make the loop from the views of the page, and write the still."""
 
     def panel(name: str, text: str) -> Image.Image:
-        view = kept[name].crop((0, 140, FRAME[0], kept[name].height))
-        made = Image.new("RGB", (FRAME[0], view.height + 92), DARK)
-        made.paste(view, (0, 92))
-        draw = ImageDraw.Draw(made)
-        draw.text((960, 46), text, font=font(40), fill="white", anchor="mm")
-        return made
+        return captioned(kept[name], text)
 
     steps = [(panel("complete", LOW), 3000)]
     for name, text in (
         ("complete", FIRST),
         ("triangle", SECOND),
-        ("ours", "3. Fine-tuned on simulated outbreaks (blue and orange)"),
-        ("all", "All three. Black: the final counts"),
+        ("ours", "3. Fine-tuned, with reporting delays (blue and orange)"),
+        ("all", ALL),
     ):
         view = panel(name, text)
         if name != "complete":
@@ -336,24 +386,15 @@ def stills(kept: dict[str, Image.Image], out: Path) -> None:
     flat = Image.Dither.NONE
     small = [v.quantize(palette=palette, dither=flat) for v in small]
     small[0].save(
-        out / f"{NAME}-loop.gif",
+        film.out / f"{NAME}-loop.gif",
         save_all=True,
         append_images=small[1:],
         duration=[ms for _, ms in steps],
         loop=0,
         optimize=False,
     )
-    still = Image.new("RGB", (last.width, 3 * last.height))
-    for k, (name, text) in enumerate(
-        (
-            ("complete", "1. Chronos-3 given only the complete counts"),
-            ("triangle", "2. Chronos-3 given the reporting triangle"),
-            ("ours", "3. Fine-tuned on simulated outbreaks"),
-        )
-    ):
-        still.paste(panel(name, text), (0, k * last.height))
-    still.quantize(256, dither=flat).save(
-        out / f"{NAME}-still.png", optimize=True
+    film.still.quantize(256, dither=flat).save(
+        film.out / f"{NAME}-still.png", optimize=True
     )
 
 
@@ -383,6 +424,11 @@ def main(out: Path) -> None:
             )
             page.goto(address)
             page.wait_for_selector(".js-plotly-plot .main-svg")
+            page.evaluate(
+                "h => document.documentElement.style.setProperty("
+                "'--screen', h + 'px')",
+                SCREEN,
+            )
             time.sleep(4)
             film = Film(page, out)
             kept = story(film)
@@ -390,7 +436,7 @@ def main(out: Path) -> None:
             film.ffmpeg.stdin.close()
             if film.ffmpeg.wait():
                 raise SystemExit("ffmpeg failed.")
-        stills(kept, out)
+        stills(kept, film)
         print(f"{film.frames / FPS:.1f}s, with {film.cut:.1f}s of waiting cut")
     finally:
         server.terminate()
