@@ -18,7 +18,7 @@ How the checkpoints are made is in the paper's [supporting information](../paper
 ## The fine-tuned model
 
 - Chronos-3 `tiny`, `mini` or `base` (`amazon/chronos-3-<size>`) with a LoRA adapter of rank 8 and alpha 16, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
-- Three learned attention biases, each one value per attention head, the same in every layer: `delays` between a place's count series and its own lag series, `up` for a child's series reading its parent's, and `down` for a parent's series reading its child's.
+- Three learned attention biases, each one value per layer and attention head: `delays` between a place's count series and its own lag series, `up` for a child's series reading its parent's, and `down` for a parent's series reading its child's.
 - Each training block is one simulated system at one cut-off, laid out daily, weekly or every 3 days, with every place as its own series. Small blocks are packed into one step and do not attend to each other.
 - A place's count and lag series share one location and scale, the mean and standard deviation of the place's observed values to its cut-off.
 - Totals over several steps, such as a week of days, come from Chronos-3's aggregation head, frozen as released.

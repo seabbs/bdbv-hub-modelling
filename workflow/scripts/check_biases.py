@@ -70,20 +70,23 @@ def biases(adapter: Path) -> dict[str, Any]:
 
 
 def moved(adapter: Path) -> dict[str, Any]:
-    """Return whether every bias left zero and differs between heads."""
+    """Return whether every bias left zero and differs by layer and head."""
     found = biases(adapter)
     return {
         "ok": len(found) == 3
         and all(
-            v.shape[0] == 1
+            v.ndim == 2
+            and min(v.shape) > 1
             and bool(v.isfinite().all())
             and bool((v != 0).all())
-            and float(v.max() - v.min()) > 0
+            and all(bool((v.amax(d) > v.amin(d)).all()) for d in (0, 1))
             for v in found.values()
         ),
         "shape": {k: list(v.shape) for k, v in found.items()},
         "values": {
-            k: [round(float(x), 5) for x in v.flatten()]
+            k: [[round(x, 5) for x in row] for row in v.tolist()]
+            if v.ndim == 2
+            else [round(x, 5) for x in v.tolist()]
             for k, v in found.items()
         },
     }

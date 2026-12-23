@@ -1,8 +1,8 @@
 """Attention bias by relation, for the dashboard's bias row.
 
 A run with series attention bias holds one tensor per relation, one
-value a head ([1, heads]), a layer and head ([layers, heads]) or a layer
-([layers]): `delays` (a place's count and lag rows), `up` (a place to
+value a layer shared by its heads ([layers]) or one a head
+([layers, heads]): `delays` (a place's count and lag rows), `up` (a place to
 its parent) and `down` (a parent to its places). Each run shows the
 relations it holds. The values come from the run's history
 (`train/history.json` entries with `bias`), its logged steps' means and
@@ -10,10 +10,9 @@ ranges, its checkpoints' adapters
 (`train/n<N>/finetuned-ckpt/*.safetensors`, read with the standard
 library, or `*.pt`, read with torch when installed) and, for the live
 run, its current state (`train/state/`). Each relation's values over
-training are its mean over layers and heads and each head's value, or
-each layer's mean over heads (`trace`); logged steps give only the
-former. A value a layer is read as a matrix of one column (`as_matrix`)
-and a value a head as one of one row. A run whose checkpoints'
+training are its mean over layers and heads and each layer's mean over
+heads; logged steps give only the former. A bias shared by heads is
+read as a matrix of one column (`as_matrix`). A run whose checkpoints'
 settings carry no `series_bias` entry trained without the bias and is
 named, not read (`has_series_bias`).
 """
@@ -198,17 +197,6 @@ def layer_means(rows: Sequence[Sequence[float]]) -> list[float]:
     return [sum(r) / len(r) for r in rows]
 
 
-def trace(rows: Sequence[Sequence[float]]) -> tuple[str, list[float]]:
-    """Return the values a matrix draws over training, and by what.
-
-    A matrix of one row is a value a head, the same in every layer:
-    `heads`. Any other gives each layer's mean over heads: `layers`.
-    """
-    if len(rows) == 1:
-        return "heads", list(rows[0])
-    return "layers", layer_means(rows)
-
-
 def has_series_bias(run: Run) -> bool | None:
     """Return whether a run trained with the series attention bias.
 
@@ -239,18 +227,14 @@ def run_bias(
     current state at `step` (None for other runs). `sims` gives the
     simulations trained by a step (`page.Context.sims`); without it, x
     is the step. `pts` holds each relation's mean, min and max over
-    layers and heads; `layers` each layer's mean over heads, or `heads`
-    each head's value (`trace`), where the full matrix is known. Returns
-    None if the run has no bias anywhere.
+    layers and heads; `layers` each layer's mean over heads, where the
+    full matrix is known. Returns None if the run has no bias anywhere.
     """
     if run.folder is None:
         return None
     sims = sims or float
     pts: dict[str, dict[float, dict[str, float]]] = {}
-    lines: dict[str, dict[str, dict[float, list[float]]]] = {
-        "layers": {},
-        "heads": {},
-    }
+    layers: dict[str, dict[float, list[float]]] = {}
     latest: dict[str, Any] | None = None
     seen: set[int] = set()
     hist = CACHE.get(run.folder / "train" / "history.json")
@@ -277,8 +261,7 @@ def run_bias(
             )
             if not full:
                 continue
-            by, drawn = trace(values)
-            lines[by].setdefault(rel, {})[at] = drawn
+            layers.setdefault(rel, {})[at] = layer_means(values)
             if not latest or at > latest["n"]:
                 latest = {"n": at}
             if latest["n"] == at:
@@ -311,18 +294,14 @@ def run_bias(
             continue
         for rel, values in got.items():
             pts.setdefault(rel, {}).setdefault(at, summary(values))
-            by, drawn = trace(values)
-            lines[by].setdefault(rel, {}).setdefault(at, drawn)
+            layers.setdefault(rel, {}).setdefault(at, layer_means(values))
         if not latest or at >= latest.get("n", -1):
             latest = {"n": at, **got}
     if not any(pts.values()) and not latest:
         return None
     return {
         "pts": {k: sorted(v.items()) for k, v in pts.items()},
-        **{
-            by: {k: sorted(v.items()) for k, v in found.items()}
-            for by, found in lines.items()
-        },
+        "layers": {k: sorted(v.items()) for k, v in layers.items()},
         "latest": latest,
     }
 
@@ -371,9 +350,8 @@ def payload(
                     k: [[s, v["mean"], v["min"], v["max"]] for s, v in pts]
                     for k, pts in data["pts"].items()
                 },
-                **{
-                    by: {k: [[s, m] for s, m in v] for k, v in data[by].items()}
-                    for by in ("layers", "heads")
+                "layers": {
+                    k: [[s, m] for s, m in v] for k, v in data["layers"].items()
                 },
                 "latest": {
                     "n": last.get("n"),

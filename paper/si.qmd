@@ -74,23 +74,23 @@ The block is one group, so every series reads every other, and nothing tells the
 - We identify places by name within each block, with no limit on the number of places.
 - A place's parent is the nearest prefix of its name in the block, else the country.
 - Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.
-- In head $h$ of every layer, the group mask between rows $i$ and $j$ of one block, with row $j$ observed at the step, is
+- In head $h$ of layer $l$, the group mask between rows $i$ and $j$ of one block, with row $j$ observed at the step, is
 $$
-M^{(h)}_{ij} = \begin{cases}
-b^{(h)}_\text{delays} & \text{if } i \neq j \text{ and } P(i) = P(j),\\
-b^{(h)}_\text{up} & \text{if } P(j) = \pi(P(i)),\\
-b^{(h)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
+M^{(l,h)}_{ij} = \begin{cases}
+b^{(l,h)}_\text{delays} & \text{if } i \neq j \text{ and } P(i) = P(j),\\
+b^{(l,h)}_\text{up} & \text{if } P(j) = \pi(P(i)),\\
+b^{(l,h)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
 0 & \text{otherwise,}
 \end{cases}
 $$
 and $-\infty$ where row $j$ is not observed or belongs to another block packed into the same training step or forecast pass.
-- $b^{(h)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
-- $b^{(h)}_\text{delays}$, $b^{(h)}_\text{up}$ and $b^{(h)}_\text{down}$ are learned, one each per attention head and the same in every layer, and start at $0$.
+- $b^{(l,h)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
+- $b^{(l,h)}_\text{delays}$, $b^{(l,h)}_\text{up}$ and $b^{(l,h)}_\text{down}$ are learned, one each per layer and head, and start at $0$.
 - They are added to upstream's mask, which is $0$ within the block, so they shift attention and never block it.
 - $\lambda_i$ is upstream's, from the number of observed series in the block.
 - The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
-- One value per head, shared across layers, follows the relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021].
-- Biases by the relation between two inputs follow Moirai's any-variate attention [@Woo2024] and TableFormer, whose biases also start at zero in a pretrained model [@Yang2022].
+- Learned scalars added to the attention scores by the relation between two inputs, one per layer and head, follow Moirai's any-variate attention [@Woo2024] and TableFormer, whose biases also start at zero in a pretrained model [@Yang2022].
+- T5 [@Raffel2020] adds learned scalars to the attention scores by relative position, and Graphormer [@Ying2021] by the distance between two nodes of a graph.
 - The ablation without the biases has none of them, so it is upstream's mask over the block.
 
 #### Weekly and 7-day totals

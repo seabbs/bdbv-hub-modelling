@@ -224,15 +224,12 @@ def bias_settings(
     """Return the series bias's entry of a checkpoint's settings.
 
     It states the kinds of pair (`pairs`) by `PAIR_TEXT`, each one
-    value per attention head, added to the group mask of every encoder
-    layer (`group_attention`).
+    value per encoder layer and attention head, added to the group mask
+    (`group_attention`).
     """
     if not bias:
         return {}
-    per = (
-        "attention head, the same in every encoder layer, added to the "
-        "group mask"
-    )
+    per = "encoder layer and attention head, added to the group mask"
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
@@ -1317,9 +1314,9 @@ def batch_backward(
 
 
 def bias_summary(model: Any) -> dict[str, Any]:
-    """Return each series bias pair's values, by head, and their range.
+    """Return each series bias pair's values, by layer and head, and range.
 
-    The values are to four decimals, as every evaluation step logs them.
+    The values to four decimals, as every evaluation step logs them.
     Empty for a model without the bias.
     """
     out = {}
@@ -3114,8 +3111,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     # The pair biases (nowcastfoundation.series_bias): one learned value
-    # per head, added to the group mask, for two rows of one place, a
-    # child's row reading its parent's, and the other way.
+    # per layer and head, added to the group mask, for two rows of one
+    # place, a child's row reading its parent's, and the other way.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the

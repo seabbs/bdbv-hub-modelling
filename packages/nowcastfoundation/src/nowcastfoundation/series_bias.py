@@ -10,9 +10,9 @@ then each place's lags in turn (`block_rows`).
 The biases nudge the group attention between kinds of row pair
 (`pair_masks`): `delays`, two rows of one place (its count row and its
 lag rows, either way round); `up`, a child's row reading its parent's;
-and `down`, the other way. Each is one learned value per attention head,
-read by every layer, starting at zero and added to the group mask, so a
-model with them starts exactly as upstream's. Every other pair of a block
+and `down`, the other way. Each is one learned value per layer and
+attention head, starting at zero and added to the group mask, so a model
+with them starts exactly as upstream's. Every other pair of a block
 gets nothing added. They train beside the LoRA adapter as one of PEFT's
 `modules_to_save`, so they are saved in, and loaded from, the adapter's
 files, whose tensors' shape gives their layout (`check_shape`). A model
@@ -199,17 +199,17 @@ def pair_masks(
 def check_shape(shape: Sequence[int], layers: int, heads: int) -> None:
     """Refuse a bias shape that is no layout of a model's.
 
-    `[1, heads]` is a value per head, read by every layer; `[layers,
-    heads]` one per layer and head; `[layers]` one per layer, read by
-    every head. The number of dimensions tells them apart, whatever the
-    model's layers and heads.
+    `[layers, heads]` is a value per layer and head; `[layers]` one per
+    layer, read by every head, as some saved adapters hold. The number
+    of dimensions tells them apart, whatever the model's layers and
+    heads.
 
     Raises
     ------
     ValueError
-        If `shape` is none of them.
+        If `shape` is neither.
     """
-    if tuple(shape) not in {(1, heads), (layers, heads), (layers,)}:
+    if tuple(shape) not in {(layers, heads), (layers,)}:
         raise ValueError(
             f"a series bias of shape {tuple(shape)} fits no layout of a "
             f"model with {layers} layers of {heads} heads"
@@ -236,8 +236,7 @@ def _bias_module(pairs: Sequence[str], shape: tuple[int, ...]) -> Any:
 
             `[pairs, heads]`, or `[pairs]` for one value for every head.
             """
-            row = 0 if self.shape[0] == 1 else layer
-            return torch.stack([getattr(self, n)[row] for n in self.pairs])
+            return torch.stack([getattr(self, n)[layer] for n in self.pairs])
 
     return SeriesBias()
 
@@ -272,7 +271,7 @@ def attach(
 ) -> None:
     """Add a zero bias of each of `pairs` to a model.
 
-    One value per attention head for each of `pairs`, `[1, heads]`, in
+    One value per layer and attention head for each of `pairs`, in
     fp32 whatever the model's dtype, in place of an empty bias, and the
     group attention (`group_attention.install`) if it has none. `shape`
     is a saved adapter's (`attach_for`).
@@ -289,7 +288,7 @@ def attach(
         raise ValueError("the model already has the series bias")
     pairs = chosen(pairs) if pairs else ()
     layers, heads = model.config.num_layers, model.config.num_heads
-    shape = (1, heads) if shape is None else tuple(shape)
+    shape = (layers, heads) if shape is None else tuple(shape)
     check_shape(shape, layers, heads)
     module = _bias_module(pairs, shape)
     weight = next(model.input_patch_embedding.parameters())

@@ -722,7 +722,7 @@ Germany's values are the relative WIS on the log scale from each run's table (`<
 Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
 The validation table scores no random walk nowcast, so that group has no bars, and Ebola's health zones are not scored.
 The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
-The attention bias panels draw each head's value and the LoRA update panels each layer's, for every selected run at once, each run in its own line style; a tab above each section hides one run's lines, leaving its mean as one muted line.
+The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`).
 One line gives its steps done of the total, its jobs running, queued and failed, and when the log was last written.
 Below it are the rules with jobs failed or running.
