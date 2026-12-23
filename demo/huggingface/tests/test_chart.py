@@ -110,3 +110,11 @@ def test_counts_are_drawn_before_a_run(tri):
     figure = chart.draw([tri], [None])
     assert named(figure, "Reported by 1 Mar 2026")
     assert not named(figure, "nowcast median")
+
+
+def test_weekly_ticks_fall_on_the_weeks(tri):
+    weeks = pd.date_range("2026-01-03", periods=60, freq="7D")
+    tri = replace(tri, step="week", dates=weeks, cutoff=weeks[-1])
+    axis = chart.draw([tri], [None]).layout.xaxis
+    assert pd.Timestamp(axis.tick0) in weeks
+    assert axis.dtick % (7 * 86_400_000) == 0

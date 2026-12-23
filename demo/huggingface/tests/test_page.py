@@ -430,6 +430,17 @@ def test_the_other_models_are_shown_only_when_ticked(page):
     assert "fine-tuning" not in page.text("#results") + page.text("#key")
 
 
+def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
+    page.press("Options")
+    page.page.get_by_label("Draw the random walk nowcast").check()
+    page.page.get_by_label("Compare with Chronos-3 before").check()
+    page.settle()
+    for part in ("#key", "#results"):
+        box = page.page.locator(part).bounding_box()
+        assert box["y"] + box["height"] <= LAPTOP[1]
+        assert box["height"] < 110
+
+
 def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):
     page.press("Use your own data")
     assert page.page.get_by_text("could identify anyone").first.is_visible()
