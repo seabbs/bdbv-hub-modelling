@@ -63,3 +63,18 @@ def test_the_markdown_table_has_a_row_for_each_model(script):
     lines = text.splitlines()
     assert len(lines) == 2 + len(script.names())
     assert lines[2].startswith("| Random walk nowcast | Triangle | 1.00")
+
+
+def test_no_forecasts_leave_a_note_in_place_of_the_table(
+    script, tmp_path, monkeypatch
+):
+    table = tmp_path / "table.md"
+    out = tmp_path / "scores.csv"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["mantis_comparison.py", "score", "--out", str(out)]
+        + ["--table", str(table)],
+    )
+    script.main()
+    assert table.read_text() == script.WAITING
+    assert out.is_file()

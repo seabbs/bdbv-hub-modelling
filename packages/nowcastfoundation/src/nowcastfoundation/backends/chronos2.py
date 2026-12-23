@@ -46,6 +46,7 @@ __all__ = [
     "Chronos2Weights",
     "PlacePipeline",
     "calendar_rows",
+    "fetch",
     "load",
     "place_groups",
 ]
@@ -145,6 +146,21 @@ def _mantis_folder(root: Path | str = "~/.cache/bdbv-hub-modelling") -> Path:
         finally:
             Path(part).unlink(missing_ok=True)
     return folder
+
+
+def fetch() -> dict[str, str]:
+    """Download both models' weights, for jobs that run offline.
+
+    Returns
+    -------
+    dict
+        Each model's revision (`Chronos2Weights.revision`).
+    """
+    from huggingface_hub import snapshot_download
+
+    _mantis_folder()
+    snapshot_download("amazon/chronos-2", revision=CHRONOS2.revision)
+    return {w.name: w.revision for w in (MANTIS2, CHRONOS2)}
 
 
 def calendar_rows(first: int, steps: int) -> np.ndarray:
@@ -327,7 +343,10 @@ class PlacePipeline:
             ).quantile_preds
         first = np.cumsum([0, *sizes[:-1]])
         out = preds[torch.from_numpy(first).to(device)].float().cpu().numpy()
-        return list(np.sinh(out) if self.weights.name == "mantis2" else out)
+        if self.weights.name == "mantis2":
+            # In double precision, as single overflows above about 89.
+            out = np.sinh(out.astype(np.float64))
+        return list(out)
 
 
 def load(weights: Chronos2Weights, device: str | None = None) -> PlacePipeline:

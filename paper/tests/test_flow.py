@@ -1129,3 +1129,48 @@ def test_on_a_machine_that_does_not_train_validation_scores_wait_until_made(
     assert flow.progress_files(run)["validation"] == (
         f"{reports}/validation-scores.csv"
     )
+
+
+def _selected_runs(tmp_path: Path, *runs: str) -> dict[str, object]:
+    """Return a config whose `runs` have a reported checkpoint, n100."""
+    for run in runs:
+        train = tmp_path / run / "train"
+        (train / "n100").mkdir(parents=True)
+        (train / "selected.json").write_text(json.dumps({"n": 100}))
+    return {"runs_dir": str(tmp_path)}
+
+
+def test_the_mantis_comparison_waits_for_each_sizes_checkpoint(
+    tmp_path: Path,
+) -> None:
+    flow = _flow(**_selected_runs(tmp_path, "tiny-finetuned"))
+    assert set(flow.mantis_checkpoints()) == {"tiny"}
+    files = [Path(f).name for f in flow.mantis_forecasts("development")]
+    assert "ebola-mantis2_complete.csv.gz" in files
+    assert "germany-chronos2_triangle.csv.gz" in files
+    assert "synthetic-finetuned_tiny_triangle.csv.gz" in files
+    assert not [f for f in files if "finetuned_base" in f]
+    args = flow.mantis_args("development", "ebola", "finetuned_tiny_triangle")
+    assert f"--finetuned tiny={tmp_path}/tiny-finetuned/train/n100" in args
+
+
+def test_only_a_paper_run_compares_with_mantis_on_test_data() -> None:
+    flow = _flow()
+    model = "mantis2_complete"
+    assert "--held-out" not in flow.mantis_args("development", "germany", model)
+    assert "--held-out" in flow.mantis_args("paper", "germany", model)
+    before = CONFIG["ebola"]["prospective_from"]
+    ebola = flow.mantis_args("development", "ebola", model)
+    assert ebola == f"--before {before}"
+    assert flow.mantis_args("paper", "ebola", model) == ""
+    for mode, block in (("development", "development"), ("paper", "heldout")):
+        seeds = " ".join(str(s) for s in CONFIG[block]["synthetic_seeds"])
+        args = flow.mantis_args(mode, "synthetic", model)
+        assert f"--seeds {seeds} " in args
+        assert str(CONFIG["synthetic"]["simulations"][mode]) in args or (
+            "$ROOT" in CONFIG["synthetic"]["simulations"][mode]
+        )
+
+
+def test_pages_makes_no_mantis_forecasts() -> None:
+    assert _flow(host_outputs=False).mantis_forecasts("development") == []

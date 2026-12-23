@@ -115,6 +115,9 @@ set-resources:
   - ebola_run_skill:runtime=30
   - ebola_reference:runtime=120
   - ebola_reference_skill:runtime=30
+  # The comparison with Mantis 2, one model on one study.
+  - mantis_forecasts:runtime=240
+  - mantis_comparison:runtime=30
   # Reports and summaries.
   - round_summaries:runtime=60
   - grid_figures:runtime=60

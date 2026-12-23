@@ -56,6 +56,29 @@ comparisons:
 # (`foundation_real`) trains on the German development half, so it is
 # quoted from its held-out scores alone (rule real_finetune).
 progress: [realdata]
+# The SI's comparison with Mantis 2 (rules mantis_forecasts and
+# mantis_comparison, `paper/scripts/mantis_comparison.py`): these models
+# and each fine-tuned size, on weekly counts from weekly releases. `runs`
+# names the workflow run whose reported checkpoint each size loads; a size
+# waits until its run has one. Null leaves the comparison out.
+mantis_comparison:
+  models:
+    - randomwalknowcast
+    - mantis2_complete
+    - mantis2_triangle
+    - chronos2_complete
+    - chronos2_triangle
+    - chronos3_tiny_complete
+    - chronos3_tiny_triangle
+    - chronos3_mini_complete
+    - chronos3_mini_triangle
+    - chronos3_base_complete
+    - chronos3_base_triangle
+  runs: {tiny: tiny-finetuned, mini: mini-finetuned, base: finetuned}
+  # Simulated outbreaks, spread over the run's seeds, and the nowcast
+  # dates of each.
+  outbreaks: 100
+  origins: 2
 # Samples per forecast for the studies scored on samples.
 n_samples: 100
 
