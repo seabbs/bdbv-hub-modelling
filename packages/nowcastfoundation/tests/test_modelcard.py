@@ -224,7 +224,20 @@ def test_the_card_says_raw_chronos_was_not_compared() -> None:
     )
     assert "| Germany | National | 80 | 1.58 | 1.56 |\n" in section
     assert "nan" not in section
-    assert "These tables do not compare it with raw Chronos-3 base." in section
+    assert (
+        "The tables do not compare it with raw Chronos-3 base, whose "
+        "forecasts of these data were not to hand when they were made."
+    ) in section
+
+
+def test_the_card_warns_of_scores_on_few_dates() -> None:
+    few = "forecast scores rest on only 2 nowcast dates"
+    assert "rest on only" not in _section(_card())
+    scores = SCORES.assign(
+        origins=SCORES["part"].map({"nowcast": 80, "forecast": 2})
+    )
+    section = _section(_card(evaluation=mc.CardEvaluation(scores=scores)))
+    assert f"Its Germany {few}, so read them with care." in section
 
 
 def test_the_limits_agree_with_what_was_scored() -> None:
@@ -280,14 +293,37 @@ def test_the_card_links_the_demo_before_its_first_section() -> None:
     assert "https://huggingface.co/spaces/seabbs/chronos-3-nowcast" in opening
 
 
-def test_the_card_shows_a_video_once_it_has_one(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert mc.VIDEO is None
-    assert "video" not in _card().lower()
-    monkeypatch.setattr(mc, "VIDEO", "https://example.org/demo.mp4")
+def test_the_card_plays_the_demo_s_video() -> None:
     opening = _card().partition("\n## ")[0]
-    assert "[Watch the video](https://example.org/demo.mp4)" in opening
+    assert mc.VIDEO.startswith(f"{mc.DEMO}/resolve/main/")
+    assert f'<source src="{mc.VIDEO}" type="video/mp4">' in opening
+    # HTML needs a blank line around it to stay apart from the text.
+    assert '\n\n<video controls width="100%">\n' in opening
+    assert "\n</video>\n\n" in opening
+
+
+def test_the_technical_detail_is_folded_after_the_citation() -> None:
+    card = _card(checkpoints_doi="10.5281/zenodo.99")
+    order = [
+        "<video",
+        "## Use",
+        "## Results",
+        "## Intended use",
+        "## Limitations",
+        "## Licence",
+        "## Citation",
+        "<details>",
+        "## Base model and adapter",
+        "## Training data",
+        "## Expected input",
+        "## Checks in training",
+        "## Files",
+        "## Checkpoints archive",
+        "</details>",
+        "**Support this project.**",
+    ]
+    places = [card.index(text) for text in order]
+    assert places == sorted(places)
 
 
 @pytest.mark.parametrize("citation", ["", "@software{x}"])

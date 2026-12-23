@@ -82,7 +82,7 @@ def test_ebola_scores_are_relative_on_shared_retrospective_rounds(script):
             _unit("randomwalknowcast", (10, 11, 12)),
         ]
     )
-    got = script.ebola(rows, before="2026-12-05")
+    got = script.ebola(script.ebola_cells(rows, before="2026-12-05"))
     count = got[got["scale"] == "count"].set_index(["part", "reference"])
     assert count.loc[("nowcast", modelcard.RANDOM_WALK), "relative"] == 2
     assert count.loc[("forecast", modelcard.RAW), "relative"] == 0.5
@@ -98,5 +98,22 @@ def test_a_reference_with_no_forecasts_has_no_row(script):
             _unit("randomwalknowcast", (10, 11, 12)),
         ]
     )
-    got = script.ebola(rows, before="2026-12-05")
+    got = script.ebola(script.ebola_cells(rows, before="2026-12-05"))
     assert set(got["reference"]) == {modelcard.RANDOM_WALK}
+
+
+def test_the_date_with_most_of_the_error_is_named(script):
+    rows = pd.concat(
+        [
+            _unit("foundation", (10, 30, 50), ["2026-10-17"]),
+            _unit("foundation", (10, 11, 12), ["2026-10-24"]),
+            _unit("randomwalknowcast", (10, 11, 12), ["2026-10-17"]),
+            _unit("randomwalknowcast", (10, 11, 12), ["2026-10-24"]),
+        ]
+    )
+    cells = script.ebola_cells(rows, before="2026-12-05")
+    text = script.national_dates(cells)
+    assert (
+        "National forecasts are 2 scores from 2 releases, with 95% of this "
+        "model's error from the release of 2026-10-17."
+    ) in text

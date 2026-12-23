@@ -366,7 +366,7 @@ def test_the_card_opens_with_what_the_simulations_are_for(built):
     assert "We simulated 12 outbreaks" in opening
     assert "No real case data are included." in opening
     assert "https://huggingface.co/spaces/seabbs/chronos-3-nowcast" in opening
-    assert "video" not in body.lower()
+    assert "<video controls" in opening
     footer = rest.rpartition("\n---\n")[2].strip()
     assert footer.startswith("**Support this project.**")
     assert footer.endswith("[Get in touch](mailto:contact@samabbott.co.uk)")
