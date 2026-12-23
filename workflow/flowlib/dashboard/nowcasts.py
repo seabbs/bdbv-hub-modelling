@@ -156,19 +156,6 @@ def variant_id(model: str, run_hash: str) -> str:
     return f"{model}:{run_hash}"
 
 
-def run_tags(run_list: Sequence[Run]) -> dict[str, str]:
-    """Return what tells each run apart in its variant series' labels.
-
-    Its `Run.variant` ("" for the main run), else its key where another
-    run shares it.
-    """
-    got = [r.variant for r in run_list]
-    return {
-        r.key: r.key if got.count(r.variant) > 1 else r.variant
-        for r in run_list
-    }
-
-
 def variant_group(model: str, run: str) -> str:
     """Return the selector entry of a run's variant model.
 
@@ -1166,7 +1153,6 @@ def meta(
     which = Classifier(run_list, references, excluded)
     refs = {r.key: r for r in references}
     by_key = {r.key: r for r in run_list}
-    tags = run_tags(run_list)
     sets = set(built["sets"])
     zero = zero_shot_reference(references)
 
@@ -1195,9 +1181,9 @@ def meta(
                 {
                     "id": s,
                     "label": (
-                        size_label(labels.model_label(model), size)
+                        size_label(paperstyle.model_label(model), size)
                         if model.startswith(SIZED_MODELS)
-                        else labels.model_label(model)
+                        else paperstyle.model_label(model)
                     ),
                     "run": "ref",
                     "n": 1,
@@ -1212,19 +1198,15 @@ def meta(
             if run is None:
                 continue
             n = sizes.get(key)
-            # The run is named, by what tells it apart, only when there
-            # are several.
-            tag = tags[run]
-            name = f", {tag}" if tag and len(run_list) > 1 else ""
+            name = paperstyle.run_model_label(by_key[run].label, model)
             out.append(
                 {
                     "id": s,
-                    "label": f"{labels.model_label(model)}{name}"
-                    + (f" n{n}" if n else ""),
+                    "label": name + (f" n{n}" if n else ""),
                     # The run's entry for this variant, which draws it at
                     # the run's chosen checkpoints, of which this is `ck`.
                     "group": variant_group(model, run),
-                    "group_label": f"{labels.model_label(model)}{name}",
+                    "group_label": name,
                     "of": run,
                     "ck": key,
                     "run": "ref",

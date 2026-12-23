@@ -33,9 +33,27 @@ def model_dash(model: str) -> str:
     return style.model_style(model, [model])[1]
 
 
+TRIANGLE = " (reporting triangle)"
+"""The input a model's name need not say on the dashboard."""
+
+
 def model_label(model: str) -> str:
-    """Return a model's display name (`labels.model_label`)."""
-    return labels.model_label(model)
+    """Return a model's display name (`labels.model_label`), shortened.
+
+    A model reads the reporting triangle unless its name says otherwise,
+    so that is left out.
+    """
+    return labels.model_label(model).removesuffix(TRIANGLE)
+
+
+def run_model_label(run: str, model: str) -> str:
+    """Return the name of a run's checkpoints forecasting as `model`.
+
+    The run's name, then what `model`'s name has in brackets, such as
+    `Mini, baselinenowcast`.
+    """
+    what = model_label(model).rpartition("(")[2].removesuffix(")")
+    return f"{run}, {what}"
 
 
 WIS_PARTS: tuple[str, ...] = tuple(scores.WIS_PARTS)

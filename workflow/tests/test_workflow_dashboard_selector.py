@@ -39,7 +39,7 @@ def _two_runs(tmp_path):
             for k, hs in HASHES.items()
         ],
         main="finetuned",
-        names={"mini": {"variant": "mini"}},
+        names={"finetuned": "Base", "mini": "Mini"},
     )
     _, refs = _setup()
     built = nowcasts.build(tmp_path, rs, refs, levels=LEVELS)
@@ -58,8 +58,8 @@ def test_each_run_s_variant_is_one_entry(tmp_path):
     data = _selector(tmp_path)
     got = [r for r in data["refs"] if r.get("fold")]
     assert [(r["label"], len(r["fold"])) for r in got] == [
-        ("Synthetic reporting (baselinenowcast)", 2),
-        ("Synthetic reporting (baselinenowcast), mini", 2),
+        ("Base, baselinenowcast", 2),
+        ("Mini, baselinenowcast", 2),
     ]
 
 
@@ -71,10 +71,10 @@ def test_checkpoint_entries_are_only_in_the_fold(tmp_path):
         f["key"]: f["label"] for r in data["refs"] for f in r.get("fold", [])
     }
     assert folded == {
-        f"{VARIANT}:aaaaaa": "Synthetic reporting (baselinenowcast) n200",
-        f"{VARIANT}:a2a2a2": "Synthetic reporting (baselinenowcast) n400",
-        f"{VARIANT}:bbbbbb": "Synthetic reporting (baselinenowcast), mini n200",
-        f"{VARIANT}:b2b2b2": "Synthetic reporting (baselinenowcast), mini n400",
+        f"{VARIANT}:aaaaaa": "Base, baselinenowcast n200",
+        f"{VARIANT}:a2a2a2": "Base, baselinenowcast n400",
+        f"{VARIANT}:bbbbbb": "Mini, baselinenowcast n200",
+        f"{VARIANT}:b2b2b2": "Mini, baselinenowcast n400",
     }
 
 
