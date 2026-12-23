@@ -108,6 +108,15 @@ def test_mantis_keeps_its_limits():
     assert network.calls[0]["context"].shape[1] == 512
 
 
+def test_mantis_quantiles_stay_finite_in_single_precision():
+    network = Echo()
+    pipeline = chronos2.PlacePipeline(network, chronos2.MANTIS2)
+    context = np.full((1, 16), 118.0, dtype=np.float32)
+    ahead = np.full((1, chronos2.PATCH), np.nan, dtype=np.float32)
+    out = pipeline._pass([(context, ahead)], 1)[0]
+    assert np.isfinite(out.astype(np.float32)).all()
+
+
 def test_shorter_histories_are_padded_on_the_left():
     network = Echo()
     pipeline = chronos2.PlacePipeline(network, chronos2.CHRONOS2)

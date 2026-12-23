@@ -1095,7 +1095,7 @@ rule mantis_forecasts:
         TOOLS_ENV
     threads: FORECAST.threads
     resources:
-        gpu=lambda w: 0 if w.cmodel == "randomwalknowcast" else FORECAST.gpu,
+        gpu=FORECAST.gpu,
         heavy=1,
     params:
         env=FORECAST.env,

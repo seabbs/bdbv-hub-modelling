@@ -344,8 +344,10 @@ class PlacePipeline:
         first = np.cumsum([0, *sizes[:-1]])
         out = preds[torch.from_numpy(first).to(device)].float().cpu().numpy()
         if self.weights.name == "mantis2":
-            # In double precision, as single overflows above about 89.
-            out = np.sinh(out.astype(np.float64))
+            # At most the largest single-precision value, which a series
+            # that restarts from zero can pass, so every score is finite.
+            top = np.arcsinh(np.finfo(np.float32).max / 2)
+            out = np.sinh(np.clip(out.astype(np.float64), -top, top))
         return list(out)
 
 
