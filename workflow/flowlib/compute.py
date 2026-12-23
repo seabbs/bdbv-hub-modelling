@@ -853,16 +853,18 @@ the jobs in flight are not capped by it."""
 GPU_SCORE_GROUPS = {
     "checkpoint": "gpu-{run}-n{n}",
     "zero_shot": "gpu-zero-shot-{size}",
+    "validation_base": "gpu-validation-base-{run}",
     "germany": "gpu-germany-{label}",
     "check": "gpu-check-{fmodel}-{key}",
 }
 """Each GPU scoring job's group, by what it scores: a run's checkpoint
 (its validation loss, 7-day check and validation forecasts, synthetic
 validation, German and Ebola units); every zero-shot unit at one Chronos-3
-size (a run's zero-shot validation loss and forecasts, the synthetic
-references, the German reference and the zero-shot BDBV check and Ebola
-forecasts), so a size waits once for a GPU and loads its model once; a
-released checkpoint's German unit; and a fine-tuned BDBV check model.
+size (a run's zero-shot validation loss, the synthetic references, the
+German reference and the zero-shot BDBV check and Ebola forecasts), so a
+size waits once for a GPU and loads its model once; a run's zero-shot
+validation forecasts, which only the dashboard reads, alone, so that if
+they fail no score fails with them; a released checkpoint's German unit; and a fine-tuned BDBV check model.
 The profile's `group-components` merges each one's units."""
 
 
