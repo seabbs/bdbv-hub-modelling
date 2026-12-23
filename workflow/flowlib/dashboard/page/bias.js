@@ -86,11 +86,11 @@ function hover(card,hits){var svg=card.querySelector("svg"),sub=card.querySelect
   if(!best||bd>900){svg.onmouseleave();return}
   dot.setAttribute("cx",best.x.toFixed(1));dot.setAttribute("cy",best.y.toFixed(1));dot.style.fill=best.c;dot.style.display="";sub.textContent=best.t};
  svg.onmouseleave=function(){dot.style.display="none";sub.textContent=sub.dataset.d}}
-function heat(rows,k,amp){var nr=rows.length,nc=rows[0].length,L=40,T=6,B=30,side=Math.min(PH-T-B,PW-L-8),cw=side/Math.max(nr,nc),x0=L+(PW-L-8-nc*cw)/2,s=svgOpen();
- rows.forEach(function(r,i){r.forEach(function(v,j){s+='<rect x="'+(x0+j*cw).toFixed(1)+'" y="'+(T+i*cw).toFixed(1)+'" width="'+(cw-0.6).toFixed(1)+'" height="'+(cw-0.6).toFixed(1)+'" '+fill(v,amp)+'><title>'+k.label+(nr>1?', layer '+i:', every layer')+(nc>1?' head '+j:', every head')+': '+fmt(v)+'</title></rect>'})});
- (nr>1?[0,nr-1]:[]).forEach(function(i){s+='<text x="'+(x0-4)+'" y="'+(T+i*cw+cw*0.8).toFixed(1)+'" text-anchor=end class=ax>'+i+'</text>'});
- (nc>1?[0,nc-1]:[]).forEach(function(j){s+='<text x="'+(x0+j*cw+cw/2).toFixed(1)+'" y="'+(T+nr*cw+12).toFixed(1)+'" text-anchor=middle class=ax>'+j+'</text>'});
- s+='<text x="'+(x0-4)+'" y="'+(T+nr*cw/2+3)+'" text-anchor=end class=ax>'+(nr>1?"layer":"all")+'</text><text x="'+(x0+nc*cw/2)+'" y="'+(PH-3)+'" text-anchor=middle class=ax>'+(nc>1?"head":"shared by heads")+'</text>';
+function heat(rows,k,amp){var nr=rows.length,nc=rows[0].length,L=40,T=6,B=30,side=Math.min(PH-T-B,PW-L-8),cw=nr>1?side/Math.max(nr,nc):(PW-L-8)/nc,ch=nr>1?cw:PH-T-B-14,x0=L+(PW-L-8-nc*cw)/2,s=svgOpen();
+ rows.forEach(function(r,i){r.forEach(function(v,j){s+='<rect x="'+(x0+j*cw).toFixed(1)+'" y="'+(T+i*ch).toFixed(1)+'" width="'+(cw-0.6).toFixed(1)+'" height="'+(ch-0.6).toFixed(1)+'" '+fill(v,amp)+'><title>'+k.label+(nr>1?', layer '+i:', every layer')+(nc>1?' head '+j:', every head')+': '+fmt(v)+'</title></rect>'})});
+ (nr>1?[0,nr-1]:[]).forEach(function(i){s+='<text x="'+(x0-4)+'" y="'+(T+i*ch+ch*0.8).toFixed(1)+'" text-anchor=end class=ax>'+i+'</text>'});
+ (nc>1?[0,nc-1]:[]).forEach(function(j){s+='<text x="'+(x0+j*cw+cw/2).toFixed(1)+'" y="'+(T+nr*ch+12).toFixed(1)+'" text-anchor=middle class=ax>'+j+'</text>'});
+ s+='<text x="'+(x0-4)+'" y="'+(T+nr*ch/2+3)+'" text-anchor=end class=ax>'+(nr>1?"layer":"all")+'</text><text x="'+(x0+nc*cw/2)+'" y="'+(PH-3)+'" text-anchor=middle class=ax>'+(nc>1?"head":"shared by heads")+'</text>';
  return s+'</svg>'}
 function profile(lat,keys,lim){var n=0,by="layer";keys.forEach(function(k){var p=biasProfile(lat[k.key]);n=Math.max(n,p.values.length);by=p.by});
  var f=frame(40,8,6,30,lim.lo,lim.hi,0,Math.max(n-1,1),by),s=svgOpen()+f.s;

@@ -454,8 +454,8 @@ def param_groups(
     """Return the optimiser's groups: the adapter at `lr`, the bias at its own.
 
     Each keeps its starting rate as `base_lr`, which `set_learning_rates`
-    decays. A few hundred bias scalars moving at Adam's step of about `lr`
-    would reach only about 0.2 by the end at 1e-5, small against the
+    decays. The bias scalars moving at Adam's step of about `lr` would
+    reach only about 0.2 by the end at 1e-5, small against the
     attention scores, so they have their own rate.
     """
     adapter: list[Any] = []
