@@ -15,6 +15,7 @@ def test_every_module_of_the_page_is_installed():
     modules = {p.stem for p in HERE.glob("*.py")} - {
         "make_examples",
         "make_opening",
+        "release",
     }
     assert set(TOOL["py-modules"]) == modules
     assert TOOL["package-data"] == {"examples": ["*.csv"]}

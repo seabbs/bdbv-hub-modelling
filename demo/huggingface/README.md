@@ -76,6 +76,10 @@ Later runs open in under a minute.
 On Linux, add `--torch-backend cpu` after `uvx`, or the first run also downloads GPU libraries, about 2.8 GB in all.
 Each model downloads when first used, about 140 MB for both sizes.
 
+## Update it
+
+The steps to move the demo to a new model are in the [workflow's README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#update-the-demo).
+
 ## Checks shown
 
 Where the final counts are known, the page gives the share of them in the 50% and 90% intervals.

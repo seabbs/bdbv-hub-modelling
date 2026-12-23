@@ -1,9 +1,9 @@
 version: "3"
 
 # The demo has its own environment, apart from the workspace's. From the
-# root these are `task demo` and `task demo:<task>`. Only README.md, app.py,
-# baseline.py, chart.py, model.py, score.py, triangle.py, requirements.txt
-# and examples/ go to the Space.
+# root these are `task demo` and `task demo:<task>`. `demo:space` writes the
+# files that go to the Space. The steps of an update, in order, are in
+# workflow/README.md, "Update the demo".
 
 tasks:
   default:
@@ -40,3 +40,43 @@ tasks:
     desc: Run the models on the CPU and the page in Chromium and WebKit
     cmds:
       - .venv/bin/python -m pytest -q -m slow
+
+  check:
+    desc: Say how the demo differs from the published models, if it does
+    cmds:
+      - uv run --project ../.. --group chronos python release.py check
+
+  update:
+    desc: "Point the demo at the published models (nowcastfoundation.checkpoints.PUBLISHED) and its packages at COMMIT (a full hash on GitHub that publishes them), remake its first plot and check that every model loads and forecasts"
+    requires:
+      vars: [COMMIT]
+    cmds:
+      - uv run --project ../.. --group chronos python release.py pins {{.COMMIT}}
+      - task: setup
+      - .venv/bin/python make_opening.py
+      - task: test
+      - .venv/bin/python -m pytest -q -m slow tests/test_model.py
+
+  record:
+    desc: "Record the demo's video, loop and still into OUT (output/demo-video by default) from the page as it is"
+    deps: [setup]
+    vars:
+      OUT: '{{.OUT | default (printf "%s/output/demo-video" .ROOT_DIR)}}'
+    cmds:
+      - uv pip install --python .venv/bin/python imageio-ffmpeg pillow
+      - .venv/bin/python -m playwright install chromium
+      - .venv/bin/python video/record.py "{{.OUT}}"
+
+  space:
+    desc: "Write the exact files of the Space into OUT (output/demo-space by default), with the video VIDEO; uploads nothing"
+    vars:
+      OUT: '{{.OUT | default (printf "%s/output/demo-space" .ROOT_DIR)}}'
+    cmds:
+      - uv run --project ../.. --group chronos python release.py folder "{{.OUT}}" {{if .VIDEO}}--video "{{.VIDEO}}"{{end}}
+
+  space-upload:
+    desc: "Upload the folder OUT that demo:space wrote to the Space, only with UPLOAD=true (needs HF_TOKEN or a stored `hf auth login`; the Space must exist)"
+    vars:
+      OUT: '{{.OUT | default (printf "%s/output/demo-space" .ROOT_DIR)}}'
+    cmds:
+      - uv run --project ../.. --group chronos python release.py upload "{{.OUT}}" {{if eq (.UPLOAD | default "") "true"}}--upload{{end}}

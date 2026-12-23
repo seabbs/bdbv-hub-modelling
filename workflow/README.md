@@ -313,6 +313,27 @@ It uploads only when the release does not already hold the checkpoint's settings
 It runs on the controller (the login node or laptop), where `gh` is signed in, never on a GPU node.
 On a cluster whose login node has no `gh`, leave it off: `task workflow:release-checkpoint RUN=<run>` on the laptop brings the run home and releases it with the laptop's `gh`.
 
+### Update the demo
+
+The [demo](../demo/huggingface/README.md) reads the models in `nowcastfoundation.checkpoints.PUBLISHED`, not those of `finetune.toml`.
+Do these in order when a new model is released.
+Steps marked **upload** change what the public sees, so each needs a maintainer's go.
+
+1. **Upload** the model with `task workflow:release-hf RUN=<run>`.
+2. Set its revision and hash in `PUBLISHED`, commit and push. `task demo:check` then lists what in the demo is out of date.
+3. Run `task demo:update COMMIT=<that commit's full hash>`. It sets the pins, remakes the first plot and checks that every model loads and forecasts.
+4. Score the model on the demo's examples and add the scores to `DEMO_SCORES` in `nowcastfoundation.modelcard`, by settings hash. The model's card shows them.
+5. Run `task demo:test-slow`, which drives the page in two browsers.
+6. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`. The video is not committed.
+7. Run `task demo:space VIDEO=<mp4>` to write the Space's files.
+8. **Upload** them to a private Space first and run each example there, as no test here uses a real ZeroGPU card.
+9. **Upload** them with `task demo:space-upload UPLOAD=true`.
+10. **Upload** the cards with `task workflow:release-hf RUN=<run> CARD_ONLY=1` for each size, and `task workflow:release-hf-data CARD_ONLY=1`.
+
+A release that changes the adapter's layout, such as one attention bias per layer and head, also needs package code at `COMMIT` that reads it.
+To add a size, add it to `PUBLISHED`, to `preload_from_hub` in the demo's README and to the page's choices.
+The base size has not been tried on a free Space.
+
 ### The simulations dataset
 
 `task workflow:release-hf-data` (`workflow/scripts/release_hf_data.py`) writes the simulations as Parquet, with a dataset card, the grid file and `sha256sums.txt`.
