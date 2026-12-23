@@ -95,8 +95,8 @@ class Chronos2Weights:
     revision : str
         The Hugging Face commit, or the SHA-256 of the released weights.
     start_week : int
-        The ISO week of the first week of history, which Mantis 2 reads
-        the time of year from.
+        The week of the first week of history, 1 to 52, which Mantis 2
+        reads the time of year from. Give an ISO week 53 as 52.
     """
 
     name: str
@@ -105,8 +105,8 @@ class Chronos2Weights:
 
     def __post_init__(self) -> None:
         """Check the name and the week."""
-        if not 1 <= self.start_week <= 53:
-            raise ValueError(f"{self.start_week} is not an ISO week")
+        if not 1 <= self.start_week <= 52:
+            raise ValueError(f"{self.start_week} is not a week of 1 to 52")
         if self.name not in ("chronos2", "mantis2"):
             raise ValueError(f"{self.name!r} is not chronos2 or mantis2")
 
@@ -175,9 +175,8 @@ def fetch() -> dict[str, str]:
 def calendar_rows(first: int, steps: int, start_week: int = 1) -> np.ndarray:
     """Return Mantis 2's two rows for the time of year, `[2, steps]`.
 
-    The sine and cosine of the ISO week, counted from a first week of
-    3 January 2000, as Mantis 2's inference code fixes it: the phase is
-    not that of the data's dates.
+    The sine and cosine of the week, counted on from `start_week` in
+    years of 52 weeks. Mantis 2's Python code always starts at week 1.
 
     Parameters
     ----------
@@ -186,10 +185,9 @@ def calendar_rows(first: int, steps: int, start_week: int = 1) -> np.ndarray:
     steps : int
         Steps.
     start_week : int
-        The ISO week the history starts in.
+        The week the history starts in, 1 to 52.
     """
-    # 2000-01-03 starts ISO week 1 of a year of 52 weeks, as in their code,
-    # so the weeks after a week 53 are one ahead.
+    # Week 1 of the year their code counts from, which has 52 weeks.
     start = dt.date(2000, 1, 3) + dt.timedelta(weeks=start_week - 1)
     weeks = np.array(
         [
@@ -368,7 +366,11 @@ class PlacePipeline:
 
 @cache
 def _network(name: str, revision: str, device: str | None) -> Any:
-    """Return a model on the torch device, loaded once a process."""
+    """Return a model on the torch device, loaded once a process.
+
+    Weights that differ only in `start_week` share it, so a comparison
+    over many dates holds one copy of each model.
+    """
     from chronos.chronos2 import Chronos2Model
 
     from nowcastfoundation.backends.runtime import apply_threads, torch_device

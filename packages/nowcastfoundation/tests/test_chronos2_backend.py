@@ -105,22 +105,38 @@ def test_mantis_reads_asinh_counts_and_the_time_of_year():
 def test_mantis_reads_the_time_of_year_from_the_start_week():
     # As the authors' R package counts from `start_iso_week`.
     later = chronos2.calendar_rows(0, 10, start_week=40)
-    np.testing.assert_array_equal(later, chronos2.calendar_rows(39, 10))
+    weeks = np.array([40, 41, 42, 43, 44, 45, 46, 47, 48, 49])
+    angle = 2 * np.pi * weeks / 52.18
+    np.testing.assert_allclose(
+        later, [np.sin(angle), np.cos(angle)], rtol=1e-5, atol=1e-6
+    )
+    # Week 1 follows week 52.
+    turn = 2 * np.pi * np.array([52, 1]) / 52.18
+    np.testing.assert_allclose(
+        chronos2.calendar_rows(0, 2, start_week=52)[0],
+        np.sin(turn),
+        atol=1e-6,
+    )
     # The history's first week keeps its week when the history is cut.
     np.testing.assert_array_equal(
         chronos2.calendar_rows(5, 5, start_week=40), later[:, 5:]
     )
-    with pytest.raises(ValueError, match="not an ISO week"):
-        chronos2.Chronos2Weights("mantis2", "main", start_week=0)
+
+
+@pytest.mark.parametrize("week", [0, 53])
+def test_a_start_week_is_one_of_52(week):
+    with pytest.raises(ValueError, match="not a week of 1 to 52"):
+        chronos2.Chronos2Weights("mantis2", "main", start_week=week)
 
 
 def test_the_start_week_reaches_mantis():
     pytest.importorskip("torch")
     weights = dataclasses.replace(chronos2.MANTIS2, start_week=40)
     _, network = _predict(weights, _block())
+    season = network.calls[0]["context"].numpy()[8:10, 0]
+    angle = 2 * np.pi * 40 / 52.18
     np.testing.assert_allclose(
-        network.calls[0]["context"].numpy()[8:10],
-        chronos2.calendar_rows(39, 10),
+        season, [np.sin(angle), np.cos(angle)], rtol=1e-5
     )
 
 

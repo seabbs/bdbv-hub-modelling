@@ -139,21 +139,20 @@ def build(name: str, finetuned: dict[str, str]) -> ForecastModel:
 
 
 def dated(model: ForecastModel, task: ForecastTask) -> ForecastModel:
-    """Return Mantis 2 told the ISO week a task's history starts in.
+    """Return Mantis 2 told the week of the year a task's history starts in.
 
-    It reads the time of year from that week. Any other model is as given.
+    It counts in years of 52 weeks, so an ISO week 53 is given as 52, and
+    the next week is week 1. Any other model is as given.
     """
     from nowcastfoundation.backends.chronos2 import Chronos2Weights
 
     weights = getattr(model, "checkpoint", None)
     if not isinstance(weights, Chronos2Weights) or weights.name != "mantis2":
         return model
-    run = model.for_task(task)
-    rows, places, weeks = run._rows(task)
-    first = run._triangle(rows, places, weeks[-1]).times[0]
-    week = pd.Timestamp(first).isocalendar().week
+    first = pd.to_datetime(task.target_history["target_end_date"]).min()
+    week = min(first.isocalendar().week, 52)
     return dataclasses.replace(
-        model, checkpoint=dataclasses.replace(weights, start_week=int(week))
+        model, checkpoint=dataclasses.replace(weights, start_week=week)
     )
 
 

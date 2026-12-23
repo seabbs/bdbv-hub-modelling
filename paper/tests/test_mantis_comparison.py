@@ -2,6 +2,7 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -70,6 +71,21 @@ def test_a_model_a_study_lacks_has_an_empty_cell(script):
     germany = _scores(script.names()[0], [2.0]).assign(study="germany")
     text = script.markdown(script.table(pd.concat([*ebola, germany])))
     assert text.splitlines()[-1].endswith("1.00 / 1.00 |  |")
+
+
+@pytest.mark.parametrize(
+    ("first", "week"),
+    [("2026-02-14", 7), ("2021-01-02", 52), ("2021-01-09", 1)],
+)
+def test_mantis_starts_at_the_first_week_of_the_history(script, first, week):
+    model = script.build("mantis2_complete", {})
+    history = pd.DataFrame({"target_end_date": ["2021-03-06", first]})
+    if first > "2021-03-06":
+        history = history.iloc[1:]
+    task = SimpleNamespace(target_history=history)
+    assert script.dated(model, task).checkpoint.start_week == week
+    other = script.build("chronos2_complete", {})
+    assert script.dated(other, task) is other
 
 
 def test_no_forecasts_leave_a_note_in_place_of_the_table(
