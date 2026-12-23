@@ -511,6 +511,17 @@ def test_locations_are_added_removed_and_chosen_all_at_once(page):
     assert page.said() == ""
 
 
+def test_one_location_has_nothing_to_add_or_clear(page):
+    buttons = page.page.locator("#which")
+    assert not buttons.is_visible()
+    page.page.wait_for_timeout(1000)
+    field = page.page.locator("#locations input")
+    hint = field.get_attribute("placeholder") if field.count() else ""
+    assert not hint
+    page.example("by state")
+    assert buttons.is_visible()
+
+
 def test_many_locations_of_one_s_own_stay_on_screen(page, files):
     page.press("Use your own data")
     page.upload(files / "many.csv")
