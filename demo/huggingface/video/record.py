@@ -2,7 +2,7 @@
 
     task demo:record OUT=<folder>
 
-Serves the page, drives it in Chromium and writes `nowcast-demo-story.mp4`,
+Serves the page, drives it in Chromium and writes `nowcast-demo.mp4`,
 `nowcast-demo-loop.gif` and `nowcast-demo-still.png`. Every frame is a
 screenshot of the page: the pointer and captions are drawn on after, and
 waits for the models are cut. Read the captions against the new scores,
@@ -65,7 +65,7 @@ class Film:
         command += ["-c:v", "libx264", "-preset", "slow", "-crf", "17"]
         command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
         command += ["-vf", "scale=out_color_matrix=bt709:out_range=tv"]
-        command += ["-colorspace", "bt709", str(out / f"{NAME}-story.mp4")]
+        command += ["-colorspace", "bt709", str(out / f"{NAME}.mp4")]
         self.ffmpeg = subprocess.Popen(command, stdin=subprocess.PIPE)
 
     def write(self, image: Image.Image) -> None:

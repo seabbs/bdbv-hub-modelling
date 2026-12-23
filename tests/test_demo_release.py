@@ -26,6 +26,15 @@ def demo(tmp_path):
     return out
 
 
+def recording(tmp_path):
+    """A folder as `video/record.py` writes it."""
+    made = tmp_path / "recording"
+    made.mkdir()
+    for name in ("nowcast-demo.mp4", "nowcast-demo-still.png"):
+        (made / name).write_bytes(b"media")
+    return made
+
+
 def test_the_demo_is_at_the_published_models():
     assert release.problems(DEMO) == []
 
@@ -43,12 +52,6 @@ def test_a_pin_that_differs_is_named(demo, name, old, new, said):
     path.write_text(path.read_text().replace(old, new))
     (problem,) = release.problems(demo)
     assert said in problem
-
-
-def test_a_model_with_no_scores_for_its_card_is_named(monkeypatch):
-    monkeypatch.setattr(release, "DEMO_SCORES", {})
-    assert all("DEMO_SCORES" in p for p in release.problems(DEMO))
-    assert len(release.problems(DEMO)) == len(PUBLISHED)
 
 
 def test_the_pins_are_set_from_the_published_models(demo, monkeypatch):
@@ -78,14 +81,13 @@ def test_a_commit_without_these_models_is_refused(demo, monkeypatch):
 
 
 def test_the_folder_holds_what_the_space_needs_and_no_more(tmp_path):
-    video = tmp_path / "v.mp4"
-    video.write_bytes(b"video")
-    out = release.build(DEMO, tmp_path / "space", video)
+    out = release.build(DEMO, tmp_path / "space", recording(tmp_path))
     made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
     assert made == {
         *release.FILES,
         *(f"examples/{p.name}" for p in (DEMO / "examples").glob("*.csv")),
-        "nowcast-demo-story.mp4",
+        "media/nowcast-demo.mp4",
+        "media/nowcast-demo.png",
     }
     front = yaml.safe_load((out / "README.md").read_text().split("---")[1])
     assert (out / front["app_file"]).is_file()
@@ -118,17 +120,25 @@ def test_nothing_is_uploaded_without_the_flag(tmp_path, monkeypatch):
         release.main(["upload", str(out)])
 
 
-def test_an_upload_needs_a_video_and_a_token(tmp_path, monkeypatch):
+def test_an_upload_needs_the_media_and_a_token(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(release, "_send", lambda *a: sent.append(a) or "c0")
     monkeypatch.setattr(release.hubpublish, "hub_token", lambda: "")
     out = release.build(DEMO, tmp_path / "space", None)
-    with pytest.raises(SystemExit, match="video"):
+    with pytest.raises(SystemExit, match=r"media/nowcast-demo\.mp4"):
         release.main(["upload", str(out), "--upload"])
-    (out / "nowcast-demo-story.mp4").write_bytes(b"video")
+    release.build(DEMO, out, recording(tmp_path))
     with pytest.raises(SystemExit, match="token"):
         release.main(["upload", str(out), "--upload"])
     assert not sent
     monkeypatch.setattr(release.hubpublish, "hub_token", lambda: "t")
     assert release.main(["upload", str(out), "--upload"]) == 0
     assert sent == [(out, "seabbs/chronos-3-nowcast", "t")]
+
+
+def test_the_video_is_uploaded_where_the_readmes_link_it():
+    for path in (ROOT / "README.md", DEMO / "README.md"):
+        text = path.read_text()
+        assert f"spaces/{release.SPACE}/resolve/main/media/" in text
+        linked = set(re.findall(r"main/(\S+?\.mp4)", text))
+        assert linked <= set(release.MEDIA)

@@ -58,24 +58,24 @@ tasks:
       - .venv/bin/python -m pytest -q -m slow tests/test_model.py
 
   record:
-    desc: "Record the demo's video, loop and still into OUT (output/demo-video by default) from the page as it is"
+    desc: "Record the demo's video, loop and still into OUT (output/demo-recording by default) from the page as it is"
     deps: [setup]
     vars:
-      OUT: '{{.OUT | default (printf "%s/output/demo-video" .ROOT_DIR)}}'
+      OUT: '{{.OUT | default (printf "%s/output/demo-recording" .ROOT_DIR)}}'
     cmds:
       - uv pip install --python .venv/bin/python imageio-ffmpeg pillow
       - .venv/bin/python -m playwright install chromium
       - .venv/bin/python video/record.py "{{.OUT}}"
 
   space:
-    desc: "Write the exact files of the Space into OUT (output/demo-space by default), with the video VIDEO; uploads nothing"
+    desc: "Write the exact files of the Space into OUT (output/demo-space by default), with the video and still in MEDIA, the folder demo:record wrote; uploads nothing"
     vars:
       OUT: '{{.OUT | default (printf "%s/output/demo-space" .ROOT_DIR)}}'
     cmds:
-      - uv run --project ../.. --group chronos python release.py folder "{{.OUT}}" {{if .VIDEO}}--video "{{.VIDEO}}"{{end}}
+      - uv run --project ../.. --group chronos python release.py folder "{{.OUT}}" {{if .MEDIA}}--media "{{.MEDIA}}"{{end}}
 
   space-upload:
-    desc: "Upload the folder OUT that demo:space wrote to the Space, only with UPLOAD=true (needs HF_TOKEN or a stored `hf auth login`; the Space must exist)"
+    desc: "Make the Space hold exactly the folder OUT that demo:space wrote, only with UPLOAD=true (needs HF_TOKEN or a stored `hf auth login`; the Space must exist)"
     vars:
       OUT: '{{.OUT | default (printf "%s/output/demo-space" .ROOT_DIR)}}'
     cmds:

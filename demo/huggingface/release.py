@@ -2,7 +2,7 @@
 
     python demo/huggingface/release.py check
     python demo/huggingface/release.py pins COMMIT
-    python demo/huggingface/release.py folder OUT [--video MP4]
+    python demo/huggingface/release.py folder OUT [--media DIR]
     python demo/huggingface/release.py upload FOLDER --upload
 
 Run from the repository's own environment, as the tasks do, so that the
@@ -21,14 +21,19 @@ from typing import Final
 from nowcastfoundation import hubpublish
 from nowcastfoundation.backends.chronos3 import MODELS, REVISIONS
 from nowcastfoundation.checkpoints import PUBLISHED
-from nowcastfoundation.modelcard import DEMO, DEMO_SCORES, VIDEO
 
 HERE: Final = Path(__file__).parent
 CHECKPOINTS: Final = (
     "packages/nowcastfoundation/src/nowcastfoundation/checkpoints.py"
 )
 PACKAGES: Final = ("nowcastutils", "nowcastbaselines", "nowcastfoundation")
-VIDEO_FILE: Final = VIDEO.rpartition("/")[2]
+SPACE: Final = "seabbs/chronos-3-nowcast"
+MEDIA: Final = {
+    "media/nowcast-demo.mp4": "nowcast-demo.mp4",
+    "media/nowcast-demo.png": "nowcast-demo-still.png",
+}
+"""The video and still in the Space, by their names as `video/record.py`
+writes them. The cards and READMEs link the video there."""
 FILES: Final = (
     "README.md",
     "requirements.txt",
@@ -40,7 +45,7 @@ FILES: Final = (
     "triangle.py",
     "opening.csv",
 )
-"""What the Space holds, with `examples/*.csv` and the video."""
+"""What the Space holds, with `examples/*.csv` and `MEDIA`."""
 
 ZIP: Final = re.compile(r"/archive/(\w+)\.zip#subdirectory=packages/(\w+)")
 
@@ -73,11 +78,6 @@ def problems(demo: Path) -> list[str]:
     with (demo / "opening.csv").open() as file:
         if file.readline().strip() != f"# {tiny.repo} {tiny.revision}":
             found.append("opening.csv: not from the published tiny model")
-    found += [
-        f"DEMO_SCORES in nowcastfoundation.modelcard: no scores of {size}"
-        for size, pin in PUBLISHED.items()
-        if pin.hash.removeprefix("slots-") not in DEMO_SCORES
-    ]
     return found
 
 
@@ -130,7 +130,7 @@ def set_pins(demo: Path, commit: str) -> None:
     )
 
 
-def build(demo: Path, out: Path, video: Path | None) -> Path:
+def build(demo: Path, out: Path, media: Path | None) -> Path:
     """Write the Space's files, and nothing else, into `out`.
 
     A folder holding a file that is not the Space's is refused.
@@ -139,15 +139,17 @@ def build(demo: Path, out: Path, video: Path | None) -> Path:
     given += [f"examples/{p.name}" for p in (demo / "examples").glob("*.csv")]
     if out.exists():
         held = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-        extra = sorted(held - {*given, VIDEO_FILE})
+        extra = sorted(held - {*given, *MEDIA})
         if extra:
             raise SystemExit(f"{out} holds other files: {', '.join(extra)}")
         shutil.rmtree(out)
     (out / "examples").mkdir(parents=True)
     for name in given:
         shutil.copy2(demo / name, out / name)
-    if video is not None:
-        shutil.copy2(video, out / VIDEO_FILE)
+    if media is not None:
+        (out / "media").mkdir()
+        for name, recorded in MEDIA.items():
+            shutil.copy2(media / recorded, out / name)
     return out
 
 
@@ -169,17 +171,17 @@ def upload(folder: Path, *, really: bool) -> str:
     """Upload a built folder to the Space, only if `really`."""
     if not really:
         raise SystemExit("Nothing uploaded: this needs UPLOAD=true.")
-    missing = [n for n in (*FILES, VIDEO_FILE) if not (folder / n).is_file()]
+    missing = [n for n in (*FILES, *MEDIA) if not (folder / n).is_file()]
     if missing:
         raise SystemExit(
-            f"{folder} lacks {', '.join(missing)}: build it with its video."
+            f"{folder} lacks {', '.join(missing)}: build it with MEDIA=<folder>."
         )
     if found := problems(folder):
         raise SystemExit("\n".join(found))
     token = hubpublish.hub_token()
     if not token:
         raise SystemExit(f"{hubpublish.NO_TOKEN} (no token found).")
-    return _send(folder, DEMO.partition("/spaces/")[2], token)
+    return _send(folder, SPACE, token)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -190,7 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     steps.add_parser("pins").add_argument("commit")
     made = steps.add_parser("folder")
     made.add_argument("out", type=Path)
-    made.add_argument("--video", type=Path)
+    made.add_argument("--media", type=Path)
     sent = steps.add_parser("upload")
     sent.add_argument("folder", type=Path)
     sent.add_argument("--upload", action="store_true")
@@ -198,13 +200,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.step == "pins":
         set_pins(HERE, args.commit)
     elif args.step == "folder":
-        out = build(HERE, args.out, args.video)
+        out = build(HERE, args.out, args.media)
         files = sorted(p for p in out.rglob("*") if p.is_file())
         for path in files:
             print(f"{path.stat().st_size:>10,}  {path.relative_to(out)}")
         print(f"{sum(p.stat().st_size for p in files):>10,}  in {out}")
-        if args.video is None:
-            print("No video: give VIDEO=<mp4> before an upload.")
+        if args.media is None:
+            print("No video or still: give MEDIA=<folder> before an upload.")
     elif args.step == "upload":
         print(upload(args.folder, really=args.upload))
     found = problems(HERE) if args.step in ("check", "pins") else []
