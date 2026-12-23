@@ -1,10 +1,11 @@
 # A variant of workflow/config.yaml (flowlib.variants): do the attention
-# biases, one value of each per head, help against none? Two tiny runs on tiny-finetuned's schedule (its learning rate
-# falling to zero over all 8,000 simulations), stopped at its n1600
-# checkpoint, so each compares with tiny-finetuned's n1600 at the same
-# rate and data: one with a delay, up and down bias per head, one with
-# no biases. A later run can extend `prefixes` to 8,000 and
-# continue from n1600. `VARIANT=bias-heads`.
+# biases, one value of each per head, help against none? Two tiny runs on
+# tiny-finetuned's schedule (its learning rate falling to zero over all
+# 8,000 simulations), stopped at its n1600 checkpoint, so each compares
+# with tiny-finetuned's n1600 at the same rate and data: one with a
+# delay, up and down bias per head, one with no biases. A later run can
+# extend `prefixes` to 8,000 and continue from n1600.
+# `VARIANT=bias-heads`.
 finetune:
   prefixes: [100, 200, 400, 800, 1600]
 runs:
