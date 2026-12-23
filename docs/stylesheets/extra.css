@@ -352,3 +352,11 @@ svg.zoomable {
   font-style: italic;
   opacity: 0.75;
 }
+
+/* The demo's video, in its own shape before it loads. */
+.md-typeset video.demo-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #070708;
+}

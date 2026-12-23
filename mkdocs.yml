@@ -15,6 +15,7 @@ site_dir: _site
 hooks:
   - docs/hooks/cache_bust.py
   - docs/hooks/citations.py
+  - docs/hooks/demo_video.py
   - docs/hooks/readmes.py
   - docs/hooks/packages.py
 
@@ -26,6 +27,7 @@ exclude_docs: |
 
 nav:
   - Home: index.md
+  - Demo: demo.md
   - Fine-tuned foundation:
       - foundation/index.md
       - Paper: paper.md

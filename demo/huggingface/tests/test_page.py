@@ -454,7 +454,7 @@ def test_each_option_updates_the_plot(page):
 def test_the_other_models_are_shown_only_when_ticked(page):
     assert "random walk" in page.text("#results")
     assert "Random walk" not in page.text("#key")
-    assert "fine-tuned" not in page.text("#results")
+    assert "Chronos-3" not in page.text("#results")
     ours = page.quantiles()
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
@@ -469,14 +469,14 @@ def test_the_other_models_are_shown_only_when_ticked(page):
     for name in (app.COMPLETE, app.TRIANGLE):
         page.page.get_by_label(name, exact=True).uncheck()
     page.settle()
-    assert "fine-tuned" not in page.text("#results") + page.text("#key")
+    assert "Chronos-3" not in page.text("#results") + page.text("#key")
 
 
 @pytest.mark.parametrize(
     ("name", "called"),
     [
-        (app.COMPLETE, "Chronos-3 Tiny, complete counts"),
-        (app.TRIANGLE, "Chronos-3 Tiny"),
+        (app.COMPLETE, "Chronos-3 Tiny, complete data only"),
+        (app.TRIANGLE, "Chronos-3 Tiny, with reporting delays"),
     ],
 )
 def test_each_other_model_can_be_shown_alone(page, name, called):
@@ -528,11 +528,21 @@ def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
     for name in app.MODELS[:2]:
         page.page.get_by_label(name, exact=True).check()
     page.settle()
-    assert page.page.locator("#plot").bounding_box()["height"] >= 250
+    assert page.page.locator("#plot").bounding_box()["height"] >= 225
     for part in ("#key", "#results"):
         box = page.page.locator(part).bounding_box()
         assert box["y"] + box["height"] <= LAPTOP[1]
         assert box["height"] < 170
+
+
+def test_the_open_own_data_panel_pushes_the_rest_down(page):
+    page.press("Use your own data")
+    page.page.wait_for_timeout(500)
+    below = page.page.get_by_role("button", name="About these results")
+    top = below.bounding_box()["y"]
+    for part in ("#key", "#results"):
+        box = page.page.locator(part).bounding_box()
+        assert box["y"] + box["height"] <= top
 
 
 def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):

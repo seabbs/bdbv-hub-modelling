@@ -33,7 +33,7 @@ MEDIA: Final = {
     "media/nowcast-demo.png": "nowcast-demo-still.png",
 }
 """The video and still in the Space, by their names as `video/record.py`
-writes them. The cards and READMEs link the video there."""
+writes them. The site copies them from there, and the cards play the video."""
 FILES: Final = (
     "README.md",
     "requirements.txt",

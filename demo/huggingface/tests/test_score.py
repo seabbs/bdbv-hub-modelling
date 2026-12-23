@@ -124,11 +124,11 @@ def test_the_strip_names_the_other_model_only_when_it_ran():
     assert "Nowcast" in text
     assert "Forecast" in text
     assert "random walk" not in text
-    assert "fine-tuned" not in text
+    assert "Chronos-3" not in text
     text = score.strip(ours, simple=ours)
     assert "random walk" in text
     assert "1.00" in text
-    assert "fine-tuned" not in text
+    assert "Chronos-3" not in text
     both = score.strip(ours, simple=ours, base=ours, complete=ours)
     # Each model has rows of its own, with its own score.
     for name in score.NAMES.values():
@@ -137,18 +137,11 @@ def test_the_strip_names_the_other_model_only_when_it_ran():
     assert both.count('<th scope="col">') == 4
 
 
-def test_a_model_with_no_nowcast_is_said_to_make_none():
+def test_a_model_that_could_not_run_is_said_to():
     final = [10.0] * 30
     ours = [score.pair(triangle(final), quantiles(centre=12))]
-    ahead = [p[p["type"] == "forecast"] for p in ours]
-    text = score.strip(ours, simple=ours, complete=ahead)
-    assert text.count("no nowcast") == 1
-    assert text.count("1.00") == 3
     text = score.strip(ours, simple=ours, complete=[None])
     assert text.count("could not run") == 2
-    said = score.details([triangle(final)], ours, complete=ahead)
-    assert "scored only on the dates it forecasts" in said
-    assert "nowcast's final counts, and its 50%" not in said
 
 
 @pytest.mark.parametrize(

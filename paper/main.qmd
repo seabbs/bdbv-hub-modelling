@@ -348,7 +348,7 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 
 - **Foundation model baselines.**
   - We compared the synthetic reporting model with zero-shot Chronos-3 base on the reporting triangle, which gets the same inputs, so only the weights differ (@fig-design C).
-  - We also compared it with zero-shot Chronos-3 base on complete data, which gets each place's latest counts as if complete, with no delay information.
+  - We also compared it with zero-shot Chronos-3 base on complete data, which gets counts up to the last week the random walk nowcast takes as complete and forecasts from there, with no delay information.
   - We plotted each checkpoint's scores against both zero-shot forms (Supporting Information, *Checkpoint curve*).
 
 - **Random walk nowcast.**
@@ -371,7 +371,7 @@ Each glyph shows the model's input block and attention biases as in Figure 1: de
 The ablation differs from the synthetic reporting model only in having no attention biases (Sensitivity analyses).
 (B) Our two baselines, the random walk nowcast and the three renewal models (Baselines).
 (C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
-The schematics in the inputs show complete counts, the median of the baseline nowcast that starts the random walk nowcast, and the target with its lagged series reported so far.
+The schematics in the inputs show counts to the last complete date, the median of the baseline nowcast that starts the random walk nowcast, and the target with its lagged series reported so far.
 The nowcast input is described in Sensitivity analyses.
 Bars split the held-out simulations into validation and test sets, and the German data into development and test periods (Evaluation on held-out synthetic data; Case study 1).
 The Ebola hub's rounds before the synthetic reporting model's first submission, on 5 December 2026, are retrospective and those from it prospective, and neither part is held out.
