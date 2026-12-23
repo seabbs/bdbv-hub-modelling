@@ -63,7 +63,7 @@ tasks:
     vars:
       OUT: '{{.OUT | default (printf "%s/output/demo-recording" .ROOT_DIR)}}'
     cmds:
-      - uv pip install --python .venv/bin/python imageio-ffmpeg pillow
+      - uv pip install --python .venv/bin/python imageio-ffmpeg pillow segno
       - .venv/bin/python -m playwright install chromium
       - .venv/bin/python video/record.py "{{.OUT}}"
 

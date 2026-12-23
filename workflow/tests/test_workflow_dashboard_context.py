@@ -166,8 +166,8 @@ def test_runs_and_references_take_the_shared_display_names(tmp_path):
     local = {"ROOT": str(tmp_path), "SCORE_CACHE": "/x", "MAILBOX": ""}
     ctx = context.build(cfg, local)
     assert ctx.references[0].label == "Random walk nowcast"
-    # A run with no label of its own is the fine-tuned model.
-    assert ctx.runs[0].label == "Synthetic reporting (reporting triangle)"
+    # A run the config does not name goes by its key.
+    assert ctx.runs[0].label == ctx.runs[0].key
     assert ctx.runs[0].colour == paperstyle.model_colour(context.RUN_MODEL)
     # The workflow's references are named and coloured from the paper.
     shipped = yaml.safe_load(
@@ -176,51 +176,31 @@ def test_runs_and_references_take_the_shared_display_names(tmp_path):
     assert all("paper_model" in r and "label" not in r for r in shipped)
     names = {paperstyle.model_label(r["paper_model"]) for r in shipped}
     assert names == {
-        "Zero-shot (reporting triangle)",
+        "Zero-shot",
         "Zero-shot (complete data)",
         "Zero-shot (baselinenowcast)",
         "Random walk nowcast",
     }
 
 
-def test_runs_take_the_shared_name_and_colour_whatever_their_label(tmp_path):
-    # The live run is plain "Synthetic reporting (reporting triangle)", earlier
-    # runs "Synthetic reporting (reporting triangle) - <grid> grid" (else their
-    # key), never a configured label such as "grid r6 (live)".
-    import json
-
+def test_runs_take_their_configured_name_else_their_key():
+    # Never a label of the run's own. The main run is drawn in the
+    # model's colour, the others in its shades.
     from flowlib.dashboard import paperstyle, runs
 
     blue = paperstyle.model_colour(context.RUN_MODEL)
-    one = context.named_runs(
-        [runs.make_run("r6", "/x", label="grid r6 (live)", colour="#db2777")]
-    )
-    assert (one[0].label, one[0].colour) == (
-        "Synthetic reporting (reporting triangle)",
-        blue,
-    )
-    old = tmp_path / "old"
-    (old / "train" / "n250").mkdir(parents=True)
-    (old / "train" / "n250" / "settings.json").write_text(
-        json.dumps({"grid": "r5", "n_outbreaks": 250})
-    )
-    several = context.named_runs(
+    got = context.named_runs(
         [
-            runs.make_run("a", str(old), label="grid r5"),
-            runs.make_run("slots", None),
+            runs.make_run("a", None, label="grid r5"),
+            runs.make_run("slots", None, colour="#db2777"),
             runs.make_run("r6", "/y", label="grid r6 (live)", live=True),
-        ]
+        ],
+        names={"r6": "Base", "a": "Tiny"},
     )
-    assert [r.label for r in several] == [
-        "Synthetic reporting (reporting triangle) - r5 grid",
-        "Synthetic reporting (reporting triangle) - slots",
-        "Synthetic reporting (reporting triangle)",
-    ]
-    # The live run is drawn in the model's colour, the others in its
-    # shades, so every run reads as the fine-tuned model.
-    assert several[2].colour == blue
-    assert {several[0].colour, several[1].colour} <= set(context.RUN_SHADES)
-    assert several[0].colour != several[1].colour
+    assert [r.label for r in got] == ["Tiny", "slots", "Base"]
+    assert got[2].colour == blue
+    assert {got[0].colour, got[1].colour} <= set(context.RUN_SHADES)
+    assert got[0].colour != got[1].colour
 
 
 def test_references_take_their_line_style_from_the_shared_map():
@@ -241,10 +221,11 @@ def test_the_machine_may_point_the_dashboard_at_another_root(tmp_path):
 
 
 RUN_NAMES = {
-    "nobiases": {"variant": "no attention biases"},
-    "tiny": {"variant": "tiny"},
-    "mini": {"variant": "mini"},
-    "realdata": {"paper_model": "foundation_real"},
+    "finetuned": "Base",
+    "nobiases": "Base, no biases",
+    "tiny": "Tiny",
+    "mini": "Mini",
+    "realdata": "Base, real data",
 }
 
 
@@ -277,8 +258,8 @@ def test_the_configured_live_run_is_the_model_whatever_trained_last(
     assert [r.key for r in ctx.runs] == ["nobiases", "finetuned"]
     assert ctx.runs[0].live
     assert [r.label for r in ctx.runs] == [
-        "Synthetic reporting (reporting triangle), no attention biases",
-        "Synthetic reporting (reporting triangle)",
+        "Base, no biases",
+        "Base",
     ]
     from flowlib.dashboard import paperstyle
 
@@ -303,15 +284,7 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
         main="finetuned",
         names=RUN_NAMES,
     )
-    assert {r.key: r.label for r in got} == {
-        "finetuned": "Synthetic reporting (reporting triangle)",
-        "nobiases": (
-            "Synthetic reporting (reporting triangle), no attention biases"
-        ),
-        "realdata": "Real data (reporting triangle)",
-        "tiny": "Synthetic reporting (reporting triangle), tiny",
-        "mini": "Synthetic reporting (reporting triangle), mini",
-    }
+    assert {r.key: r.label for r in got} == RUN_NAMES
 
 
 def test_a_run_shown_alone_keeps_its_variant_name():
@@ -322,24 +295,23 @@ def test_a_run_shown_alone_keeps_its_variant_name():
         main="finetuned",
         names=RUN_NAMES,
     )
-    assert got[0].label == (
-        "Synthetic reporting (reporting triangle), no attention biases"
-    )
+    assert got[0].label == "Base, no biases"
 
 
-def test_the_workflow_config_names_every_run():
-    # Every workflow run but the paper's live run has a name of its own.
+def test_the_workflow_config_names_every_run_shortly():
     from pathlib import Path
 
     import yaml
 
     root = Path(__file__).parents[2]
     wf = yaml.safe_load((root / "workflow" / "config.yaml").read_text())
-    paper = yaml.safe_load(
-        (root / "paper" / "workflow" / "config.yaml").read_text()
-    )
-    named = set(wf["dashboard"]["run_names"])
-    assert named == set(wf["runs"]) - {paper["live_run"]}
+    names = wf["dashboard"]["run_names"]
+    assert set(names) == set(wf["runs"])
+    # Each its own, said once.
+    assert len(set(names.values())) == len(names)
+    assert names["finetuned"] == "Base"
+    assert names["realdata-finetuned"] == "Base, synthetic then real data"
+    assert all(len(n) <= 30 for n in names.values())
 
 
 def test_the_dashboard_script_reads_the_paper_s_live_run():

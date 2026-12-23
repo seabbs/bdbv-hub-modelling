@@ -1466,7 +1466,7 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 - @fig-progress-realdata and @fig-progress-realdata-finetuned give the real-data runs' losses by checkpoint.
   Their validation losses are on the same dates, so they show how quickly each start improves.
 - We do not score their checkpoints on the German development period, which they trained on, and the validation loss alone chooses the reported one.
-- Of the other tables and figures, only the variants of our models (@fig-germany-si-variants and @fig-ebola-si-variants) show a real-data model, the one from pretrained Chronos-3.
+- Of the other tables and figures, only the variants of our models (@fig-germany-si-variants, and its counterpart in *Ebola hub submissions*) show a real-data model, the one from pretrained Chronos-3.
 
 ![Progress of the real-data run (`realdata`) over its checkpoints: the trainer's training loss (a rolling mean of 50 logged steps) and the validation loss on the held-out real dates at the start and at each checkpoint, with each checkpoint marked by its share of the passes and the reported one drawn solid. Development data only.](build/figures/si/progress-realdata.png){#fig-progress-realdata}
 
@@ -1568,7 +1568,7 @@ We found no description of right truncation, releases or revisions in Reservoir.
 Reservoir sums cases over its places and age groups, while ours keeps them as linked series, some of whose totals do not add up.
 In training, Mantis 2 is given a random subset of each outbreak's signals and forecasts all of them, so it learns to use different combinations of signals.
 It is also given the time of year, as two further series, while our models are given no calendar information.
-Mantis 2 also trains on real surveillance data, and our fine-tuned model on simulations alone.
+Mantis 2 also trains on real surveillance data, and the synthetic reporting model on simulations alone.
 
 **Models and inputs.**
 We compared Mantis 2, zero-shot Chronos-2, and Chronos-3 tiny, mini and base, zero-shot and fine-tuned.
@@ -1579,7 +1579,7 @@ We gave Mantis 2 and the zero-shot models two inputs:
 
 - **Complete:** the weeks at least 95% reported, as the random walk nowcast's walk starts from.
   The model forecasts the recent weeks as well as the weeks ahead, and never sees an incomplete count.
-- **Triangle:** every week, with each place's counts by reporting delay as further series, as our fine-tuned model is given them.
+- **Triangle:** every week, with each place's counts by reporting delay as further series, as the synthetic reporting model is given them.
 
 We gave the fine-tuned models the triangle only, as they were trained on.
 We ran Mantis 2 from its authors' released weights (version 2.0.0) with the input preparation of their code, and our forecasts matched those of their code to a relative difference below $10^{-6}$ on five test series.
@@ -1606,7 +1606,7 @@ On development data, further training did not consistently improve or degrade Ch
 On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub and for the nested strata of the simulated outbreaks, similarly for Germany as a whole and the simulated outbreaks' national series, and better for the German states and age groups and the simulated outbreaks' first level of strata.
 Given the delays, it scored better than Chronos-2 on the log scale in every study and at every level.
 The delays did not consistently improve Mantis 2 over complete data, which we expected, as it was not trained on them.
-Our fine-tuned Chronos-3 base scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level.
+The synthetic reporting model scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level.
 It scored better than the random walk nowcast on the Ebola hub and the nested strata of the simulated outbreaks, and similarly or worse elsewhere.
 On the natural scale, zero-shot mini and base given complete data scored better than it for the country on the Ebola hub, and zero-shot base for the provinces.
 Fine-tuned tiny and mini did less well than fine-tuned base, except mini in the simulated outbreaks' first level of strata, and for the country on the Ebola hub they scored worse than the same sizes zero-shot.

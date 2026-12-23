@@ -8,6 +8,7 @@ later.
 """
 
 import gzip
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -632,3 +633,152 @@ def test_the_check_s_cli_saves_and_reads_reference_scores():
         ]
     )
     assert (args.scores, args.parts, args.label) == ("s.csv.gz", [], ["n100=x"])
+
+
+def _together(folders, config):
+    """The check page's tables with every folder read and scored at once."""
+    from bdbvhub.ftcheck import read, release_tasks
+    from bdbvhub.reporting.ftcheck_report import MATCH, METRICS
+    from nowcasteval.nowcast import resolve_truth_delay, score_releases
+    from nowcasteval.scoring import pairwise_skill
+
+    tasks, target, daily, conf = release_tasks(FIXTURE_DATA, config)
+    run = read(folders)
+    got = score_releases(
+        tasks, daily, target, run, truth_delay=resolve_truth_delay(conf, target)
+    )
+    scores = got.scores.loc[got.scores["target"] == "complete"]
+    kw = {"metrics": METRICS, "match_on": MATCH, "rounds": "origin"}
+    return {
+        "overall": pairwise_skill(scores, "randomwalknowcast", **kw),
+        "by_weeks_back": pairwise_skill(
+            scores, "randomwalknowcast", by=("weeks_back",), **kw
+        ),
+        "scores": scores,
+        "quantiles": got.quantiles,
+        "samples": run.samples,
+    }
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_the_check_page_s_tables_from_stored_scores_are_unchanged(
+    scored, tmp_path, split
+):
+    # Each folder scored once, a release at a time, gives the page the
+    # tables that scoring every folder together gives.
+    from bdbvhub.reporting import ftcheck_report as page
+    from bdbvhub.reporting import ftcheck_scores as fs
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    refs, checkpoints, config = scored
+    folders = [*refs, checkpoints["n100"]]
+    old = _together(folders, config)
+    if split:
+        # As a check forecast writes it, each release in its own folder.
+        whole = ReleaseForecasts.read([folders[-1]])
+        folders[-1] = tmp_path / "by-release"
+        for origin in sorted(set(whole.runs["origin"].astype(str))):
+            ReleaseForecasts(
+                whole.runs.loc[whole.runs["origin"].astype(str) == origin],
+                whole.samples.loc[
+                    whole.samples["origin"].astype(str) == origin
+                ],
+                whole.delays,
+                whole.fits,
+            ).write(folders[-1] / "releases" / origin)
+    files = [
+        fs.store(f, FIXTURE_DATA, tmp_path / f"{f.name}.pkl.gz", config)
+        for f in folders
+    ]
+    new = page.skill_tables(files, FIXTURE_DATA, "randomwalknowcast")
+    assert old["overall"]["n"].min() > 0
+    for name in ("overall", "by_weeks_back"):
+        pd.testing.assert_frame_equal(new[name], old[name], check_exact=True)
+    for made in (page.calibration, page.roughness):
+        pd.testing.assert_frame_equal(
+            made(new["quantiles"]), made(old["quantiles"]), check_exact=True
+        )
+    pd.testing.assert_frame_equal(
+        new["forecasts"],
+        fs.final_quantiles(old["samples"]),
+        check_exact=True,
+    )
+    pd.testing.assert_frame_equal(
+        new["scores"],
+        old["scores"].reset_index(drop=True),
+        check_exact=True,
+    )
+    # A folder given in place of its stored tables is scored then.
+    direct = page.skill_tables(
+        [files[0], files[1], folders[2]],
+        FIXTURE_DATA,
+        "randomwalknowcast",
+        config,
+    )
+    pd.testing.assert_frame_equal(
+        direct["overall"], new["overall"], check_exact=True
+    )
+
+
+def test_a_release_with_no_truth_yet_stores_its_forecasts_alone(
+    scored, tmp_path
+):
+    # The newest release's weeks have no truth: it is on the explorer and
+    # adds no score.
+    from bdbvhub.reporting import ftcheck_scores as fs
+
+    _, checkpoints, config = scored
+    late = tmp_path / "late.toml"
+    late.write_text(
+        config.read_text().replace("truth_delay = 14", "truth_delay = 400")
+    )
+    got = fs.score_folder(checkpoints["n100"], FIXTURE_DATA, late)
+    assert not len(got["scores"])
+    assert len(got["forecasts"])
+
+
+@pytest.mark.parametrize("origins", [None, ["2026-10-24"]])
+def test_the_check_page_stops_where_two_models_gave_the_same_draws(
+    scored, tmp_path, origins
+):
+    # At every release or at one. The page reads the stored scores alone.
+    from bdbvhub.reporting import ftcheck_report as page
+    from bdbvhub.reporting import ftcheck_scores as fs
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    refs, checkpoints, config = scored
+    walk = ReleaseForecasts.read([refs[0]])
+    own = ReleaseForecasts.read([checkpoints["n100"]])
+    here = own.samples["origin"].isin(origins or set(own.samples["origin"]))
+    own.samples.loc[here, "value"] = walk.samples.loc[here, "value"]
+    twin = tmp_path / "twin"
+    own.write(twin)
+    files = [
+        fs.store(f, FIXTURE_DATA, tmp_path / f"{f.name}.pkl.gz", config)
+        for f in (*refs, twin)
+    ]
+    shutil.rmtree(twin)
+    first = origins[0] if origins else "2026-10-17"
+    with pytest.raises(
+        ValueError,
+        match=f"randomwalknowcast and foundation gave identical .*{first}",
+    ):
+        page.skill_tables(files, FIXTURE_DATA, "randomwalknowcast")
+
+
+def test_a_model_s_draws_digest_is_of_their_values_in_order(scored):
+    from bdbvhub.reporting import ftcheck_scores as fs
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    samples = ReleaseForecasts.read([scored[1]["n100"]]).samples
+    one = fs.draw_digests(samples)
+    assert list(one.columns) == ["model", "origin", "draws"]
+    assert len(one) == samples["origin"].nunique() == one["draws"].nunique()
+    # Not of the model's name, nor of whole counts kept as integers.
+    other = fs.draw_digests(
+        samples.assign(model="b", value=samples["value"].astype(int))
+    )
+    assert list(other["draws"]) == list(one["draws"])
+    moved = samples.copy()
+    moved.loc[0, "value"] += 1
+    assert (fs.draw_digests(moved)["draws"] != one["draws"]).sum() == 1

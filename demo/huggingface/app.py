@@ -98,10 +98,17 @@ KEEP_SECONDS = 3600
 
 REPO = "https://github.com/seabbs/bdbv-hub-modelling"
 
-ABOUT = """
+OUR_MODELS = " and ".join(
+    f"[{name.lower()}](https://huggingface.co/{model.CHECKPOINTS[size].repo})"
+    for name, size in SIZES.items()
+)
+
+ABOUT = f"""
 # Nowcast a reporting triangle
 
 Estimate what recent counts will be once late reports are in, and forecast the weeks after, with a fine-tuned [Chronos-3](https://huggingface.co/amazon/chronos-3-tiny). Research demo.
+
+Our models: {OUR_MODELS}. [Training data](https://huggingface.co/datasets/seabbs/simulated-outbreak-reporting). [Research project]({REPO}).
 """
 
 SUPPORT = """
@@ -166,7 +173,7 @@ The results of several locations need not add up to a total.
 
 **Models.**
 [Tiny](https://huggingface.co/{model.CHECKPOINTS["tiny"].repo}) and [Mini](https://huggingface.co/{model.CHECKPOINTS["mini"].repo}) are LoRA adapters of Amazon's Chronos-3, all under Apache-2.0.
-Chronos-3 can also be shown without fine-tuning, given either the reporting triangle or only the counts that are complete.
+Chronos-3 can also be shown without fine-tuning, with the reporting delays or with complete data only.
 The code is [on GitHub]({REPO}) under the MIT licence.
 
 **Examples.**
@@ -280,6 +287,10 @@ HEAD = """
     const box = event.target;
     if (event.key === "Escape" && box.role === "combobox") box.blur();
   }, true);
+  // Hugging Face shows the page in a frame that grows to fit it.
+  if (window.self !== window.top) {
+    document.documentElement.style.setProperty("--screen", "760px");
+  }
   // The plot fills what the rest of the page leaves it.
   new ResizeObserver(() => window.dispatchEvent(new Event("resize")))
     .observe(document.documentElement);
@@ -309,7 +320,8 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
   overflow: visible;
 }
 #screen { display: flex; flex-flow: column nowrap; gap: 8px;
-  height: 100vh; min-height: 560px; padding: 12px 0 20px; }
+  height: max(var(--screen, 100vh), 560px); min-height: max-content;
+  padding: 12px 0 20px; }
 #screen > * { flex: 0 0 auto; }
 #about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
 #about p { font-size: 14px; margin: 0; color: var(--muted); }
@@ -377,7 +389,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 .key { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 13px;
   color: var(--ink); }
 .key em { color: var(--muted); font-style: normal; }
-#screen:has(.rows-4) { height: max(100vh, 860px); }
+#screen:has(.rows-4) { height: max(var(--screen, 100vh), 860px); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 #results table { font-size: 13px; border-collapse: collapse; margin: 0;
   color: var(--ink); }
@@ -391,7 +403,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   vertical-align: bottom; line-height: 1.25; }
 #results td { font-weight: 600; }
 #results p { margin: 0; font-size: 13px; color: var(--muted); }
-#screen > #plot { flex: 1 1 0; min-height: 250px; padding: 0;
+#screen > #plot { flex: 1 1 0; min-height: 225px; padding: 0; contain: size;
   height: auto !important; }
 #plot > div:last-child, #plot .js-plotly-plot, #plot .plot-container {
   height: 100% !important; }
@@ -426,7 +438,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   #results table { width: 100%; }
   #results th, #results td { white-space: normal; }
   #results th, #results td { padding-left: 8px; }
-  #screen > #plot { flex: 0 0 auto; }
+  #screen > #plot { flex: 0 0 auto; contain: none; }
   #own, #options { flex-direction: column; }
 }
 """
@@ -807,28 +819,22 @@ def _refresh(
             out.append(table)
         return out
 
-    def forecast(what: str) -> list[pd.DataFrame | None]:
-        # The longest delay does not change the complete counts.
-        by = (size,) if what == "complete" else (size, lag)
-        todo = [t for t in read if keyed(what, t, *by) not in held]
-        if todo:
-            tables = (
-                model.complete(todo, ahead, SIZES[size])
-                if what == "complete"
-                else model.forecast(
-                    todo, ahead, SIZES[size], lag, what == "ours"
-                )
-            )
-            for tri, table in zip(todo, tables, strict=True):
+    by = (size, lag)
+    wanted = {
+        what: [t for t in read if keyed(what, t, *by) not in held]
+        for what in chosen
+    }
+    wanted = {what: todo for what, todo in wanted.items() if todo}
+    if wanted:
+        for what, tables in model.run(wanted, ahead, SIZES[size], lag).items():
+            for tri, table in zip(wanted[what], tables, strict=True):
                 held[keyed(what, tri, *by)] = table
-        return of(what, *by)
-
     *rest, main = chosen
-    others = {k: forecast(k) for k in rest}
-    ours = forecast(main)
+    others = {what: of(what, *by) for what in rest}
+    ours = of(main, *by)
     if all(table is None for table in ours):
         raise triangle.SettingError(
-            "There are not enough complete counts by these nowcast dates for "
+            "There are not enough complete data by these nowcast dates for "
             "this model. Choose later dates or another model."
         )
     checkable = bool(score.scored(shown, ours))
@@ -897,8 +903,8 @@ def _show(
     names = {
         "ours": f"Fine-tuned {size}",
         "simple": "Random walk nowcast",
-        "base": f"Chronos-3 {size}",
-        "complete": f"Chronos-3 {size}, complete counts",
+        "base": f"Chronos-3 {size}, with reporting delays",
+        "complete": f"Chronos-3 {size}, complete data only",
     }
     long = [
         t.assign(nowcast_date=tri.cutoff, model=name)

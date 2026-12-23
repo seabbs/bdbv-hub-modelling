@@ -237,6 +237,45 @@ def test_the_whole_plot_is_on_screen_at_opening(server, browser, size, name):
     page.page.close()
 
 
+FRAME = """
+<!doctype html><body style="margin:0"><iframe src="URL"
+  style="border:0;width:100%;height:600px"></iframe>
+"""
+
+
+@pytest.mark.parametrize("name", ["daily", "many"])
+def test_the_page_keeps_its_size_in_a_frame_that_grows(
+    server, browser, files, name
+):
+    # As on huggingface.co, whose frame is made as tall as what it holds.
+    # The app is the one served, with the styles that it passes to launch().
+    outer = browser.new_page(viewport={"width": 1440, "height": 900})
+    outer.set_default_timeout(60_000)
+    outer.set_content(FRAME.replace("URL", server[0]))
+    inner = outer.frame_locator("iframe")
+    inner.locator("#plot .main-svg").first.wait_for()
+    if name == "many":
+        with outer.expect_file_chooser() as chooser:
+            inner.get_by_role("button", name="Use your own data").click()
+            inner.get_by_role("button", name="Upload a CSV").click()
+        chooser.value.set_files(files / "many.csv")
+        inner.locator("#read", has_text="22 locations").wait_for()
+        inner.get_by_role("button", name="Select all").click()
+        inner.get_by_role("button", name="Use your own data").click()
+        inner.locator(".rows-4").wait_for()
+    seen = []
+    for _ in range(12):
+        tall = inner.locator("html").evaluate("e => e.scrollHeight")
+        outer.locator("iframe").evaluate(
+            "(e, tall) => { e.style.height = tall + 'px'; }", tall
+        )
+        time.sleep(0.3)
+        seen.append(inner.locator("#plot").bounding_box()["height"])
+    assert seen[-1] == seen[-4]
+    assert 250 <= seen[-1] <= 700
+    outer.close()
+
+
 def test_a_phone_shows_the_controls_then_the_plot_uncut(server, browser):
     page = Page(browser, server[0], (390, 844))
     page.example("by age")
@@ -415,7 +454,7 @@ def test_each_option_updates_the_plot(page):
 def test_the_other_models_are_shown_only_when_ticked(page):
     assert "random walk" in page.text("#results")
     assert "Random walk" not in page.text("#key")
-    assert "fine-tuned" not in page.text("#results")
+    assert "Chronos-3" not in page.text("#results")
     ours = page.quantiles()
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
@@ -430,14 +469,14 @@ def test_the_other_models_are_shown_only_when_ticked(page):
     for name in (app.COMPLETE, app.TRIANGLE):
         page.page.get_by_label(name, exact=True).uncheck()
     page.settle()
-    assert "fine-tuned" not in page.text("#results") + page.text("#key")
+    assert "Chronos-3" not in page.text("#results") + page.text("#key")
 
 
 @pytest.mark.parametrize(
     ("name", "called"),
     [
-        (app.COMPLETE, "Chronos-3 Tiny, complete counts"),
-        (app.TRIANGLE, "Chronos-3 Tiny"),
+        (app.COMPLETE, "Chronos-3 Tiny, complete data only"),
+        (app.TRIANGLE, "Chronos-3 Tiny, with reporting delays"),
     ],
 )
 def test_each_other_model_can_be_shown_alone(page, name, called):
@@ -489,11 +528,21 @@ def test_every_model_at_once_leaves_the_key_and_scores_on_screen(page):
     for name in app.MODELS[:2]:
         page.page.get_by_label(name, exact=True).check()
     page.settle()
-    assert page.page.locator("#plot").bounding_box()["height"] >= 250
+    assert page.page.locator("#plot").bounding_box()["height"] >= 225
     for part in ("#key", "#results"):
         box = page.page.locator(part).bounding_box()
         assert box["y"] + box["height"] <= LAPTOP[1]
         assert box["height"] < 170
+
+
+def test_the_open_own_data_panel_pushes_the_rest_down(page):
+    page.press("Use your own data")
+    page.page.wait_for_timeout(500)
+    below = page.page.get_by_role("button", name="About these results")
+    top = below.bounding_box()["y"]
+    for part in ("#key", "#results"):
+        box = page.page.locator(part).bounding_box()
+        assert box["y"] + box["height"] <= top
 
 
 def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):

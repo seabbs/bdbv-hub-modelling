@@ -2,36 +2,35 @@
 """The BDBV fine-tuning check's report, from its forecasts.
 
 Its skill tables, calibration, roughness, explorer data and page, from
-the check's forecasts (`bdbvhub.ftcheck`). Only the report reads it, so
-no backtest does.
+the scores of each model's forecasts (`bdbvhub.reporting.ftcheck_scores`).
+Only the report reads it, so no backtest does.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import html
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Final
 
 import numpy as np
 import pandas as pd
 
-from bdbvhub.compare import forecast_quantiles
-from bdbvhub.ftcheck import read, release_tasks
+from bdbvhub.ftcheck import BACKTEST_CONFIG
 from bdbvhub.reporting import pages
+from bdbvhub.reporting.ftcheck_scores import TABLES, load, score_folder
 from bdbvhub.reporting.pages import html_table
+from nowcastbdbv.data.tidy import load_target
 from nowcasteval.explorer import (
     explorer_data,
     explorer_html,
     write_explorer,
 )
 from nowcasteval.labels import model_label
-from nowcasteval.nowcast import (
-    COMPLETE_WEEKS,
-    resolve_truth_delay,
-    score_releases,
-)
+from nowcasteval.nowcast import COMPLETE_WEEKS
 from nowcasteval.plots import comparison_colours, location_names
 from nowcasteval.scorechart import write_score_chart
 from nowcasteval.scoresummary import summary_html, summary_rows
@@ -58,60 +57,90 @@ MATCH = ("origin", "target", "truth_vintage", "location", "target_end_date")
 """What makes two models' scores the same forecast."""
 
 
+_WEEK = ["location", "target_end_date"]
+ORDER: Final = {
+    "scores": ["truth_vintage", "model", "origin", *_WEEK],
+    "quantiles": ["model", "origin", "truth_vintage", *_WEEK],
+    "forecasts": ["model", "source", "reference_date", *_WEEK],
+}
+"""The order of each table's rows, whichever models are joined."""
+
+
+def _check_distinct(draws: pd.DataFrame) -> None:
+    """Stop if two models gave the same draws at a release, naming both."""
+    if draws.empty:
+        return
+    for (origin, _), same in draws.groupby(["origin", "draws"]):
+        names = list(dict.fromkeys(same["model"]))
+        if len(names) > 1:
+            raise ValueError(
+                f"{' and '.join(names)} gave identical samples from {origin}."
+            )
+
+
 def skill_tables(
-    parts: Sequence[Path | str], data: Path | str, reference: str
+    parts: Sequence[Path | str],
+    data: Path | str,
+    reference: str,
+    config: Path | str = BACKTEST_CONFIG,
 ) -> dict[str, pd.DataFrame]:
-    """Score the folders together and return the report's tables.
+    """Return the report's tables from each model's scores.
 
     Parameters
     ----------
     parts : sequence of pathlib.Path or str
-        The models' folders (`forecast`).
+        Each model's stored tables (`ftcheck_scores.store`), or its
+        forecast folder, which is scored here.
     data : pathlib.Path or str
         The tidy hub data.
     reference : str
         The model the relative skills are scaled to.
+    config : pathlib.Path or str
+        The backtest config, for a folder scored here.
 
     Returns
     -------
     dict of str to pandas.DataFrame
         `scores` (complete weeks), `overall` and `by_weeks_back` (pairwise
-        skill), `quantiles` (scored), `samples` (every forecast's
-        final-count draws) and `blocks` (each Chronos-3 model's block
-        sizes by release).
+        skill), `quantiles` (scored), `forecasts` (every forecast's
+        final-count quantiles) and `blocks` (each Chronos-3 model's block
+        sizes by release), `draws` (each model's draws' digests), and the
+        `target` table.
+
+    Raises
+    ------
+    ValueError
+        If two models gave the same draws at a release, as where one's
+        forecasts stand in another's folder.
     """
-    tasks, target, daily, conf = release_tasks(data)
-    run = read(parts)
-    result = score_releases(
-        tasks, daily, target, run, truth_delay=resolve_truth_delay(conf, target)
-    )
-    scores = result.scores.loc[result.scores["target"] == "complete"]
-    overall = pairwise_skill(
-        scores, reference, metrics=METRICS, match_on=MATCH, rounds="origin"
-    )
-    by = pairwise_skill(
-        scores,
+    models = [
+        score_folder(p, data, config) if Path(p).is_dir() else load(p)
+        for p in parts
+    ]
+    tables = {}
+    for name in TABLES:
+        found = [m[name] for m in models if len(m[name])]
+        tables[name] = (
+            pd.concat(found, ignore_index=True) if found else pd.DataFrame()
+        )
+        if len(tables[name]) and name in ORDER:
+            tables[name] = tables[name].sort_values(
+                ORDER[name], ignore_index=True
+            )
+    _check_distinct(tables["draws"])
+    skill = functools.partial(
+        pairwise_skill,
+        tables["scores"],
         reference,
-        by=("weeks_back",),
         metrics=METRICS,
         match_on=MATCH,
         rounds="origin",
     )
-    blocks = [
-        pd.read_csv(Path(p) / "blocks.csv").assign(model=Path(p).name)
-        for p in parts
-        if (Path(p) / "blocks.csv").exists()
-    ]
     return {
-        "scores": scores,
-        "overall": overall,
-        "by_weeks_back": by,
-        "quantiles": result.quantiles,
-        "samples": run.samples,
-        "blocks": pd.concat(blocks, ignore_index=True)
-        if blocks
-        else pd.DataFrame(),
-        "target": target,
+        **tables,
+        "overall": skill(),
+        "by_weeks_back": skill(by=("weeks_back",)),
+        "target": load_target(data),
     }
 
 
@@ -191,19 +220,14 @@ def roughness(quantiles: pd.DataFrame) -> pd.DataFrame:
 
 
 def explorer_quantiles(
-    samples: pd.DataFrame, names: dict[str, str]
+    forecasts: pd.DataFrame, names: dict[str, str]
 ) -> pd.DataFrame:
     """Return each model's final-count forecasts as the explorer reads them.
 
-    The quantiles of every forecast week's draws, complete or not, once
-    per model and round (`compare.forecast_quantiles`, as the this-round
-    page), models by their display names and each origin as the round.
-
     Parameters
     ----------
-    samples : pandas.DataFrame
-        `ReleaseForecasts.samples`: `model`, `origin`, `location`,
-        `target_end_date`, `sample` and `value`.
+    forecasts : pandas.DataFrame
+        `ftcheck_scores.final_quantiles`.
     names : dict of str to str
         Display name of each model id.
 
@@ -213,13 +237,7 @@ def explorer_quantiles(
         Columns `model`, `ours`, `reference_date`, `location`,
         `target_end_date` and `QUANTILE_COLUMNS`.
     """
-    draws = samples.assign(
-        source="real",
-        reference_date=samples["origin"].astype(str),
-        target_end_date=samples["target_end_date"].astype(str),
-    )
-    q = forecast_quantiles(draws)
-    return _named(q, names).assign(ours=True)
+    return _named(forecasts, names).assign(ours=True)
 
 
 def _named(frame: pd.DataFrame, names: dict[str, str]) -> pd.DataFrame:
@@ -339,7 +357,7 @@ def write_report(
     target = tables["target"]
     real = target.loc[target["kind"] == "real"]
     places = location_names(real)
-    q = explorer_quantiles(tables["samples"], names)
+    q = explorer_quantiles(tables["forecasts"], names)
     rounds = sorted(set(q["reference_date"].astype(str)))
     asof = real.loc[real["vintage"].astype(str).isin(rounds)]
     asof = asof.assign(reference_date=asof["vintage"].astype(str))

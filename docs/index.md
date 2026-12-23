@@ -9,6 +9,8 @@ To try the models, start with [Getting started](getting-started.ipynb) or the [o
 To use our fine-tuned models or simulated outbreaks, see [Use the models and data](foundation/index.md#use-the-models-and-data).
 To try the models in your browser, [run the demo](foundation/index.md#run-the-demo) with one command.
 
+<!-- demo-video -->
+
 ## Getting started
 
 ```bash

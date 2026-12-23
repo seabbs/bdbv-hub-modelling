@@ -5,7 +5,7 @@ The runs are the workflow's (`runs` in workflow/config.yaml), each in
 `workflow/config.yaml`'s `dashboard` section holds the rest (references,
 each run's display name, the scoring rule, the mailbox filter, the
 datasets); the paper's `live_run` (paper/workflow/config.yaml) is the
-run shown as the fine-tuned model; `config/local.env`
+run drawn in the fine-tuned model's colour; `config/local.env`
 holds this machine's `ROOT`, scoring cache (`SCORE_CACHE`) and mailbox;
 `--ref` adds or replaces references.
 """
@@ -29,7 +29,7 @@ SNAKEMAKE_LOGS = Path(__file__).parents[3] / ".snakemake" / "log"
 """The checkout's Snakemake logs, its runs' (the Workflow panel)."""
 
 RUN_MODEL = "foundation"
-"""The model a run's checkpoints are, for their display name and colour."""
+"""The model a run's checkpoints are, for their colour."""
 
 
 def references(
@@ -188,6 +188,7 @@ def build(
             "studies": studies,
             "levels": dash.get("levels") or [],
             "defaults": dash.get("score_defaults") or {},
+            "presets": dash.get("run_presets") or {},
         },
         excluded=excluded,
         shards=partial.shard_counts(config, local),
@@ -249,28 +250,6 @@ RUN_SHADES = labels.RUN_SHADES
 """Colours of earlier runs, from the shared map (`labels.RUN_SHADES`)."""
 
 
-def _identifier(run: spec.Run) -> str:
-    """Return an earlier run's suffix: its settings' grid, else its key."""
-    if run.folder is not None:
-        for _, s, _ in reversed(logs.checkpoints(run.folder)):
-            if s.get("grid"):
-                return f"{s['grid']} grid"
-    return run.key
-
-
-def run_label(entry: Mapping[str, Any]) -> str | None:
-    """Return a run's configured display name (`dashboard.run_names`).
-
-    Its paper model's name (`paper_model`, else the fine-tuned model),
-    then `, <variant>` when it sets one.
-    """
-    if not entry:
-        return None
-    name = paperstyle.model_label(entry.get("paper_model") or RUN_MODEL)
-    variant = entry.get("variant")
-    return f"{name}, {variant}" if variant else name
-
-
 def sized_runs(
     run_list: Sequence[spec.Run],
     config: Mapping[str, Any],
@@ -308,48 +287,28 @@ def sized_runs(
 def named_runs(
     run_list: Sequence[spec.Run],
     main: str | None = None,
-    names: Mapping[str, Mapping[str, Any]] | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> list[spec.Run]:
-    """Name and colour every run as the fine-tuned model.
+    """Give every run its name and colour, the same in every panel.
 
-    The main run, `main` (the paper's `live_run`), is the model's display
-    name in its colour; with no `main`, the live run is. Other runs take
-    their name in `names` (`run_label`), else `<name> - <identifier>`
-    (their grid, else their key), in shades of the model's colour
-    (`RUN_SHADES`). A run's own label or colour is not shown, so the
-    toggles and every panel name runs alike. Each run but the main one
-    carries what tells it apart (`Run.variant`): its configured variant,
-    else its identifier (its grid, or its key if it has none or is named
-    without a variant).
+    Its name is its own in `names` (`dashboard.run_names`), else its key.
+    The main run, `main` (the paper's `live_run`), has the fine-tuned
+    model's colour; with no `main`, the live run does. Other runs take
+    shades of it (`RUN_SHADES`). A run's own label or colour is not shown.
     """
     names = names or {}
-    name = paperstyle.model_label(RUN_MODEL)
-    colour = paperstyle.model_colour(RUN_MODEL)
     if main is None:
         # The live run, as `runs.load_runs` marks it, else the first.
         main = next((r.key for r in run_list if r.live), None)
         main = main or (run_list[0].key if run_list else None)
-    ids = {
-        r.key: _identifier(r)
-        for r in run_list
-        if r.key != main and not names.get(r.key)
-    }
-    # Two earlier runs of one grid are told apart by their keys.
-    dup = {i for i in ids.values() if list(ids.values()).count(i) > 1}
-    out = []
     shade = iter(RUN_SHADES * (1 + len(run_list) // len(RUN_SHADES)))
-    for r in run_list:
-        if r.key == main:
-            r = dataclasses.replace(r, label=name, colour=colour, variant="")
-        else:
-            entry = names.get(r.key) or {}
-            label = run_label(entry)
-            variant = entry.get("variant") or r.key
-            if label is None:
-                variant = r.key if ids[r.key] in dup else ids[r.key]
-                label = f"{name} - {variant}"
-            r = dataclasses.replace(
-                r, label=label, colour=next(shade), variant=variant
-            )
-        out.append(r)
-    return out
+    return [
+        dataclasses.replace(
+            r,
+            label=names.get(r.key) or r.key,
+            colour=paperstyle.model_colour(RUN_MODEL)
+            if r.key == main
+            else next(shade),
+        )
+        for r in run_list
+    ]

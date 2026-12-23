@@ -53,6 +53,16 @@ def _fake_squeue(tmp_path, monkeypatch, listing):
     squeue.write_text(SQUEUE.format(listing))
     squeue.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
+    # The jobs are this ROOT's, as its controller's log names them, and
+    # the shell runs in a checkout with this one's workflow.
+    root = tmp_path / "root"
+    (root / "logs").mkdir(parents=True)
+    names = [w for w in listing.split() if w.startswith("bdbv")]
+    (root / "logs" / "controller-1.log").write_text(
+        "".join(f"SLURM run ID: {n}\n" for n in names)
+    )
+    monkeypatch.setenv("ROOT", str(root))
+    (tmp_path / "workflow").symlink_to(Path(__file__).parents[1])
 
 
 def test_old_jobs_wait_and_only_a_live_controller_refuses(
@@ -193,11 +203,13 @@ def test_stop_keeps_live_trainers_and_sims(tmp_path, monkeypatch):
 def test_a_variant_s_stop_leaves_the_scoring(tmp_path, monkeypatch):
     _fake_squeue(tmp_path, monkeypatch, OLD.replace("variant=;", "variant=v;"))
     record = _fake_scancel(tmp_path)
-    subprocess.run(["bash", "-c", hpc.stop_command("v")], check=True)
+    subprocess.run(
+        ["bash", "-c", hpc.stop_command("v")], cwd=tmp_path, check=True
+    )
     assert record.read_text().split() == ["9"]
 
 
-def test_stop_all_cancels_every_job_of_ours(tmp_path, monkeypatch):
+def test_stop_all_cancels_every_job_of_this_root(tmp_path, monkeypatch):
     # Trainers and sims too, but not another user's job of ours.
     _fake_squeue(tmp_path, monkeypatch, REAL + "\n300 other rule_x")
     record = _fake_scancel(tmp_path)
@@ -234,6 +246,24 @@ def test_the_controller_is_a_small_long_job_with_the_target():
     assert "--wrap=python3 workflow/scripts/hpc.py controller finetune" in got
     assert "--output=/r/logs/controller-%j.log" in got
     assert any(a.startswith("--job-name=bdbv") for a in got)
+
+
+def test_the_controller_asks_for_no_more_time_than_a_partition_gives(tmp_path):
+    parts = tmp_path / "partitions.yaml"
+    cfg = {"ROOT": "/r", "SLURM_PARTITIONS": str(parts)}
+
+    def minutes(text):
+        parts.write_text(text)
+        got = hpc.sbatch_command(cfg, "finetune")
+        return [a for a in got if a.startswith("--time=")]
+
+    gpu = "  gpu:\n    max_runtime: 4320\n    max_gpu: 2\n"
+    cpu = "partitions:\n  normal:\n    max_runtime: {}\n"
+    assert minutes(cpu.format(25200) + gpu) == [f"--time={14 * 1440}"]
+    assert minutes(cpu.format(10080) + gpu) == [f"--time={7 * 1440}"]
+    assert minutes("partitions:\n" + gpu) == [f"--time={7 * 1440}"]
+    del cfg["SLURM_PARTITIONS"]
+    assert f"--time={7 * 1440}" in hpc.sbatch_command(cfg, "finetune")
 
 
 def test_stop_tells_the_coordinator():
@@ -444,13 +474,14 @@ def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
     sent = []
     monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
     monkeypatch.setattr(
         hpc.subprocess,
         "run",
         lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
     )
     assert hpc.main(["train", "--share", "large", "--parallel-runs", "2"]) == 0
-    command = shlex.split(sent[0][2])[2]
+    command = shlex.split(sent[-1][2])[2]
     assert "HPC_SHARE=large PARALLEL_RUNS=2 " in command
 
 
@@ -461,6 +492,7 @@ def _laptop(monkeypatch, tmp_path, cluster="h:p"):
     monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
     monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
     monkeypatch.setattr(hpc, "remote_value", lambda *_: "/r")
 
     def run(cmd, **_):
@@ -478,8 +510,8 @@ def test_each_command_goes_to_the_host_the_run_lives_on(
     sent = _laptop(monkeypatch, tmp_path)
     assert hpc.main([what]) == 0
     assert sent
-    assert sent[0][0] in ("ssh", "rsync")
-    assert "h" in sent[0] or any(a.startswith("h:") for a in sent[0])
+    assert sent[-1][0] in ("ssh", "rsync")
+    assert "h" in sent[-1] or any(a.startswith("h:") for a in sent[-1])
     sent.clear()
     monkeypatch.setitem(hpc.localconfig.read(), "CLUSTER", "")
     assert hpc.main([what]) == 0

@@ -46,7 +46,7 @@ MOVED = {
     "land": "workflow:land",
     "dashboard": "workflow:dashboard",
     "dashboard:static": "workflow:dashboard-write",
-    "all": "workflow:all",
+    "all": "workflow:this-machine",
     "tick": "workflow:tick",
     "run": "workflow:run",
     "monitor": "workflow:monitor",
@@ -82,6 +82,7 @@ LOCATIONS = {
     "workflow": "workflow",
     "submission": "packages/bdbvsubmission",
     "paper": "paper",
+    "demo": "demo/huggingface",
 }
 
 

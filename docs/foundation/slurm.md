@@ -13,14 +13,24 @@ You need ssh access to the login node, and `git`, [uv](https://docs.astral.sh/uv
 From the laptop, at a pushed commit, once the cluster is set up (steps 1 and 2):
 
 ```sh
+task workflow:all                       # start every run, wait for it, bring it home and build the development paper
+```
+
+This one command goes from training to the paper.
+Interrupt it at any time: the run on the cluster goes on, and calling it again picks up from there.
+It never submits beside a live run of the same `ROOT`.
+A failed or stopped run is reported and not submitted again unless you add `RESTART=1`.
+Each step has its own task too:
+
+```sh
 task workflow:tiny-finetuned            # start tiny: bring the checkout to this commit, run the doctor, submit on two GPUs
 task workflow:finetuned                 # start base the same way
-task workflow:train                     # start every run of train_runs, one after another in its order
+task workflow:train                     # start every run of train_runs, one after another in its order, then the development paper's results
 task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
 task workflow:dashboard                 # copy the dashboard's snapshot every 5 minutes and serve it here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
 task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer run on
-task workflow:stop ALL=1                # cancel every job of ours, sims and the trainer too
+task workflow:stop ALL=1                # cancel every job of this ROOT, sims and the trainer too
 task workflow:results                   # bring the run home: its checkpoints, scores, reports and the rounds' simulations into the laptop's ROOT
 ```
 
@@ -30,6 +40,9 @@ The same tasks act on a run on this machine, or on any host `CLUSTER` names, wha
 Each run of `runs` in `workflow/config.yaml` starts by its name; any other name is an error.
 `task workflow:train` trains `train_runs` in its order: tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases, realdata and realdata-finetuned.
 With one trainer GPU each run waits for the one before it to save its last checkpoint; the scoring GPU scores each run's checkpoints as they land, so tiny is scored while mini trains.
+The development paper's results follow once every run is scored (workflow/README.md, "The paper stage").
+If that stage fails, training stays finished, and `task workflow:train TARGET=paper-development` runs it again alone.
+Give it the same `REF=`, so it finds the files it has already made.
 
 ## 1. Once, on the laptop
 
@@ -104,6 +117,8 @@ List every GPU partition your account may use: the example's `neilGPU` is commen
 
 Rerun `task workflow:setup` from the laptop: the doctor should end with `Ready to start.`
 
+A [run in a new folder](#a-run-in-a-new-folder) brings the finished simulations with it.
+
 ## 3. Each run
 
 From the laptop, at a pushed commit:
@@ -133,9 +148,37 @@ Each user may hold about 40 jobs, and a GPU job may run 3 days at most.
 A queued trainer holds a GPU from other users once it starts and keeps it for up to those 3 days.
 Neither `setup` nor `train` moves the checkout while a workflow controller is queued or running.
 `task workflow:stop` cancels the run's scoring jobs, which the next run plans again with their finished dates kept. It does not stop the sims or the trainer.
-`task workflow:stop ALL=1` cancels every job whose name starts with `bdbv`, the sims and the trainer too.
+`task workflow:stop ALL=1` cancels every job of the run's `ROOT`, the sims and the trainer too.
+A job's name holds a key of its `ROOT`, so `stop`, `status` and a restart act on that `ROOT`'s jobs alone.
+Where a name holds no key, the controller logs under `ROOT` say whether the job is one of its own.
+Any other `bdbv` job is listed and left alone.
+The GPU limit (`MAX_GPUS`) holds for each controller, so two `ROOT`s never run at once: a launch [queues behind the other's run](#a-run-in-a-new-folder).
 The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.
+
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
+
+### A run in a new folder
+
+`ROOT=` starts a run in a folder of its own, and `REF=` runs a pushed branch or commit from a worktree of its own beside the checkout:
+
+```bash
+task workflow:train REF=main ROOT=bdbv-rounds-new
+task workflow:status ROOT=bdbv-rounds-new
+task workflow:dashboard ROOT=bdbv-rounds-new
+task workflow:stop ROOT=bdbv-rounds-new
+task workflow:results ROOT=bdbv-rounds-new
+```
+
+- A folder name, or a path from `~`, is under the home folder on the cluster.
+- A branch behind GitHub's is GitHub's, so `REF=main` is what has been merged. The submit prints the commit.
+- The controller and all its jobs use the `ROOT` given, and `config/local.env` on the cluster stays as it is. Do not change its `ROOT` while a run started without `ROOT=` is live, as that run still reads it.
+- A setting in `config/local.env` with the old folder written out in full would not follow, so the submit refuses it. Write it with `$ROOT`.
+- The submit first brings the finished simulation rounds of the `ROOT` in `config/local.env`, never the held-out one, so they are not simulated again. Nothing is submitted if a copy fails, and the same command carries on from there. For another folder's rounds, run `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` first.
+- Rounds are brought whatever code made them. After a change to the simulator, name the new folder as `ROOT` in `config/local.env` instead, and none are brought.
+- If another folder's run is live, the new controller waits for its controller and jobs to end, however they end, then starts by itself. The submit lists them.
+- Without `ROOT=`, each command acts on the folder in the cluster's `config/local.env`.
+- `results` copies into the laptop's own `ROOT`, and stops if a run of the same name there has other settings. Move that run aside first.
+- `REF` needs no controller to end first, as the checkout stays where it is.
 
 ## Settings
 
@@ -168,7 +211,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 
 | Job | Asks for | Partition |
 |---|---|---|
-| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned (`hpc.py controller`) | 1 core, 8 GB, 7 days | the site's default |
+| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned, and records how it ended in `<ROOT>/logs/controller-state.json` (`hpc.py controller`) | 1 core, 8 GB, 14 days or the CPU partitions' shortest limit (7 days without `SLURM_PARTITIONS`) | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
 | Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once, from when its first segment's batches exist; it streams the later ones as they land | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
 | Wait for each checkpoint (`await_segment`), from when its segment's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |

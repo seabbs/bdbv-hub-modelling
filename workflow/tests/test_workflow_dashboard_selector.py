@@ -39,7 +39,7 @@ def _two_runs(tmp_path):
             for k, hs in HASHES.items()
         ],
         main="finetuned",
-        names={"mini": {"variant": "mini"}},
+        names={"finetuned": "Base", "mini": "Mini"},
     )
     _, refs = _setup()
     built = nowcasts.build(tmp_path, rs, refs, levels=LEVELS)
@@ -50,7 +50,7 @@ def _selector(tmp_path):
     built, rs, refs = _two_runs(tmp_path)
     ctx = page.Context.__new__(page.Context)
     ctx.runs, ctx.references = rs, refs
-    ctx.datasets = [{"key": "germany"}]
+    ctx.datasets, ctx.view = [{"key": "germany"}], {}
     return json.loads(page.selector_data(ctx, {"germany": built}, SIZES))
 
 
@@ -58,8 +58,8 @@ def test_each_run_s_variant_is_one_entry(tmp_path):
     data = _selector(tmp_path)
     got = [r for r in data["refs"] if r.get("fold")]
     assert [(r["label"], len(r["fold"])) for r in got] == [
-        ("Synthetic reporting (baselinenowcast)", 2),
-        ("Synthetic reporting (baselinenowcast), mini", 2),
+        ("Base, baselinenowcast", 2),
+        ("Mini, baselinenowcast", 2),
     ]
 
 
@@ -71,10 +71,10 @@ def test_checkpoint_entries_are_only_in_the_fold(tmp_path):
         f["key"]: f["label"] for r in data["refs"] for f in r.get("fold", [])
     }
     assert folded == {
-        f"{VARIANT}:aaaaaa": "Synthetic reporting (baselinenowcast) n200",
-        f"{VARIANT}:a2a2a2": "Synthetic reporting (baselinenowcast) n400",
-        f"{VARIANT}:bbbbbb": "Synthetic reporting (baselinenowcast), mini n200",
-        f"{VARIANT}:b2b2b2": "Synthetic reporting (baselinenowcast), mini n400",
+        f"{VARIANT}:aaaaaa": "Base, baselinenowcast n200",
+        f"{VARIANT}:a2a2a2": "Base, baselinenowcast n400",
+        f"{VARIANT}:bbbbbb": "Mini, baselinenowcast n200",
+        f"{VARIANT}:b2b2b2": "Mini, baselinenowcast n400",
     }
 
 
@@ -152,3 +152,68 @@ def test_a_variant_entry_draws_the_run_s_chosen_checkpoints(tmp_path):
 def test_the_nowcast_charts_ask_the_selector_which_references_to_draw():
     js = (JS / "nowcasts.js").read_text()
     assert "refShown(" in js
+
+
+PRESETS = {
+    "All sizes": ["tiny", "mini", "finetuned"],
+    "Base and its variants": ["finetuned", "nobiases"],
+    "Real data": ["realdata"],
+}
+
+
+def _presets(tmp_path):
+    built, rs, refs = _two_runs(tmp_path)
+    ctx = page.Context.__new__(page.Context)
+    ctx.runs, ctx.references = rs, refs
+    ctx.datasets = [{"key": "germany"}]
+    ctx.view = {"presets": PRESETS}
+    return json.loads(page.selector_data(ctx, {"germany": built}, SIZES))
+
+
+def test_a_preset_is_the_shown_runs_it_names(tmp_path):
+    # In its own order, left out with none of its runs here.
+    assert _presets(tmp_path)["presets"] == [
+        {"label": "All sizes", "runs": ["mini", "finetuned"]},
+        {"label": "Base and its variants", "runs": ["finetuned"]},
+    ]
+
+
+def test_the_workflow_s_presets_name_its_runs():
+    import yaml
+
+    root = Path(__file__).parents[2]
+    wf = yaml.safe_load((root / "workflow" / "config.yaml").read_text())
+    presets = wf["dashboard"]["run_presets"]
+    assert set(presets["All sizes"]) == {
+        "tiny-finetuned",
+        "mini-finetuned",
+        "finetuned",
+    }
+    assert {r for rs in presets.values() for r in rs} == set(wf["runs"])
+
+
+@needs_node
+def test_the_bar_shows_the_presets_and_folds_every_other_button(tmp_path):
+    data = _presets(tmp_path)
+    on = ["mini", "finetuned", "zero"]
+    html = _node("selBar", data, on, [])
+    head, fold = html.split('<details class=selfold data-g="*"', 1)
+    # The preset that matches the runs on is lit.
+    assert 'class="tog on" data-p="0"' in head
+    assert 'class="tog" data-p="1"' in head
+    assert "data-k=" not in head
+    # Folded, its line names what is on.
+    assert not fold.startswith(" open")
+    summary = fold.split("<summary", 1)[1].split("</summary>")[0]
+    assert "Base; Mini" in summary
+    assert "1 reference" in summary
+    for r in data["runs"] + data["refs"]:
+        assert f'data-k="{r["key"]}"' in fold
+    assert 'data-g="*" open' in _node("selBar", data, on, ["*"])
+
+
+@needs_node
+def test_a_preset_selects_its_runs_and_keeps_the_references(tmp_path):
+    data = _presets(tmp_path)
+    got = _node("presetKeys", data, 1, ["mini", "finetuned", "zero", "rw"])
+    assert got == ["finetuned", "zero", "rw"]

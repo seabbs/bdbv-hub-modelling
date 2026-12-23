@@ -46,7 +46,8 @@ For example, `task workflow:score -- -n` is a dry run.
 
 | Task | What it does |
 |---|---|
-| `task workflow:all` | Simulate, fine-tune and score. Nothing leaves this machine. |
+| `task workflow:all` | Go from training to the development paper, wherever the run lives (see [From training to the paper](#from-training-to-the-paper)). |
+| `task workflow:this-machine` | Run this machine's own `TARGETS`, by default simulate, fine-tune and score. No paper. |
 | `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
 | `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. Without `ROUNDS`, its seeds of every round of the grid. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
@@ -73,9 +74,12 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, where the run lives (see [Where the run lives](#where-the-run-lives)). Any other name is an error. |
-| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
+| `task workflow:fetch-paper` | Fetch what the paper stage reads, where there is internet. |
+| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order, then the paper stage (see [The paper stage](#the-paper-stage)). |
+| `task workflow:paper-development` | Make the development paper's results and stored inputs from finished runs. |
 | `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the run, where it lives. |
 | `task workflow:setup` | Ready the checkout the run lives in. |
+| `task workflow:copy-sims FROM=<old ROOT> ROOT=<new ROOT>` | Bring finished simulation rounds to a new ROOT, where the run lives. |
 | `task workflow:clean` | Remove what can be remade under the run's ROOT, where it lives. |
 | `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
 | `task workflow:monitor` | Serve the job monitor. |
@@ -127,7 +131,7 @@ With no file, everything runs on this machine with the defaults.
 |---|---|---|
 | `ROOT` | Rounds, and runs in `ROOT/runs/` | `$HOME/bdbv-rounds` |
 | `SCORE_CACHE` | Scoring cache | `$ROOT/scores` |
-| `TARGETS` | What `all` runs here, for example `simulate score` on a CPU machine | `simulate finetune score` |
+| `TARGETS` | What this machine does (`task workflow:this-machine`), for example `simulate score` on a CPU machine | `simulate finetune score` |
 | `SIMS_FROM` | Where batches come from: `local`, `remote` or `release` | `finetune.sims_from` |
 | `PUBLISH` | Any value stages each checkpoint as it is saved | empty |
 | `DEVICE` | Training device: `auto` (CUDA, then MPS, then CPU), `cuda`, `mps` or `cpu` | `auto` |
@@ -326,10 +330,10 @@ Steps marked **upload** change what the public sees, so each needs a maintainer'
 2. Set its revision and hash in `PUBLISHED`, commit and push. `task demo:check` then lists what in the demo is out of date.
 3. Run `task demo:update COMMIT=<that commit's full hash>`. It sets the pins, remakes the first plot and checks that every model loads and forecasts.
 4. Run `task demo:test-slow`, which drives the page in two browsers.
-5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`, and set the scores in the table below the loop in the repository's README from the page's opening dates. The video is not committed.
+5. Run `task demo:record`, and read each caption against the scores it prints. Copy the loop and the still into `assets/demo/`. The video is not committed.
 6. Run `task demo:space MEDIA=<the recording's folder>` to write the Space's files.
 7. **Upload** them to a private Space first and run each example there, with several visitors at once, as no test here uses a real ZeroGPU card.
-8. **Upload** them with `task demo:space-upload UPLOAD=true`.
+8. **Upload** them with `task demo:space-upload UPLOAD=true`. The site copies the video at its next build, within six hours, or at once with `gh workflow run pages.yml --ref main`.
 9. **Upload** the cards with `task workflow:release-hf RUN=<run> CARD_ONLY=1` for each size, and `task workflow:release-hf-data CARD_ONLY=1`.
 
 A release that changes the adapter's layout, such as one attention bias per layer and head, also needs package code at `COMMIT` that reads it.
@@ -673,6 +677,7 @@ Hub reports are not part of `all`.
 - `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over git with no login or GitHub API read (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
   `ft_check_page` builds one checkpoint's page, and `ft_check_forecast` forecasts every hub release with one model, keyed by code (`flowlib.scoring.ft_check_key`).
+  `ft_check_scores` scores each model's forecasts once, in `<ROOT>/hub/ft-check/scores/`, keyed by the scoring code (`flowlib.scoring.ft_check_score_key`), and every checkpoint's page reads them.
   The page gives each model's relative CRPS and log CRPS against `ft_check.reference`, with the forecasts.
 - `rt_check`: the Rt check of a stored renewal fit before its `wk R_t` is submitted (`bdbvhub rt-check`).
 - `this_round`: this week's candidates' forecasts against the data, the gate's pick and the renewal fits' convergence (`<ROOT>/hub/this-round.html`, built by `this_round_report`).
@@ -716,7 +721,8 @@ The dashboard shows a fine-tuning run's losses, scores and nowcasts, and the sim
 It is not a Snakemake job, so it never holds the workflow's lock.
 
 - **With a run.** `dashboard.serve: true` (the default) writes both dashboards as files when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`, on every backend alike. It writes `<DASHBOARD_ROOT>/reports/dashboard-snapshot/` every 5 minutes at the lowest priority, swapping each in whole, and stops when the coordinator stops.
-- **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
+- **Served.** `task workflow:dashboard` serves that folder on `DASHBOARD_HOST:DASHBOARD_PORT`. Where `CLUSTER` names another host, it copies the folder from there to `output/dashboard-snapshot/` every 5 minutes. `ROOT=<folder>` shows the run in that folder on the host, copied to a folder of its own, and until that run has written a dashboard the page says so. Where the run is on this machine, it serves the folder under `DASHBOARD_ROOT`, and writes it every 5 minutes while no run does. `RUN=<run>` writes that run's own snapshot, `dashboard-snapshot-<run>/`, and serves it.
+- **Updates.** An open page asks every minute for what a newer snapshot changed and updates in place, keeping selections and open sections. It loads again by itself when the runs listed change.
 - **Hub reports.** `task workflow:dashboard` also serves this machine's two hub reports, `this-round.html` and `hub-rounds.html` in `<ROOT>/hub/`, at `/hub/` (`flowlib.dashboard.site`). It serves those pages and their data folders and nothing else there. It needs no fine-tuning run, and a refresh shows the newest build.
 - **Once.** `task workflow:dashboard-write` writes the snapshot once where the run lives (`RUN=` for one run).
 - **One file.** The rule `dashboard` renders the fine-tuning page as one file, `<ROOT>/reports/dashboard.html`, for a finished run or the record.
@@ -752,6 +758,7 @@ Its groups are the synthetic validation set, Germany national, by age and by sta
 Germany's values are the relative WIS on the log scale from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
 Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
 The validation table scores no random walk nowcast, so that group has no bars, and Ebola's health zones are not scored.
+"Show runs" has a button for each set of runs in `dashboard.run_presets`; every run and reference has its own in the fold beside them, closed until opened.
 The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The LoRA update panels cover time attention, group attention, the output layer and, for a run with `lora_feed_forward`, the feed-forward layers.
@@ -904,7 +911,7 @@ A run can also change what the fine-tune trains, with these `finetune` settings:
 
 `VARIANT=update-size` compares them on Chronos-3 tiny.
 
-On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
+On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref and `ROOT=<folder there>` to run in another folder ([a run in a new folder](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/#a-run-in-a-new-folder)):
 
 ```sh
 task workflow:finetuned REF=my-branch VARIANT=half-lr
@@ -913,7 +920,7 @@ task workflow:stop VARIANT=half-lr
 ```
 
 A `REF` runs in a worktree of its own beside the cluster's checkout (`<checkout>-<commit>`), so refs do not move each other's code.
-One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit waits for the first (Slurm's `singleton`); give a ref its own `ROOT` to run it alongside.
+One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit is refused while the first's controller is queued or running, and changes nothing; give a ref its own `ROOT` to run it alongside.
 
 ## Scheduled runs
 
@@ -969,6 +976,78 @@ Each task reads that checkout's own `config/local.env`, so its `ROOT` and `COMPU
 
 `LOCAL=1` acts on this machine's run whatever `CLUSTER` says.
 
+## From training to the paper
+
+`task workflow:all` does every step from training to the development paper.
+It looks at how the run stands where it lives, and does what is left.
+
+| The run | What it does |
+|---|---|
+| not started | Starts it, as `task workflow:train` does. |
+| queued or running | Serves the dashboard and waits. It asks the host how the run stands every 5 minutes, over one ssh connection. |
+| finished | Brings the results home (`task workflow:results`) and builds the development paper (`task workflow:paper`). |
+| failed or stopped | Says so and where to look, and starts nothing. `RESTART=1` starts it again. |
+| trained, but its paper stage failed, stopped or has not run | Says so, and gives the command that runs that stage alone. It copies and builds nothing here. |
+
+- One call goes through all of them.
+  Interrupt it, close the laptop or lose the connection, and the run on the host goes on.
+  Call it again to pick up from there.
+- On a host it starts [the paper stage](#the-paper-stage) after training, and waits for it too.
+  With `RUNS` or `VARIANT`, or where the run trains here, there is no such stage, and this machine makes the paper's results.
+- It never submits beside a live run of the same `ROOT`, even when two calls are made at once.
+- `RUNS`, `REF`, `ROOT`, `VARIANT`, `SHARE` and `PARALLEL_RUNS` are as for `train`.
+  A finished run of other `RUNS` or another `VARIANT` counts as not started.
+  A finished run at another commit counts as finished: it names the commit, and `RESTART=1` trains what the new code asks for.
+- `ROOT=<folder>` is the run's folder where it lives.
+  From a host its results come home to a folder of their own, beside this machine's `ROOT` (`<ROOT>-<folder's name>-<key>`), and the paper is built from it.
+  So a run never meets one of the same name kept here, and what the paper made from that one stays too.
+  Only the rendered paper is shared: `paper/build/`, `paper/main.*`, `paper/si.*` and `docs/paper/` hold the last paper built.
+  `task paper` then builds this machine's own again.
+  Give it again on each call: without it the command looks at the `ROOT` that host's `config/local.env` sets.
+- `FRESH` moves training aside, so give it to `task workflow:train` first.
+- It reads no held-out data and uploads nothing.
+  `AUTO_RELEASE` is off for the runs it starts, whatever the host's `config/local.env` says.
+- With `CLUSTER` empty the run trains here, in the terminal, and stops with it.
+  Calling it again resumes it.
+  It needs `finetune` in `TARGETS`, and does not run on a cluster's login node, where the paper is not built.
+- The paper built after a run on a host, or of some `RUNS` alone, trains nothing: `finetune` is left out of its `TARGETS`.
+
+<details><summary>How it knows a run finished</summary>
+
+- The controller records how it stands in `<ROOT>/logs/controller-state.json` (`flowlib.controllerstate`).
+  It is `finished` only when a pass succeeded and a dry run after it plans nothing.
+- A controller that is killed, cancelled or out of time records no end.
+  Its record says `running` with no such job or process, which is a stopped run.
+- A run whose controller left no record is judged by Slurm (`sacct`).
+  Where that says nothing, the command says an earlier run left no record, and starts nothing without `RESTART=1`.
+- When Slurm or the host does not answer, the state is not known.
+  The first look then ends the command, and later ones are tried again.
+- On a host without Slurm it starts the controller, which ends with the run.
+  A coordinator (`task workflow:run`) has no end, so it is never waited for: the command says to stop it once its runs are done.
+
+</details>
+
+### The paper stage
+
+On Slurm, `task workflow:train` runs two targets in turn: `finetune`, then `paper-development` (`flowlib.paperstage`).
+The second starts once every run is trained and scored, and makes the development paper's results and stored inputs.
+Rendering stays on the laptop (`task workflow:render`).
+
+- With `RUNS`, `VARIANT` or `TARGET=finetune` there is no paper stage.
+- `TARGET=paper-development` runs it alone, as after a failure.
+  The record keeps that training finished.
+- A failure in it leaves training and scores finished.
+  `task workflow:status` names the stage that failed and those finished.
+- It does not start if its plan has any job of training or scoring.
+- It reads no held-out data and uploads nothing.
+- Its jobs have no internet, so its data is fetched before the submit.
+  The login node fetches the hospital data, the hub and the weights of the models compared with (`task workflow:fetch-paper`).
+  The laptop fetches the hub rounds' releases, which need `gh`, and sends them.
+  A failed fetch warns, and only the paper stage waits for it.
+- It writes in the run's checkout: `paper/results/`, `paper/build/`, `results/germany/`, `results/forecasts.csv.gz`, `output/paper/synthetic-dev.csv.gz` and `output/endpoints/paper-*/`.
+  `task workflow:results` copies them to the same places on the laptop, never over a newer file.
+  With `ROOT=` they go into that ROOT's own folder.
+
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
@@ -990,6 +1069,7 @@ There the paper scores nothing either (`PaperFlow.reads_only`): a German unit, a
 Until the reference unit is made, the German study runs on dummy data, as its randomwalknowcast is the German baseline.
 A run on one machine holds its jobs to the machine's memory budget when the command line gives none (`flowlib.machine.pool_mem_mb`), so German scoring shards that each want most of it run one at a time.
 It never overwrites a newer file here but a key's or a link, deletes nothing, and it stops, naming the run, where a run here has checkpoints of other settings than the host's.
+With `ROOT=<folder>` it goes into a folder of that ROOT's own instead (see [From training to the paper](#from-training-to-the-paper)), and nothing kept here is touched.
 `RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
 A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
@@ -1108,6 +1188,7 @@ It also serves the fine-tuning dashboard at `/finetune/`, the simulations at `/s
 | `simulate`, `finetune` | never | heavy compute and a GPU |
 | `publish`, `land`, releases | never | writes outside the runner |
 
-`all` is the default target.
+`all` is Snakemake's default target, this machine's `TARGETS` (`task workflow:this-machine`).
+`task workflow:all` goes on to the paper.
 
 Back to the [repository README](../README.md).

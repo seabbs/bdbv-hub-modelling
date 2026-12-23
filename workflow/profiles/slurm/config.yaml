@@ -52,7 +52,8 @@ slurm-pass-command-as-script: true
 # Each job's use against its request, at the end.
 slurm-efficiency-report: true
 # Every job's name starts bdbv, as the controller's does
-# (workflow/scripts/hpc.py), so status and stop find them.
+# (workflow/scripts/hpc.py), so status and stop find them;
+# flowlib.compute.slurm_args adds a key of the run's ROOT.
 slurm-jobname-prefix: bdbv
 rerun-triggers: [mtime]
 printshellcmds: true
@@ -92,7 +93,7 @@ set-resources:
   # partitions' 3-day limit, and ends a part before it at a checkpoint
   # (flowlib.trainrun); the next part resumes.
   - train_run:runtime=4320
-  - train_real:runtime=360
+  - train_real:runtime=1440
   - real_training_blocks:runtime=120
   - realdata_blocks_germany:runtime=120
   - realdata_blocks_bdbv:runtime=120
@@ -112,6 +113,7 @@ set-resources:
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120
   - ft_check_forecast:runtime=240
+  - ft_check_scores:runtime=60
   - ebola_run_forecast:runtime=30
   - ebola_run_unit:runtime=30
   - ebola_run_skill:runtime=30
@@ -120,6 +122,13 @@ set-resources:
   # The comparison with Mantis 2, one model on one study.
   - mantis_forecasts:runtime=240
   - mantis_comparison:runtime=30
+  # The paper's other GPU forecasts, not yet timed on a cluster.
+  - forecasts:runtime=240
+  - pairing_ebola:runtime=240
+  - ebola_backtest:runtime=240
+  - ebola_backtest_draws:runtime=240
+  - ebola_ablation_development:runtime=240
+  - synthetic_forecasts_development:runtime=240
   # Reports and summaries.
   - round_summaries:runtime=60
   - grid_figures:runtime=60

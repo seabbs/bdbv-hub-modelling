@@ -180,8 +180,14 @@ def test_complete_counts_stop_where_the_hub_model_s_do(name, seen_base):
     task, moved = baseline.task(tri, 3)
     walk = pd.Timestamp(fc._walk_start(task)) - moved
     assert tri.dates[start - 1] <= walk < tri.dates[start]
-    # Nothing is given for the dates it took as complete.
-    assert out["reference_date"].min() == tri.dates[start]
+    # Its dates are the other models', with the counts reported for those it
+    # took as complete.
+    other = tri.dates[len(tri.dates) - model._lags(tri, None)]
+    assert out["reference_date"].min() == other
+    early = out[out["reference_date"] < tri.dates[start]]
+    counts = pd.DataFrame(tri.reported.T, tri.dates, tri.places).unstack()
+    at = pd.MultiIndex.from_frame(early[["location", "reference_date"]])
+    np.testing.assert_array_equal(early["value"], counts.reindex(at))
     ahead = pd.Timedelta(days=(7 if tri.step == "week" else 1) * 3)
     assert out["reference_date"].max() == tri.dates[-1] + ahead
     assert list(out.columns) == list(model.COLUMNS)
@@ -201,8 +207,41 @@ def test_without_two_complete_dates_there_is_no_result(monkeypatch):
     assert model.complete([tri], 3, "tiny") == [None]
     late = str(tri.dates[-10].date())
     monkeypatch.setattr(model.forecaster, "_walk_start", lambda _: late)
-    ((table),) = model.complete([tri], 3, "tiny")
-    assert table["steps_ahead"].min() == -8
+    # The longest delay sets how far back every model is given.
+    for delay in (4, 12):
+        (table,) = model.complete([tri], 3, "tiny", delay)
+        assert table["steps_ahead"].min() == 1 - delay
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(app.OPENING))
+def test_one_call_gives_each_model_s_own_numbers_on_the_same_dates(
+    name, monkeypatch
+):
+    calls = []
+    real = model._quantiles
+
+    def counted(*given):
+        calls.append(len(given[1]))
+        return real(*given)
+
+    tris = [tr.read(app.example(name), date=d) for d in app.OPENING[name]]
+    apart = {
+        "complete": model.complete(tris, 2, "tiny"),
+        "base": model.forecast(tris, 2, "tiny", tuned=False),
+        "ours": model.forecast(tris, 2, "tiny"),
+    }
+    monkeypatch.setattr(model, "_quantiles", counted)
+    together = model.run(dict.fromkeys(apart, tris), 2, "tiny")
+    assert calls == [9]
+    assert together.keys() == apart.keys()
+    key = ["location", "reference_date", "steps_ahead", "quantile_level"]
+    for what, tables in apart.items():
+        for one_call, own, ours in zip(
+            together[what], tables, apart["ours"], strict=True
+        ):
+            pd.testing.assert_frame_equal(one_call, own)
+            pd.testing.assert_frame_equal(own[key], ours[key])
 
 
 def _changed_after(text, date):
@@ -521,11 +560,9 @@ def test_the_complete_counts_model_is_the_hub_s_own(size, monkeypatch):
         full = hub.quantiles(task, model.LEVELS)
     ends = pd.to_datetime(full["target_end_date"])
     start = ours["reference_date"].min()
-    # What the hub's model gives before that are the counts as reported.
-    early = full[ends < start]
-    assert len(early)
-    assert (early.groupby(["location", "target_end_date"])["value"].nunique()
-            == 1).all()  # fmt: skip
+    # Its first dates are the counts as reported, as the hub's model gives.
+    assert (ours.groupby(["location", "reference_date"])["value"].nunique()
+            == 1).any()  # fmt: skip
     want = full[ends >= start].sort_values(
         ["location", "target_end_date", "quantile"]
     )

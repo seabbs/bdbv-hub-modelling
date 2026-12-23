@@ -56,8 +56,8 @@ include: "rules/monitor.smk"
 
 rule all:
     default_target: True
-    # This machine's targets (TARGETS in config/local.env; by default
-    # simulate, finetune and score). Releases and evidence pushes are
+    # This machine's targets (`task workflow:this-machine`): TARGETS in
+    # config/local.env, by default simulate, finetune and score. Releases and evidence pushes are
     # their own targets (`release`, `publish`, `land`).
     input:
         rules.simulate.input if "simulate" in TARGETS else [],

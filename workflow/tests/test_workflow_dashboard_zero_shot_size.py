@@ -203,6 +203,7 @@ def test_the_selector_lists_each_size_s_zero_shot(tmp_path):
     ctx = page.Context.__new__(page.Context)
     ctx.runs, ctx.references = rs, refs
     ctx.datasets = [{"key": "germany"}]
+    ctx.view = {}
     data = json.loads(page.selector_data(ctx, {"germany": built}))
     keys = {r["key"]: r["label"] for r in data["refs"]}
     assert keys["zero@tiny"] == "zero-shot tiny ragged"

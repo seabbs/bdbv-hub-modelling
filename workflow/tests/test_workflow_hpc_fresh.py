@@ -100,15 +100,16 @@ def test_the_laptop_passes_fresh_to_the_submit_alone(monkeypatch):
     sent = []
     monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
     monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "live_there", lambda *_: [])
     monkeypatch.setattr(
         hpc.subprocess,
         "run",
         lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
     )
     assert hpc.main(["train", "--fresh", "tiny,mini"]) == 0
-    command = shlex.split(sent[0][2])[2]
+    command = shlex.split(sent[-1][2])[2]
     assert "FRESH=tiny,mini " in command
-    assert command.endswith("hpc.py login-submit finetune")
+    assert command.endswith("hpc.py login-submit 'finetune paper-development'")
 
 
 def test_a_local_run_moves_the_state_once_before_its_task(
@@ -154,6 +155,9 @@ def _login(monkeypatch, tmp_path, jobs=()):
     monkeypatch.setattr(hpc, "clean_markers", lambda _cfg: None)
     monkeypatch.setattr(hpc, "jobs_can_submit", lambda _cfg: True)
     monkeypatch.setattr(hpc, "_workflow_jobs", lambda: list(jobs))
+    monkeypatch.setattr(hpc, "unknown_jobs", lambda: [])
+    monkeypatch.setattr(hpc, "other_runs", lambda: [])
+    monkeypatch.setattr(hpc, "own_controllers", lambda: [])
     state = type("S", (), {"commit": "abc", "env": lambda _self: {}})()
     monkeypatch.setattr(hpc.codestate, "of", lambda *_: state)
 
@@ -237,6 +241,9 @@ def test_protected_checkpoints_marked_by_a_stopped_run_move_and_submit(
     monkeypatch.setattr(hpc.doctor, "grid_file", lambda: "g")
     monkeypatch.setattr(hpc, "jobs_can_submit", lambda _cfg: True)
     monkeypatch.setattr(hpc, "_workflow_jobs", lambda: [])
+    monkeypatch.setattr(hpc, "unknown_jobs", lambda: [])
+    monkeypatch.setattr(hpc, "other_runs", lambda: [])
+    monkeypatch.setattr(hpc, "own_controllers", lambda: [])
     state = type("S", (), {"commit": "abc", "env": lambda _self: {}})()
     monkeypatch.setattr(hpc.codestate, "of", lambda *_: state)
 

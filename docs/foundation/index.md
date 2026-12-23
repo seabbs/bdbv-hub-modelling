@@ -31,6 +31,7 @@ The fine-tuned models and the simulated outbreaks are on the Hugging Face Hub, f
 | Demo of both models | [chronos-3-nowcast](https://huggingface.co/spaces/seabbs/chronos-3-nowcast) | MIT |
 
 The demo nowcasts and forecasts example data or your own reporting triangle, with nothing to install.
+Its [video](../demo.md) shows it in use.
 
 The models nowcast counts that are still being reported and forecast a few steps ahead, from a reporting triangle.
 With a `triangle` that has one row per date and one column per reporting delay:
