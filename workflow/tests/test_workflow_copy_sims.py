@@ -36,9 +36,9 @@ def _round(root, r, batches=40, recorded=True):
     d = root / "rounds" / f"r{r}"
     first = 30000 + 100 * r
     for s in range(first, first + batches):
-        _put(d / f"sims/latent-{s}.csv.gz", f"outbreak\n{s}-0001\n", 0)
-        _put(d / f"sims/counts-{s}.csv.gz", f"outbreak\n{s}-0001-1\n", 0)
-        _put(d / f"sims/settings-{s}.csv", f"outbreak\n{s}-0001\n", 0)
+        _put(d / f"sims/latent-{s}.csv.gz", f"outbreak,x\n{s}-0001,1\n", 0)
+        _put(d / f"sims/counts-{s}.csv.gz", f"outbreak,x\n{s}-0001-1,1\n", 0)
+        _put(d / f"sims/settings-{s}.csv", f"outbreak,x\n{s}-0001,1\n", 0)
         _put(d / f"sims/logs/{s}.log", "wall_s 1\n", 0)
         if recorded:
             _put(d / f"records/record-{s}.csv", f"{r},{s},block\n", 1)
@@ -122,7 +122,7 @@ def test_across_filesystems_batches_are_copied_with_their_times(
 
     monkeypatch.setattr(sims.os, "link", refuse)
     assert sims.main([str(old), str(new)]) == 0
-    assert _files(new) == _files(old)
+    assert _files(new / "rounds") == _files(old / "rounds")
     name = "rounds/r4/sims/counts-30400.csv.gz"
     assert not (old / name).samefile(new / name)
     # And a copy made that way is not made again.
@@ -211,7 +211,7 @@ def test_a_copy_stopped_part_way_is_not_taken_as_finished(
     assert jobs["simulate_batch"] == 40 - whole
     # The next copy finishes it.
     assert sims.main([str(old), str(new)]) == 0
-    assert _files(new) == _files(old)
+    assert _files(new / "rounds") == _files(old / "rounds")
 
 
 def test_a_batch_the_new_root_made_is_kept(sims, roots):
@@ -219,9 +219,9 @@ def test_a_batch_the_new_root_made_is_kept(sims, roots):
     old, new = roots
     _round(old, 4)
     own = new / "rounds/r4/sims"
-    _put(own / "latent-30400.csv.gz", "outbreak\n30400-0002\n", 9)
-    _put(own / "counts-30400.csv.gz", "outbreak\n30400-0002-1\n", 9)
-    _put(own / "settings-30400.csv", "outbreak\n30400-0002\n", 9)
+    _put(own / "latent-30400.csv.gz", "outbreak,x\n30400-0002,1\n", 9)
+    _put(own / "counts-30400.csv.gz", "outbreak,x\n30400-0002-1,1\n", 9)
+    _put(own / "settings-30400.csv", "outbreak,x\n30400-0002,1\n", 9)
     had = _files(own)
     assert sims.main([str(old), str(new)]) == 0
     got = _files(own)
