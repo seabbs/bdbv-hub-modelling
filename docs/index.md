@@ -63,7 +63,7 @@ A nowcast estimates how many cases those weeks will finally hold.
 
 ### Models
 
-- **Fine-tuned foundation model.** We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+- **Fine-tuned foundation model.** Surveillance expertise, built into a forecasting model. We fine-tune Chronos-3, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
 - **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
 - **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
 

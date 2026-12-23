@@ -60,6 +60,8 @@ from nowcastfoundation import checkpoints, hubpublish  # noqa: E402
 from nowcastfoundation.forecaster import FINETUNED_CONFIG  # noqa: E402
 from nowcastfoundation.modelcard import (  # noqa: E402
     CARD_FILE,
+    PITCH,
+    SUPPORT,
     citation_bibtex,
 )
 
@@ -557,7 +559,7 @@ own transmission, places, age groups, reporting delays and reporting
 problems.
 No real case data are included.
 
-These models are Chronos-3 fine-tuned on the `train` split:
+{PITCH}: the models below are Chronos-3 fine-tuned on the `train` split.
 
 {_models()}
 
@@ -647,6 +649,10 @@ licence.
 ```bibtex
 {citation_bibtex(citation)}
 ```
+
+## Support
+
+{SUPPORT}
 """
     return _front_matter(licence, total) + body
 
