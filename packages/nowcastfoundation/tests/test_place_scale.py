@@ -144,6 +144,19 @@ def test_a_base_model_scaled_by_place_without_a_bias_takes_its_rows():
     assert torch.isfinite(predict(model, block)).all()
 
 
+def test_the_slot_changes_no_forecast_of_a_model_with_a_bias():
+    # Scaled after its bias, a model keeps the slot the bias made, as it
+    # was; scaled before, the bias takes the slot. The same forecasts.
+    model = biased()
+    slot = getattr(model, series_bias.STATE)
+    place_scale.apply(model, "place")
+    assert getattr(model, series_bias.STATE) is slot
+    other = tiny_model()
+    place_scale.apply(other, "place")
+    series_bias.attach(other)
+    assert torch.equal(predict(other), predict(model))
+
+
 def test_it_trains_with_the_bias_adapter_and_recompute():
     base = ft_adapter.lora_model(tiny_model(), bias=True)
     place_scale.apply(base, "place")

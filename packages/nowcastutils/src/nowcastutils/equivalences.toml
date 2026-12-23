@@ -648,3 +648,9 @@ test = "packages/nowcastfoundation/tests/test_finetune_size_of_update.py::test_a
 [equivalence.parts]
 "nowcastfoundation.finetune.realdata:build_parser" = ["0f838c67e5b618c9", "1842fb779ec9aa39"]
 "nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "48ce196babccc39b"]
+
+# Place scaling makes the slot for each row's place on a model with no
+# series bias, which raised without it: every forecast made as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_place_scale.py::test_the_slot_changes_no_forecast_of_a_model_with_a_bias"
+parts = { "nowcastfoundation.place_scale:install" = ["ee42e7998ffe6538", "d5cfe84dbe04a13c"] }
