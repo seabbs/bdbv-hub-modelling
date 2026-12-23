@@ -551,7 +551,7 @@ test = "packages/nowcastfoundation/tests/test_finetune_realdata_start.py::test_w
 [equivalence.parts]
 "nowcastfoundation.finetune.realdata:build_parser" = ["0f838c67e5b618c9", "1842fb779ec9aa39"]
 "nowcastfoundation.finetune.realdata:check_start" = ["", "11336df27ed31777"]
-"nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "15c640bf7f4d0e4a"]
+"nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "48ce196babccc39b"]
 "nowcastfoundation.finetune.realdata:start_adapter" = ["", "4c675f5ffe4fd805"]
 "nowcastfoundation.finetune.stream:init_settings" = ["", "3fec750c17f8878c"]
 "nowcastfoundation.finetune.stream:start_from" = ["", "d3cf0e4a590fff98"]
@@ -647,4 +647,4 @@ test = "packages/nowcastfoundation/tests/test_finetune_size_of_update.py::test_a
 
 [equivalence.parts]
 "nowcastfoundation.finetune.realdata:build_parser" = ["0f838c67e5b618c9", "1842fb779ec9aa39"]
-"nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "15c640bf7f4d0e4a"]
+"nowcastfoundation.finetune.realdata:main" = ["d1db7fd4a03fdb2b", "48ce196babccc39b"]
