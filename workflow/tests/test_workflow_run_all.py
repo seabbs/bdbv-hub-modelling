@@ -277,6 +277,7 @@ def test_here_with_some_runs_the_paper_trains_no_other(world):
         (["--fresh", "tiny-finetuned"], {}, "FRESH"),
         ([], {"CLUSTER": "", "COMPUTE": "slurm"}, "login node"),
         (["--ref", "r"], {"CLUSTER": ""}, "REF"),
+        (["--root", "/other"], {}, "ROOT"),
         ([], {"CLUSTER": "", "TARGETS": "score"}, "TARGETS"),
     ],
 )
@@ -297,6 +298,14 @@ def test_ctrl_c_leaves_the_run_going(world, monkeypatch, capsys):
     assert "Call this again" in capsys.readouterr().out
     assert world.did == []
     assert world.dashboard[-1] == "off"
+
+
+def test_here_a_root_is_the_run_s_and_the_paper_s(world, monkeypatch):
+    monkeypatch.setenv("ROOT", "/default")
+    world.cfg["CLUSTER"] = ""
+    world.looks = [FINISHED]
+    assert run_all.main(["--root", "/other"]) == 0
+    assert world.env["ROOT"] == "/other"
 
 
 def test_the_runs_to_train_are_the_config_s():
@@ -386,9 +395,9 @@ def _dry(*args):
 
 @pytest.mark.skipif(not shutil.which("task"), reason="needs task")
 def test_the_task_passes_its_options_and_restarts_only_when_asked():
-    got = _dry("workflow:all", "RUNS=a b", "REF=r", "VARIANT=v")
+    got = _dry("workflow:all", "RUNS=a b", "ROOT=/x", "REF=r", "VARIANT=v")
     assert "run_all.py" in got
-    assert '--runs "a b" --ref "r" --variant "v"' in got
+    assert '--runs "a b" --root "/x" --ref "r" --variant "v"' in got
     assert "--restart" not in got
     assert "--restart" not in _dry("workflow:all", "RESTART=0")
     assert "--restart" in _dry("workflow:all", "RESTART=1")

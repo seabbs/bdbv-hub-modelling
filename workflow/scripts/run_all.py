@@ -1,7 +1,7 @@
 """Go from training to the development paper (`task workflow:all`).
 
     python3 workflow/scripts/run_all.py [--runs "A B"] [--variant V]
-        [--ref R] [--share S] [--parallel-runs N] [--restart]
+        [--ref R] [--root DIR] [--share S] [--parallel-runs N] [--restart]
 
 It looks at how the run stands where it lives (`flowlib.controllerstate`)
 and does what is left:
@@ -303,12 +303,13 @@ def paper(o: argparse.Namespace, cfg: Mapping[str, str]) -> int:
 
 
 def options(argv: Sequence[str]) -> argparse.Namespace:
-    """Return the options: `hpc.py train`'s, and `--restart`."""
+    """Return the options: `hpc.py train`'s, `--root` and `--restart`."""
     p = argparse.ArgumentParser(prog="run_all.py")
     p.add_argument("--restart", action="store_true")
+    p.add_argument("--root", default="")
     mine, rest = p.parse_known_args(argv)
     o = hpc._options(rest)
-    o.restart = mine.restart
+    o.restart, o.root = mine.restart, mine.root
     o.runs = o.runs or o.run
     return o
 
@@ -326,6 +327,11 @@ def refusal(o: argparse.Namespace, cfg: Mapping[str, str]) -> str:
             "workflow:train, then call this to wait for that run."
         )
     if hpc.where(cfg) is not None:
+        if o.root:
+            return (
+                "ROOT is not passed on to the host CLUSTER names: set it in "
+                "that checkout's config/local.env."
+            )
         return ""
     if hpc.slurm(cfg):
         return (
@@ -351,6 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     if why := refusal(o, cfg):
         print(why, file=sys.stderr)
         return 2
+    if o.root:
+        os.environ["ROOT"] = o.root
+        cfg = localconfig.read()
     # Nothing here uploads, whatever this machine opts in to.
     os.environ["AUTO_RELEASE"] = "off"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
