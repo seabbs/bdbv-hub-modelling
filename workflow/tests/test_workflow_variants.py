@@ -166,6 +166,15 @@ def test_the_update_size_variant_s_runs_differ_only_in_what_they_train():
         assert isinstance(run.ft["block_limit"], int)
         changed = {k for k in run.ft if run.ft[k] != first.get(k)}
         assert changed <= differ
-    assert "lora" not in flowruns.trainer_options(trained[0])
+    assert [r.ft.get("lora_feed_forward", False) for r in trained] == [
+        False,
+        False,
+        True,
+        False,
+    ]
+    for run in trained:
+        # What the trainer refuses (`adapter.Update.of`).
+        if run.ft.get("train_all"):
+            assert "--lora-feed-forward" not in flowruns.trainer_options(run)
     rates = [r.ft["learning_rate"] for r in trained]
     assert rates == [1e-5, 1e-5, 1e-5, 1e-6]

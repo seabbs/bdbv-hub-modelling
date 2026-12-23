@@ -260,6 +260,8 @@ def test_the_first_arm_does_not_wait_for_the_selection(tmp_path):
         ({"blocks_from": "nowhere"}, "blocks of nowhere"),
         ({"blocks_from": "finetuned"}, "real data"),
         ({"start_from": "realdata-finetuned"}, "itself"),
+        ({"lora_feed_forward": False}, "differ in lora_feed_forward"),
+        ({"lora_rank": 32}, "differ in lora_rank"),
         ({"size": "mini"}, "size"),
         ({"block_limit": 100}, "block_limit"),
     ],

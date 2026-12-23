@@ -201,6 +201,17 @@ def test_the_size_of_the_update_is_passed_only_when_set(ft, want):
     assert want in runs.real_trainer_options(real)
 
 
+def test_every_run_trains_lora_on_the_same_layers():
+    # The ablation and the real-data runs too, so they compare fairly.
+    found = runs.resolve(runs.load_config(), {"ROOT": "/d", "SIMS_FROM": ""})
+    want = "--lora-rank 8 --lora-alpha 16 --lora-feed-forward"
+    for name, run in found.items():
+        options = (
+            runs.real_trainer_options if run.real else runs.trainer_options
+        )
+        assert want in options(run), name
+
+
 def test_the_release_layer_is_passed_only_when_a_run_names_one():
     # Late release starts and weekly releases drawn at fine-tune time;
     # a run set to null trains without them.
