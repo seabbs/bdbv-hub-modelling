@@ -54,6 +54,8 @@ It runs on your own computer and needs only [uv](https://docs.astral.sh/uv/getti
 uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
 ```
 
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
 From a clone, `task demo` does the same.
 The [demo's README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/demo/huggingface/README.md) says what it downloads and what data it reads.
 

@@ -17,6 +17,8 @@ To try our fine-tuned nowcasting models in your browser, install [uv](https://do
 uvx -p 3.12 --from "https://github.com/seabbs/bdbv-hub-modelling/archive/main.zip#subdirectory=demo/huggingface" nowcast-demo
 ```
 
+The first run downloads about 350 MB.
+On Linux, add `--torch-backend cpu` after `uvx` to leave out about 2 GB of GPU libraries.
 From a clone, `task demo` does the same.
 
 ## Quick links

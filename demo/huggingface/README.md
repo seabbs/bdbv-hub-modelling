@@ -62,8 +62,10 @@ uvx -p 3.12 --from ./demo/huggingface nowcast-demo
 
 Each opens the page in your browser, and prints its address.
 Press Ctrl+C to stop it.
-On Linux, add `--torch-backend cpu` after `uvx`, or it also downloads the much larger GPU libraries.
-Each model downloads when first used, about 140 MB for both.
+The first run downloads about 350 MB on a Mac, takes about 2.5 GB of disk and opens in a few minutes.
+Later runs open in under a minute.
+On Linux, add `--torch-backend cpu` after `uvx`, or the first run also downloads GPU libraries, about 2.8 GB in all.
+Each model downloads when first used, about 140 MB for both sizes.
 
 ## Checks shown
 
