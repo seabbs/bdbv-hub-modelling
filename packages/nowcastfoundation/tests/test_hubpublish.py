@@ -5,12 +5,13 @@ The Hub is never reached: uploads go to a fake `huggingface_hub.HfApi`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
 import types
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pandas as pd
 import pytest
@@ -66,6 +67,25 @@ def test_the_folder_reads_back_as_the_checkpoint(
     got = fc.hub_checkpoint("org/m", "slots-abc123")
     assert got == fc.local_checkpoint(checkpoint)
     assert fc.finetuned_adapter(got) == folder
+
+
+@pytest.mark.parametrize(
+    ("task", "want"),
+    [({"task_type": None}, {}), ({"task_type": "X"}, {"task_type": "X"})],
+)
+def test_an_empty_task_type_is_not_published(
+    checkpoint: Path, tmp_path: Path, task: dict[str, Any], want: dict[str, Any]
+) -> None:
+    # The Hub warns of a null one on the model's page.
+    saved = checkpoint / "finetuned-ckpt/adapter_config.json"
+    saved.write_text(json.dumps({"r": 8, **task}))
+    before = saved.read_bytes()
+    folder = hp.build_folder(checkpoint, tmp_path / "hf")
+    published = (folder / saved.name).read_bytes()
+    assert json.loads(published) == {"r": 8, **want}
+    sums = (folder / fc.SUMS_FILE).read_text()
+    assert f"{hashlib.sha256(published).hexdigest()}  {saved.name}" in sums
+    assert saved.read_bytes() == before
 
 
 def _scores(settings_hash: str) -> pd.DataFrame:

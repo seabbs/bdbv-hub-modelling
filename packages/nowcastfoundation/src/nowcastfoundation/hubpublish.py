@@ -76,6 +76,9 @@ NO_TOKEN: Final = (
 SEVEN_DAY_FILE: Final = "seven-day.json"
 """A checkpoint's 7-day check, beside its settings (rules/evaluate.smk)."""
 
+ADAPTER_CONFIG: Final = "adapter_config.json"
+"""PEFT's settings of an adapter, one of `ADAPTER_FILES`."""
+
 CITATION_FILE: Final = Path("CITATION.cff")
 """The repository's citation, which the card cites."""
 
@@ -141,6 +144,18 @@ def refuse_real(settings: Mapping[str, Any]) -> None:
         )
 
 
+def _drop_empty_task(path: Path) -> None:
+    """Drop an adapter config's `task_type` if it is null.
+
+    PEFT writes null for a model with no task class and reads a missing
+    one the same way, but the Hub warns that it must be a string.
+    """
+    config = _json(path)
+    if "task_type" in config and config["task_type"] is None:
+        del config["task_type"]
+        path.write_text(json.dumps(config, indent=2, sort_keys=True))
+
+
 def build_folder(
     checkpoint: Path | str,
     out: Path | str,
@@ -186,6 +201,7 @@ def build_folder(
     adapter = checkpoint / "finetuned-ckpt"
     for name in ADAPTER_FILES:
         shutil.copy2(adapter / name, out / name)
+    _drop_empty_task(out / ADAPTER_CONFIG)
     shutil.copy2(checkpoint / "settings.json", out / "settings.json")
     sums = tuple(
         (name, hashlib.sha256((out / name).read_bytes()).hexdigest())
