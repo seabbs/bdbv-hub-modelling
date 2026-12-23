@@ -10,6 +10,11 @@ CONFIG = {
     "runs": {
         "finetuned": {},
         "realonly": {"data": "real", "series_from": "finetuned"},
+        "realtuned": {
+            "data": "real",
+            "start_from": "finetuned",
+            "blocks_from": "realonly",
+        },
         "nobiases": {"series_bias": False},
     },
     "train_runs": ["finetuned", "nobiases"],
@@ -35,9 +40,13 @@ def test_a_variant_s_runs_live_under_its_name(tmp_path):
     assert list(got["runs"]) == [
         "lowlr-finetuned",
         "lowlr-realonly",
+        "lowlr-realtuned",
         "lowlr-nobiases",
     ]
     assert got["runs"]["lowlr-realonly"]["series_from"] == "lowlr-finetuned"
+    tuned = got["runs"]["lowlr-realtuned"]
+    assert tuned["start_from"] == "lowlr-finetuned"
+    assert tuned["blocks_from"] == "lowlr-realonly"
     assert got["train_runs"] == ["lowlr-finetuned", "lowlr-nobiases"]
     assert got["live_run"] == "lowlr-finetuned"
 

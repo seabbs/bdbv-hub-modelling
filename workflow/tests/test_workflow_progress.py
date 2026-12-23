@@ -63,6 +63,34 @@ def test_the_loss_rows_hold_training_validation_and_checkpoints(tmp_path):
     assert [(r["step"], r["outbreaks"]) for r in marks] == [(20, 100)]
 
 
+def test_a_real_data_run_s_validation_loss_is_its_checkpoints(tmp_path):
+    # `finetune-real` records the whole loss on the validation dates, at
+    # the start and at each checkpoint, with no sources or levels.
+    train = tmp_path / "train"
+    write(
+        train / "history.json",
+        [
+            {"step": 0, "held_out_loss": 0.9},
+            {"step": 10, "loss": 0.5},
+            {"step": 20, "held_out_loss": 0.4, "hash": "h1"},
+        ],
+    )
+    write(
+        train / "n500" / "settings.json",
+        {"steps": 20, "fraction": 0.5, "held_out_loss": 0.4},
+    )
+    got = progress.loss_rows(train, [500, 1000])
+    assert [
+        (r["series"], r["step"], r["outbreaks"], r["loss"])
+        for r in got
+        if r["kind"] == "validation"
+    ] == [("all", 0, 0, 0.9), ("all", 20, 500, 0.4)]
+    marks = [r for r in got if r["kind"] == "checkpoint"]
+    assert [(r["series"], r["step"], r["outbreaks"]) for r in marks] == [
+        ("n500", 20, 500)
+    ]
+
+
 def test_a_run_with_no_history_has_no_loss_rows(tmp_path):
     assert progress.loss_rows(tmp_path / "train", [100]) == []
 

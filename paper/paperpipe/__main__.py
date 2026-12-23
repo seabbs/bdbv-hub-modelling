@@ -356,6 +356,7 @@ def _progress(a: argparse.Namespace) -> None:
         if a.selection is None
         else int(json.loads(a.selection.read_text())["n"]),
         validation=None if a.validation is None else table(a.validation),
+        real=a.real,
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=200)
@@ -486,6 +487,7 @@ def _summary(a: argparse.Namespace) -> None:
             for run, path in (
                 ("finetuned", a.finetuned_selection),
                 ("realdata", a.realdata_selection),
+                ("realdata_finetuned", a.realdata_finetuned_selection),
             )
             if path is not None
         },
@@ -690,6 +692,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--selection", type=Path, default=None)
     # Its checkpoints' WIS on its validation simulations.
     p.add_argument("--validation", type=Path, default=None)
+    # A run on real data alone: its loss panel only.
+    p.add_argument("--real", action="store_true")
     p.add_argument("--title", default="")
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(run=_progress)
@@ -775,6 +779,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)
+    p.add_argument("--realdata-finetuned-selection", type=Path, default=None)
     p.add_argument(
         "--realdata-after",
         default=None,

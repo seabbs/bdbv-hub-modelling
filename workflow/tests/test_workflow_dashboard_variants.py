@@ -8,6 +8,9 @@ and `randomwalknowcast`.
 
 import csv
 import gzip
+import re
+import shutil
+import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -116,7 +119,7 @@ def test_the_variants_are_their_own_series(tmp_path):
     )
     two = got["foundation_baselinenowcast:abc123def456"]
     assert two["run"] == "ref"
-    assert two["label"] == "Fine-tuned (baselinenowcast) n100"
+    assert two["label"] == "Synthetic reporting (baselinenowcast) n100"
 
 
 def test_the_variants_are_off_by_default(tmp_path):
@@ -204,3 +207,68 @@ def test_wis_by_horizon_is_the_checkpoint_s_own(tmp_path):
     for k in offsets:
         q = [15 + 2 * k + (i - 3) * 2 for i in range(7)]
         assert got[str(k)] == pytest.approx(nowcasts.wis(q, 20), abs=1e-3)
+
+
+def test_a_real_data_run_s_scores_say_it_trained_on_the_dates(tmp_path):
+    config = yaml.safe_load(CONFIG.read_text())
+    local = {"ROOT": str(tmp_path), "SCORE_CACHE": "/x", "MAILBOX": ""}
+    names = ("finetuned", "realdata", "realdata-finetuned")
+    for name in names:
+        (tmp_path / "runs" / name / "train").mkdir(parents=True)
+    ctx = context.build(config, local, runs=list(names))
+    note = "trained on these dates"
+    assert {r.key: r.note for r in ctx.runs} == {
+        "finetuned": "",
+        "realdata": note,
+        "realdata-finetuned": note,
+    }
+    # Each series of the run carries it, its variants' included.
+    run = runs.Run("realdata", "Real", hashes=("abc",), note=note)
+    variant = nowcasts.variant_id("foundation_baselinenowcast", "abc")
+    built = {"sets": ["abc", variant], "folders": {}}
+    got = nowcasts.meta(built, [run], [], {"abc": 500})
+    assert [m["note"] for m in got] == [note, note]
+    plain = nowcasts.meta(built, [runs.Run("a", "A", hashes=("abc",))], [], {})
+    assert not any("note" in m for m in plain)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_score_bars_star_and_explain_a_noted_series():
+    js = (CONFIG.parent / "flowlib/dashboard/page/nowcasts.js").read_text()
+    found = re.search(r"^function scoreNotes.*$", js, re.M)
+    assert found
+    script = found[0] + (
+        'console.log(scoreNotes([{id:"a",note:"trained on these dates"},'
+        '{id:"b"}],["a","b"]));console.log(scoreNotes([{id:"b"}],["b"]))'
+    )
+    out = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    ).stdout.split("\n")
+    assert "* Trained on these dates, so not out of sample." in out[0]
+    assert out[1] == ""
+    # Every row's label and the chart itself use them.
+    assert "(m.note?" in js
+    assert "scoreNotes(C.meta,sel)" in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_score_bar_s_long_name_drops_its_layout_where_it_would_be_cut():
+    js = (CONFIG.parent / "flowlib/dashboard/page/nowcasts.js").read_text()
+    found = re.search(r"^function fitLabel.*$", js, re.M)
+    assert found
+    script = found[0] + (
+        "var n=function(t){return t.length};"
+        'var a="Real data (reporting triangle) n1000 *";'
+        "console.log(fitLabel(a,60,n));console.log(fitLabel(a,20,n));"
+        'console.log(fitLabel("Synthetic reporting (mini) n800",20,n))'
+    )
+    out = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    assert out == [
+        "Real data (reporting triangle) n1000 *",
+        "Real data n1000 *",
+        "Synthetic reporting (mini) n800",
+    ]
+    # The whole name stays on hover.
+    assert "<title>'+shortLab(id)+'</title>" in js

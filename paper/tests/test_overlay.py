@@ -65,6 +65,16 @@ def test_models_are_named_once_in_a_key_and_nowhere_else(germany) -> None:
     plt.close(fig)
 
 
+def test_the_key_fits_the_width_of_the_page(germany) -> None:
+    fc, obs, truth = germany
+    fig = nowcast_overlay(fc, obs, truth, OURS, _rows(fc))
+    fig.canvas.draw()
+    box = fig.legends[0].get_window_extent()
+    assert box.x0 >= 0
+    assert box.x1 <= fig.bbox.x1
+    plt.close(fig)
+
+
 def test_panels_are_lettered_and_labelled_by_origin_or_place(germany) -> None:
     fc, obs, truth = germany
     rows = [*_rows(fc), (_rows(fc)[0][0], "DE", "80+", "DE, 80+")]

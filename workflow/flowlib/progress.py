@@ -70,7 +70,9 @@ def loss_rows(train: Path | str, prefixes: Iterable[int]) -> list[dict]:
     `kind` is `training` (`series` all), `validation` (by source, at each
     evaluated step), `validation by level` (at the start and at each saved
     checkpoint of `prefixes`) or `checkpoint` (each saved checkpoint's step
-    and outbreaks, with no loss). Empty with no history.
+    and outbreaks, with no loss). Empty with no history. A run on real data
+    alone has its whole validation loss (`series` all) at the start and at
+    each saved checkpoint, whose `outbreaks` are thousandths of its passes.
     """
     train = Path(train)
     got = _read(train / "history.json")
@@ -100,11 +102,17 @@ def loss_rows(train: Path | str, prefixes: Iterable[int]) -> list[dict]:
     start = next((h for h in hist if h.get("step") == 0), {})
     for level, loss in (start.get("by_level") or {}).items():
         row("validation by level", level, 0, loss, 0)
+    if "by_source" not in start and start.get("held_out_loss") is not None:
+        row("validation", "all", 0, start["held_out_loss"], 0)
     for n in sorted(prefixes):
         settings = checkpoint_settings(train / f"n{n}")
         step = settings.get("steps")
         if step is None:
             continue
+        # A checkpoint of a run on real data alone (`finetune-real`).
+        if "fraction" in settings:
+            row("validation", "all", step, settings["held_out_loss"], n)
+            row("checkpoint", f"n{n}", step, None, n)
         for level, loss in (
             settings.get("held_out_loss_by_level") or {}
         ).items():

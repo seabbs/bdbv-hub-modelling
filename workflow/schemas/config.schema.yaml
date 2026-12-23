@@ -101,6 +101,11 @@ $defs:
       real_training: {enum: [null, germany]}
       data: {enum: [simulations, real]}
       series_from: {type: string}
+      # A real run's start: another run's reported checkpoint; unset,
+      # base Chronos-3.
+      start_from: {type: string}
+      # The real run whose block files a real run trains on; unset, its own.
+      blocks_from: {type: string}
       max_passes: {$ref: "#/$defs/positive"}
       note: {type: string}
       check_at: {$ref: "#/$defs/positive"}

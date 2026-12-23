@@ -56,10 +56,18 @@ def test_si_figures_render(study) -> None:
     n_loc = len(scores[["location", "stratum"]].drop_duplicates())
     fig = si_scores_by_location_horizon(scores)
     assert sum(ax.get_visible() for ax in fig.axes) == n_loc
+    assert _key_fits(fig)
     plt.close(fig)
     fig = si_wis_over_time(scores)
     assert len(fig.axes) == 2
+    assert _key_fits(fig)
     plt.close(fig)
+
+
+def _key_fits(fig) -> bool:
+    fig.canvas.draw()
+    box = fig.legends[0].get_window_extent()
+    return box.x0 >= 0 and box.x1 <= fig.bbox.x1
 
 
 def test_si_factor_figure_keeps_every_factor() -> None:
@@ -72,6 +80,7 @@ def test_si_factor_figure_keeps_every_factor() -> None:
     # The SI keeps every grid factor and both delays.
     n = len(DUMMY_CELLS) + 2
     assert len([ax for ax in fig.axes if ax.get_title()]) == n
+    assert _key_fits(fig)
     plt.close(fig)
 
 

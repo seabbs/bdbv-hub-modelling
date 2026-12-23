@@ -15,8 +15,9 @@ never by their ids. Data keep the ids; names apply when drawing.
 - `WIS_PART_STACK`, `WIS_PART_FILLS`: the order WIS parts stack in and
   how each fills (solid or hatched), so parts differ by more than shade.
 - `model_label`: the display name of any id, including checkpoints
-  (`<id>@<outbreaks>`), models fine-tuned on real data (`<id>_real`) and
-  hub teams, which keep their own names, in a study where given.
+  (`<id>@<outbreaks>`), models fine-tuned on real data (`<id>_real`, or
+  `<id>_finetuned_real` after the simulations) and hub teams, which keep
+  their own names, in a study where given.
 """
 
 from __future__ import annotations
@@ -61,16 +62,16 @@ def base_model(name: str) -> str:
 
 MODEL_LABELS: Final[dict[str, str]] = {
     "foundation_zeroshot": "Zero-shot (reporting triangle)",
-    "foundation": "Fine-tuned (reporting triangle)",
+    "foundation": "Synthetic reporting (reporting triangle)",
     "foundation_zeroshot_complete": "Zero-shot (complete data)",
     "foundation_zeroshot_baselinenowcast": "Zero-shot (baselinenowcast)",
-    "foundation_baselinenowcast": "Fine-tuned (baselinenowcast)",
-    "foundation_mini": "Fine-tuned (mini)",
-    "foundation_tiny": "Fine-tuned (tiny)",
+    "foundation_baselinenowcast": "Synthetic reporting (baselinenowcast)",
+    "foundation_mini": "Synthetic reporting (mini)",
+    "foundation_tiny": "Synthetic reporting (tiny)",
     "randomwalknowcast": "Random walk nowcast",
     "randomwalk": "Random walk",
     "renewalbvd": "Renewal model",
-    "foundation_submitted": "Fine-tuned (submitted)",
+    "foundation_submitted": "Synthetic reporting (submitted)",
     "renewal_submitted": "Renewal model (submitted)",
     "randomwalknowcast_submitted": "Random walk nowcast (submitted)",
     "epiforecasts_renewal_submitted": "Epiforecasts renewal (submitted)",
@@ -86,7 +87,7 @@ MODEL_LABELS: Final[dict[str, str]] = {
 """Display name of each model id."""
 
 STUDY_LABELS: Final[dict[str, dict[str, str]]] = {
-    "ebola": {"foundation": "Fine-tuned (final)"},
+    "ebola": {"foundation": "Synthetic reporting (final)"},
 }
 """Names a study gives a model in place of `MODEL_LABELS`'. The Ebola
 study's fine-tuned model is the checkpoint we have when the paper is
@@ -158,8 +159,8 @@ baselines, foundation models, others.
 
 Zero-shot on the reporting triangle is green and zero-shot on complete
 data purple, chosen with the dataviz palette validator: against
-Fine-tuned (reporting triangle) and Random walk nowcast every pair is at
-least 8 apart (OKLab Delta E x 100) under simulated deuteranopia and
+Synthetic reporting (reporting triangle) and Random walk nowcast every
+pair is at least 8 apart (OKLab Delta E x 100) under simulated deuteranopia and
 protanopia and 15 under normal vision, on light and dark backgrounds.
 Zero-shot on the random walk nowcast is orchid, off the categorical
 palette, and meets the same thresholds against every colour drawn
@@ -239,7 +240,12 @@ UI_COLOURS: Final[dict[str, tuple[str, str]]] = {
 its good and critical). The dashboard writes them as CSS variables."""
 
 _CHECKPOINT: Final = "@"
-_REAL: Final = "_real"
+_REAL: Final[dict[str, str]] = {
+    "_finetuned_real": "Synthetic reporting, then real data",
+    "_real": "Real data",
+}
+"""Each suffix of a model fine-tuned on real data and its name, the longer
+suffix first."""
 
 
 def model_label(model: str, study: str | None = None) -> str:
@@ -249,10 +255,10 @@ def model_label(model: str, study: str | None = None) -> str:
     ----------
     model : str
         A model id. A checkpoint `<id>@<outbreaks>` is named after its
-        model with the outbreaks it was trained on, and `<id>_real` as
-        fine-tuned on real data where `<id>`'s name has a variant in
-        brackets. Ids without a name, such as hub teams, are returned
-        unchanged.
+        model with the outbreaks it was trained on, and `<id>_real` and
+        `<id>_finetuned_real` by what they were fine-tuned on (`_REAL`)
+        where `<id>`'s name has a variant in brackets. Ids without a name,
+        such as hub teams, are returned unchanged.
     study : str, optional
         The study shown, whose `STUDY_LABELS` name replaces the model's.
 
@@ -266,7 +272,8 @@ def model_label(model: str, study: str | None = None) -> str:
     name, sep, size = model.rpartition(_CHECKPOINT)
     if sep and size.isdigit():
         return f"{model_label(name, study)}, {int(size):,} outbreaks"
-    base = MODEL_LABELS.get(model.removesuffix(_REAL), "")
-    if model.endswith(_REAL) and " (" in base:
-        return f"Fine-tuned on real data ({base.split(' (', 1)[1]}"
+    for suffix, trained in _REAL.items():
+        base = MODEL_LABELS.get(model.removesuffix(suffix), "")
+        if model.endswith(suffix) and " (" in base:
+            return f"{trained} ({base.split(' (', 1)[1]}"
     return MODEL_LABELS.get(model, model)

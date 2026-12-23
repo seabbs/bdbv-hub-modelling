@@ -367,10 +367,11 @@ def write_summary(
     validation set's size, `validation` (`training_summary`), under
     `training`.
 
-    `selections` are the final run's (`finetuned`) and the real-data
-    run's (`realdata`) selection records: each reports its checkpoint
-    with the lowest validation loss (`reported_summary`), under `training`
-    by simulations and under `realdata` by steps.
+    `selections` are the selection records of the final run (`finetuned`)
+    and the real-data runs (`realdata`, `realdata_finetuned`): each
+    reports its checkpoint with the lowest validation loss
+    (`reported_summary`), under `training` by simulations and under a
+    real-data run's name by steps.
 
     `realdata_after` is the last BDBV release the real-data model trained
     on, quoted by the SI.
@@ -396,7 +397,10 @@ def write_summary(
             "mode": mode,
             "finetuned": pin,
             "realdata_after": realdata_after or PENDING,
-            "realdata": reported_summary(chosen.get("realdata"), "steps"),
+            **{
+                run: reported_summary(chosen.get(run), "steps")
+                for run in ("realdata", "realdata_finetuned")
+            },
             "recipe": dict(
                 recipe or {"block_limit": PENDING, "precision": PENDING}
             ),

@@ -28,7 +28,7 @@ Each goes to the cluster named by `CLUSTER` in the laptop's `config/local.env`.
 The same tasks act on a run on this machine, or on any host `CLUSTER` names, whatever its `COMPUTE` (workflow/README.md, "Where the run lives").
 `LOCAL=1` acts on this machine's run whatever `CLUSTER` says, such as `task workflow:mini-finetuned LOCAL=1`.
 Each run of `runs` in `workflow/config.yaml` starts by its name; any other name is an error.
-`task workflow:train` trains `train_runs` in its order: tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases and realdata.
+`task workflow:train` trains `train_runs` in its order: tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases, realdata and realdata-finetuned.
 With one trainer GPU each run waits for the one before it to save its last checkpoint; the scoring GPU scores each run's checkpoints as they land, so tiny is scored while mini trains.
 
 ## 1. Once, on the laptop

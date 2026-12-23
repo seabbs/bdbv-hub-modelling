@@ -84,7 +84,7 @@ def test_the_bias_comparison_comes_from_checkpoint_scores() -> None:
 
     labels = COMPARISONS["nobiases"][1]
     out = comparison_rows(_scores(), "one-model", "flat", labels)
-    assert set(out["run"]) == {"Fine-tuned", "No attention biases"}
+    assert set(out["run"]) == {"Synthetic reporting", "No attention biases"}
     # One set per study and level, not pooled.
     assert {"German national, daily", "German states, daily"} <= set(out["set"])
     assert not any(name.startswith("BDBV") for name in out["set"])
@@ -153,7 +153,7 @@ def test_a_run_on_real_data_alone_is_its_final_checkpoint() -> None:
     # drawn across the live run's checkpoints, a line to compare with.
     from paperpipe.evidence import comparison_rows
 
-    labels = ("Fine-tuned", "Real data")
+    labels = ("Synthetic reporting", "Real data")
     out = comparison_rows(
         _real_only(_scores()), "one-model", "realdata", labels
     )
@@ -171,7 +171,7 @@ def test_a_run_on_real_data_alone_is_its_selected_checkpoint() -> None:
     # not the final one, is the line.
     from paperpipe.evidence import comparison_rows
 
-    labels = ("Fine-tuned", "Real data")
+    labels = ("Synthetic reporting", "Real data")
     out = comparison_rows(
         _real_only(_scores()),
         "one-model",

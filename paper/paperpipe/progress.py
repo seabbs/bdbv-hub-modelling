@@ -22,6 +22,9 @@ horizon_table, `flowlib.progress`), so no run waits on another:
   simulations relative to zero-shot, by part of the horizons and level
   (`paperpipe.validation`), for reporting only.
 
+A run on real data alone has the loss panel only: it trains on the German
+development half and BDBV, and has no validation simulations.
+
 A panel whose rows do not exist yet says so.
 """
 
@@ -37,7 +40,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from nowcasteval.labels import model_label
 
-from paperpipe.evidence import checkpoint_figure
+from paperpipe.evidence import checkpoint_figure, pass_share
 
 __all__ = ["HORIZON_TITLES", "progress_figure"]
 
@@ -85,7 +88,9 @@ def _log_outbreaks(ax: Axes, sizes: list[int]) -> None:
     ax.set_xlabel("Fine-tuning outbreaks")
 
 
-def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
+def _loss_panel(
+    ax: Axes, loss: pd.DataFrame, reported: int | None, real: bool = False
+) -> None:
     if loss.empty:
         _waiting(ax, "No losses logged yet")
         ax.set_title("Loss", fontsize=9)
@@ -107,7 +112,10 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
             g["loss"],
             color=f"C{i}",
             lw=1.2,
-            label=f"Validation, {source}",
+            # A real-data run's points are its start and checkpoints.
+            marker="o" if real else None,
+            ms=3,
+            label="Validation" if real else f"Validation, {source}",
         )
     level = loss.loc[loss["kind"] == "validation by level"]
     markers = dict(zip(sorted(level["series"].unique()), "osD^v", strict=False))
@@ -130,10 +138,12 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
             lw=1.2 if chosen else 0.8,
             ls="-" if chosen else ":",
         )
+        n = int(mark["outbreaks"])
+        size = pass_share(n) if real else f"{n:,}"
         ax.text(
             mark["step"],
             1.0,
-            f"{int(mark['outbreaks']):,}" + (" (reported)" if chosen else ""),
+            size + (" (reported)" if chosen else ""),
             transform=ax.get_xaxis_transform(),
             ha="center",
             va="bottom",
@@ -141,7 +151,8 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
             color="#333333" if chosen else "#888888",
         )
     ax.set_yscale("log")
-    ax.set_xlabel("Training step (checkpoints by outbreaks)")
+    by = "share of the passes" if real else "outbreaks"
+    ax.set_xlabel(f"Training step (checkpoints by {by})")
     ax.set_ylabel("Loss")
     ax.set_title("Loss", fontsize=9, pad=12)
     ax.legend(frameon=False, fontsize=6, ncol=2)
@@ -235,33 +246,15 @@ def _validation_row(axes: Sequence[Axes], rows: pd.DataFrame) -> None:
     axes[-1].legend(frameon=False, fontsize=6)
 
 
-def _by_share(horizons: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
-    """Put a run on real data alone on the axis of its share of passes.
-
-    Its checkpoints have no outbreaks, and their labels `n<N>` are
-    thousandths of its passes, which become their `outbreaks`. Any other
-    run is returned as it is.
-    """
-    if "checkpoint" not in horizons:
-        return horizons, False
-    tuned = horizons["checkpoint"].astype(str) != "zero-shot"
-    if not tuned.any() or (horizons.loc[tuned, "outbreaks"] > 0).any():
-        return horizons, False
-    out = horizons.copy()
-    out.loc[tuned, "outbreaks"] = (
-        out.loc[tuned, "checkpoint"].astype(str).str[1:].astype(int)
-    )
-    return out, True
-
-
 def progress_figure(
     loss: pd.DataFrame,
-    horizons: pd.DataFrame,
-    seven_day: pd.DataFrame,
+    horizons: pd.DataFrame | None = None,
+    seven_day: pd.DataFrame | None = None,
     bdbv: pd.DataFrame | None = None,
     run: str = "",
     reported: int | None = None,
     validation: pd.DataFrame | None = None,
+    real: bool = False,
 ) -> Figure:
     """Plot one run's fine-tuning progress over its checkpoints.
 
@@ -270,11 +263,11 @@ def progress_figure(
     loss : pandas.DataFrame
         `flowlib.progress.loss_rows`: `kind`, `series`, `step`,
         `outbreaks` and `loss`.
-    horizons : pandas.DataFrame
+    horizons : pandas.DataFrame, optional
         `nowcastgermany.checkpoint.horizon_table`: the run's checkpoints
         and zero-shot by `horizons`, level and model, with `outbreaks`,
         `n` and `rel_wis`.
-    seven_day : pandas.DataFrame
+    seven_day : pandas.DataFrame, optional
         `flowlib.progress.seven_day_rows`, by `outbreaks`.
     bdbv : pandas.DataFrame, optional
         `flowlib.progress.bdbv_rows`; None while the Ebola study is held
@@ -290,11 +283,22 @@ def progress_figure(
         their WIS on the validation simulations relative to zero-shot,
         drawn by part of the horizons and level in a last row; none for
         a run without validation simulations.
+    real : bool
+        Whether the run trains on real data alone, which draws its loss
+        panel only, its checkpoints as shares of its passes.
 
     Returns
     -------
     matplotlib.figure.Figure
     """
+    if real:
+        fig = plt.figure(figsize=(7, 3.6), layout="constrained")
+        if run:
+            fig.suptitle(run, fontsize=11)
+        _loss_panel(fig.subplots(), loss, reported, real=True)
+        return fig
+    horizons = pd.DataFrame() if horizons is None else horizons
+    seven_day = pd.DataFrame() if seven_day is None else seven_day
     parts = [
         p for p in HORIZON_TITLES if p in set(horizons.get("horizons", []))
     ]
@@ -319,10 +323,9 @@ def progress_figure(
         ax = rows[1].subplots()
         _waiting(ax, "No German checkpoint scores yet")
         return fig
-    horizons, share = _by_share(horizons)
     for i, part in enumerate(parts):
         sub = rows[1 + i]
         one = horizons.loc[horizons["horizons"] == part]
-        checkpoint_figure(one, fig=sub, legend=i == len(parts) - 1, share=share)
+        checkpoint_figure(one, fig=sub, legend=i == len(parts) - 1)
         sub.suptitle(HORIZON_TITLES[part], fontsize=9)
     return fig

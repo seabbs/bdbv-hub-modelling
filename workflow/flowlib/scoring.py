@@ -339,14 +339,17 @@ def report_args(
     references: Iterable[str],
     unit_dir: str,
     size: str = runs.SIZE,
+    real: bool = False,
 ) -> str:
     """Return the German report's LABEL=NAME arguments and reference folders.
 
     `saved` are the run's saved prefixes; each reference label's rows,
     randomwalknowcast's among them, are read from `unit_dir`/<label> at
-    the run's `size` (`sized`).
+    the run's `size` (`sized`). The names of a run on real data alone
+    (`real`) say it trained on the dates.
     """
-    names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}" for n in saved}
+    note = f", {runs.TRAINED_ON}" if real else ""
+    names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}{note}" for n in saved}
     args = [shlex.quote(f"{k}={v}") for k, v in names.items()]
     args += [f"--from {lb}={unit_dir}/{sized(lb, size)}" for lb in references]
     return " ".join(args)
@@ -1042,19 +1045,31 @@ class Scoring:
             self.sc["reference"],
             f"{self.cache}/{GERMANY_UNIT}",
             self.training.runs[wc.run].size,
+            self.training.runs[wc.run].real,
         )
+
+    def scored_runs(self) -> list[str]:
+        """Return the runs in their turn scored on German development data.
+
+        Not a run on real data alone, which trains on that period.
+        """
+        return [
+            run
+            for run in self.training.turn_runs()
+            if not self.training.runs[run].real
+        ]
 
     def finetune_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return what fine-tuning scores: its checkpoints' German units.
 
-        Each trained run's German unit of every checkpoint `finetune`
-        asks for, in its turn (`Training.turn_runs`), and the reference
+        Each simulated run's German unit (`scored_runs`) of every
+        checkpoint `finetune` asks for, in its turn, and the reference
         labels' units they are compared with, at the sizes whose turn has
         come (`label_held`); Snakemake keeps those that are up to date.
         """
         units = [
             f"{self.run_scores_dir(run)}/{GERMANY_UNIT}/n{n}.done"
-            for run in self.training.turn_runs()
+            for run in self.scored_runs()
             for n in self.training.trainable(run)
         ]
         unit = f"{self.cache}/{GERMANY_UNIT}"
@@ -1065,13 +1080,13 @@ class Scoring:
         ]
 
     def run_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
-        """Return each trained run's German report, in its turn.
+        """Return each scored run's German report, in its turn.
 
         Once its references' sizes' turns have come too (`label_held`).
         """
         return [
             f"{self.training.dir}/{run}/reports/german/index.html"
-            for run in self.training.turn_runs()
+            for run in self.scored_runs()
             if not any(
                 self.label_held(Path(u).stem) for u in self.run_references(run)
             )

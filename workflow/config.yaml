@@ -271,6 +271,27 @@ runs:
     note: >-
       real data alone, German development half, BDBV releases and Sierra
       Leone line list
+  # The same real-data fine-tune from the fine-tuned model
+  # (`foundation_finetuned_real`, the SI's "Fine-tuning on real data"):
+  # `realdata`'s settings, but its adapter starts as the reported
+  # checkpoint of the run `start_from` names, read from that run's
+  # selection record (select_checkpoint), an input of each checkpoint,
+  # so it trains once that run has chosen it. The start's hash is in its
+  # checkpoints' settings and hash. It trains on the block files of the
+  # run `blocks_from` names. Staged and released as `realdata` is
+  # (checkpoint-realdata-finetuned). Alone, `task
+  # workflow:finetune-realdata RUNS=realdata-finetuned`.
+  realdata-finetuned:
+    data: real
+    prefixes: [125, 250, 500, 1000]
+    series_from: finetuned
+    start_from: finetuned
+    blocks_from: realdata
+    max_passes: 20
+    eval: local
+    note: >-
+      real data from the fine-tuned model, German development half, BDBV
+      releases and Sierra Leone line list
   # The SI's ablation: upstream's group attention over the whole block,
   # with no delay, up or down biases.
   nobiases: {series_bias: false}
@@ -288,7 +309,13 @@ runs:
 # order, each after the one before it trains to its end: the sizes by
 # speed, so the fallback checkpoint comes first, then the other
 # fine-tunes. A run's saved segments are not trained again.
-train_runs: [tiny-finetuned, mini-finetuned, finetuned, nobiases, realdata]
+train_runs:
+  - tiny-finetuned
+  - mini-finetuned
+  - finetuned
+  - nobiases
+  - realdata
+  - realdata-finetuned
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), validation-loss evaluation, backtests (German, Ebola), hub
@@ -414,7 +441,7 @@ dashboard:
   # or those --run NAME picks. Each run whose trainer runs has its own
   # status; with none, the first (the newest to train) does.
   # The paper's live run (paper/workflow/config.yaml `live_run`) is shown
-  # as "Fine-tuned (reporting triangle)" whichever run trained last; each
+  # as "Synthetic reporting (reporting triangle)" whichever run trained last; each
   # other run is named here: its paper model's display name
   # (`paper_model`, default the fine-tuned model) then ", <variant>".
   # A run not named here is "<model> - <its grid> grid".
@@ -423,6 +450,7 @@ dashboard:
     tiny-finetuned: {variant: tiny}
     mini-finetuned: {variant: mini}
     realdata: {paper_model: foundation_real}
+    realdata-finetuned: {paper_model: foundation_finetuned_real}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each

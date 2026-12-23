@@ -756,13 +756,13 @@ def test_a_variant_series_names_its_run_by_its_variant_alone(tmp_path):
         )
     }
     assert got["foundation_baselinenowcast:aaaaaa"] == (
-        "Fine-tuned (baselinenowcast) n200"
+        "Synthetic reporting (baselinenowcast) n200"
     )
     assert got["foundation_baselinenowcast:bbbbbb"] == (
-        "Fine-tuned (baselinenowcast), mini n200"
+        "Synthetic reporting (baselinenowcast), mini n200"
     )
     assert got["foundation_baselinenowcast:cccccc"] == (
-        "Fine-tuned (baselinenowcast), realdata n200"
+        "Synthetic reporting (baselinenowcast), realdata n200"
     )
 
 
@@ -782,8 +782,8 @@ def test_variant_series_of_runs_with_one_variant_go_by_their_keys(tmp_path):
     built = nowcasts.build(tmp_path, rs, refs, levels=PAGE)
     got = {m["id"]: m["label"] for m in nowcasts.meta(built, rs, refs, {})}
     assert got["foundation_baselinenowcast:aaaaaa"] == (
-        "Fine-tuned (baselinenowcast), a"
+        "Synthetic reporting (baselinenowcast), a"
     )
     assert got["foundation_baselinenowcast:bbbbbb"] == (
-        "Fine-tuned (baselinenowcast), b"
+        "Synthetic reporting (baselinenowcast), b"
     )

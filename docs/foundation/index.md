@@ -1,7 +1,7 @@
 # Fine-tuned foundation
 
 We fine-tune the Chronos-3 forecasting model on simulated outbreaks so that it can nowcast from a reporting triangle laid out as series.
-The fine-tuned model forecasts the country, the provinces and the health zones as joint blocks of series, daily or weekly.
+This model, which our plots and tables call Synthetic reporting, forecasts the country, the provinces and the health zones as joint blocks of series, daily or weekly.
 We compare it with `randomwalknowcast` from [nowcastbaselines](https://samabbott.co.uk/bdbv-hub-modelling/nowcastbaselines/), our JAX port of baselinenowcast with a random walk on top, which we develop as part of the paper.
 This section is for readers of the paper and for anyone who wants to use the fine-tuned checkpoints on their own data.
 

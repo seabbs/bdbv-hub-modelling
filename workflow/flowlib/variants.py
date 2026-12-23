@@ -77,8 +77,9 @@ def apply(
     renamed = {}
     for run, entry in (out.get("runs") or {}).items():
         entry = copy.deepcopy(entry) or {}
-        if entry.get("series_from"):
-            entry["series_from"] = named(entry["series_from"])
+        for key in ("series_from", "start_from", "blocks_from"):
+            if entry.get(key):
+                entry[key] = named(entry[key])
         renamed[named(run)] = entry
     out["runs"] = renamed
     if out.get("train_runs"):

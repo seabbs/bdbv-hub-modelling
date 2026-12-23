@@ -245,6 +245,10 @@ if FLOW.host_outputs:
             "--results {params.out}"
 
 
+# Held-out-only models beyond the German config's, once trained.
+HELDOUT_MODELS = FLOW.germany_heldout_models()
+
+
 # Only a paper run asks for this, so development never runs it.
 rule germany_heldout:
     input:
@@ -269,11 +273,14 @@ rule germany_heldout:
         germany=GERMANY_CLI,
         germany_root_config=GERMANY["config"],
         args=f"--config {GERMANY['config']} --data {GERMANY['data']}",
+        extra=(
+            f"--held-out-models {' '.join(HELDOUT_MODELS)}" if HELDOUT_MODELS else ""
+        ),
         # The held-out forecasts are in the results folder's held-out/.
         out=lambda w, output: Path(output[0]).parent.parent,
     shell:
         "exec >{log} 2>&1; {params.ft} {params.real} {params.env} "
-        "{params.germany} backtest {params.args} --held-out "
+        "{params.germany} backtest {params.args} --held-out {params.extra} "
         "--targets 7day daily --out {params.out} && "
         "{params.germany} teams {params.args} --held-out --out {params.out} && "
         "{params.germany} paper --config {params.germany_root_config} "
@@ -332,8 +339,8 @@ if FLOW.round_releases():
 
 # The paper's own release backtest of the walks and the Chronos-3 models,
 # the fine-tuned ones loading the reported checkpoint as in the other
-# studies (`foundation` too, not the fit store's) and `foundation_real`
-# the real-data run's.
+# studies (`foundation` too, not the fit store's) and each real-data model
+# its own run's.
 rule ebola_backtest_draws:
     input:
         f"{EBOLA['data']}/target.csv",
@@ -875,10 +882,11 @@ for _run in FLOW.progress_runs():
         params:
             python=PYTHON,
             title=_run,
+            real="--real" if FLOW.is_real(_run) else "",
             tables=lambda w, input: FLOW.progress_args(w.mode, input),
         shell:
             "exec >{log} 2>&1; "
-            "{params.python} -m paperpipe progress {params.tables} "
+            "{params.python} -m paperpipe progress {params.tables} {params.real} "
             "--title {params.title} --out {output}"
 
 

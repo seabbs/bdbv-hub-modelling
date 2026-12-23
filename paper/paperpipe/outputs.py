@@ -209,10 +209,11 @@ REAL_FINETUNE_MODELS: Final = (
     "foundation_zeroshot",
     "foundation",
     "foundation_real",
+    "foundation_finetuned_real",
 )
-"""The Chronos-3 models of the German fine-tuning comparison: zero-shot,
-fine-tuned on simulations and fine-tuned on real data."""
-"""SI tables of every study."""
+"""The Chronos-3 models of the real-data fine-tuning comparison, in the
+table's order: zero-shot, fine-tuned on simulations, on real data, and on
+simulations then real data."""
 
 
 def figure_names(study: str, part: str) -> tuple[str, ...]:
@@ -912,7 +913,8 @@ def real_finetune_combined(
         }
 
     frames = [f for f in (germany, ebola) if f is not None and not f.empty]
-    models = sorted({m for f in frames for m in f["model"] if m != REFERENCE})
+    present = {m for f in frames for m in f["model"]}
+    models = [m for m in REAL_FINETUNE_MODELS if m in present]
     out = []
     for model in models:
         for de, cd, name in REAL_LEVELS:
@@ -1059,7 +1061,7 @@ def _breakdown_column(study: str, column: str) -> str:
 def to_markdown(table: pd.DataFrame, digits: int = 3) -> str:
     """Return a table as a Markdown pipe table, numbers to `digits`.
 
-    Models are shown by their display names (`evaluation.labels`).
+    Models are shown by their display names (`nowcasteval.labels`).
     """
     # Model ids are shown by their display names; missing ones stay blank.
     table = table.assign(

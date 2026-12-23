@@ -1,5 +1,7 @@
 """The real-data run: real data alone, the recipe, one target."""
 
+import re
+
 import pytest
 from flowlib import runs
 from test_workflow_dryrun import _jobs_of, dry, dry_run
@@ -26,15 +28,15 @@ def test_the_real_data_run_is_the_recipe_on_real_data():
     assert real.ft["layout"] == "ragged"
     # Checkpoints at thousandths of the whole training: 1/8 to all.
     assert real.ft["prefixes"][-1] == 1000
-    # It trains last, after the other fine-tunes.
-    assert runs.trained(cfg, found)[-1] == "realdata"
+    # They train last, after the other fine-tunes.
+    assert runs.trained(cfg, found)[-2:] == ["realdata", "realdata-finetuned"]
 
 
-def _alone(tmp_path):
+def _alone(tmp_path, run="realdata"):
     """Dry-run `finetune_realdata` alone, as its task does (RUNS=realdata):
     it waits on no run before it in `train_runs`."""
     (tmp_path / "local.env").write_text(
-        f"ROOT={tmp_path}\nHOST_NAME=test-host\nRUNS=realdata\n"
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nRUNS={run}\n"
     )
     return dry_run(tmp_path, "finetune_realdata", quiet=False)
 
@@ -114,17 +116,19 @@ def test_the_real_trainer_takes_the_configured_validation_split(
     assert "--held-out-dates" not in opts
 
 
-def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
+def test_one_target_cuts_trains_selects_and_publishes(tmp_path):
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nRUNS=realdata\n"
+    )
     jobs = dry(tmp_path, "finetune_realdata")
     prefixes = runs.load_config()["runs"]["realdata"]["prefixes"]
     assert jobs["realdata_blocks_germany"] == 1
     assert jobs["realdata_blocks_bdbv"] == 1
     assert jobs["realdata_blocks_sierra_leone"] == 1
     assert jobs["train_real"] == len(prefixes)
-    # Scored on the German development half as every run's checkpoints.
-    assert jobs["score_run_germany"] == len(prefixes)
-    assert jobs["run_table"] == 1
-    assert jobs["german_report"] == 1
+    # It trains on the German development half, so nothing scores it there.
+    for rule in ("score_run_germany", "run_table", "german_report"):
+        assert rule not in jobs
     # The reported checkpoint, its lowest validation loss, is chosen once
     # every checkpoint is saved; it is released once chosen.
     assert jobs["select_checkpoint"] == 1
@@ -147,7 +151,7 @@ def test_the_trainer_resumes_each_checkpoint_from_the_one_before(tmp_path):
     cut = _jobs_of(out, "realdata_blocks_sierra_leone")[0]["shell"]
     assert "blocks data/sierra-leone-ebola/sierra_leone_ebola_data.csv" in cut
     _, found = _found()
-    assert runs.real_blocks(found["realdata"]).keys() == {
+    assert runs.real_blocks(found["realdata"], found).keys() == {
         "germany",
         "bdbv",
         "sierra_leone",
@@ -191,3 +195,84 @@ def test_the_real_run_trains_after_the_fine_tuned_run(tmp_path):
     segments = _jobs_of(out, "train_segment")
     assert segments
     assert all("run=finetuned" in j["wildcards"] for j in segments)
+
+
+def test_the_second_arm_differs_from_the_first_in_its_start_alone():
+    # The real-data run from the fine-tuned model: the same settings but
+    # where it starts, whose blocks it reads and its note.
+    _, found = _found()
+    raw, tuned = found["realdata"], found["realdata-finetuned"]
+    assert tuned.real
+    keys = set(raw.ft) | set(tuned.ft)
+    differ = {k for k in keys if raw.ft.get(k) != tuned.ft.get(k)}
+    assert differ == {"start_from", "blocks_from", "note"}
+    assert tuned.ft["start_from"] == "finetuned"
+    # The same files, not a second cut.
+    assert runs.real_blocks(tuned, found) == runs.real_blocks(raw, found)
+    assert runs.series_source(tuned, found) == runs.series_source(raw, found)
+    record = f"{found['finetuned'].train}/selected.json"
+    opts = runs.real_trainer_options(tuned, start=record)
+    start = f"--start-from {found['finetuned'].train}"
+    assert opts.replace(f" {start}", "") == runs.real_trainer_options(raw)
+
+
+def test_the_second_arm_waits_for_the_fine_tuned_run_s_selection(tmp_path):
+    # Its start is the reported checkpoint, which the selection record
+    # names once every checkpoint has its validation loss: no n<N> is
+    # named anywhere.
+    out = _alone(tmp_path, "realdata-finetuned")
+    assert out.returncode == 0, out.stderr + out.stdout
+    train = tmp_path / "runs" / "finetuned" / "train"
+    jobs = _jobs_of(out, "train_real")
+    assert {j["wildcards"].split(",")[0] for j in jobs} == {
+        "run=realdata-finetuned"
+    }
+    for job in jobs:
+        assert str(train / "selected.json") in job["shell"]
+        assert f"--start-from {train} " in job["shell"]
+        assert "runs/realdata/real/germany.pkl" in job["shell"]
+    assert re.search(
+        r"^(?:local)?checkpoint select_checkpoint:$"
+        rf"(?:\n +.*)*?\n +output: {re.escape(str(train))}/selected.json",
+        out.stdout,
+        re.M,
+    )
+    # The first arm's blocks are cut for it; the first arm is not trained.
+    cut = _jobs_of(out, "realdata_blocks_germany")
+    assert [j["wildcards"] for j in cut] == ["run=realdata"]
+
+
+def test_the_first_arm_does_not_wait_for_the_selection(tmp_path):
+    out = _alone(tmp_path)
+    assert out.returncode == 0, out.stderr + out.stdout
+    jobs = _jobs_of(out, "train_real")
+    assert jobs
+    for job in jobs:
+        assert "run=realdata," in job["wildcards"] + ","
+        assert "selected.json" not in job["shell"]
+        assert "--start-from" not in job["shell"]
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        ({"start_from": "nowhere"}, "starts from nowhere"),
+        ({"blocks_from": "nowhere"}, "blocks of nowhere"),
+        ({"blocks_from": "finetuned"}, "real data"),
+        ({"start_from": "realdata-finetuned"}, "itself"),
+        ({"size": "mini"}, "size"),
+        ({"block_limit": 100}, "block_limit"),
+    ],
+)
+def test_a_start_or_blocks_that_do_not_fit_the_run_are_refused(change, match):
+    cfg = runs.load_config()
+    cfg["runs"]["realdata-finetuned"] |= change
+    with pytest.raises(ValueError, match=match):
+        runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+
+
+def test_only_a_real_run_starts_from_another_run():
+    cfg = runs.load_config()
+    cfg["runs"]["nobiases"]["start_from"] = "finetuned"
+    with pytest.raises(ValueError, match="real data"):
+        runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})

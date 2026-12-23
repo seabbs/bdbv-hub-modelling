@@ -358,12 +358,17 @@ def _legend_models(
         for m in models
     ]
     handles += _period_handles(split)
-    fig.legend(
-        handles=handles,
-        loc="outside lower center",
-        ncol=min(len(handles), 4),
-        handlelength=2.6,
-    )
+    # As many columns, up to four, as fit the figure's width.
+    for ncol in range(min(len(handles), 4), 0, -1):
+        key = fig.legend(
+            handles=handles,
+            loc="outside lower center",
+            ncol=ncol,
+            handlelength=2.6,
+        )
+        if ncol == 1 or key.get_window_extent().width <= fig.bbox.width:
+            return
+        key.remove()
 
 
 def si_wis_over_time(

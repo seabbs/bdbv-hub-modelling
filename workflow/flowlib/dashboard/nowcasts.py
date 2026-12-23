@@ -1160,7 +1160,8 @@ def meta(
     series names its own size's zero-shot (`zs`), where shown: a run's
     is its run's size's, a reference's its own size's. A variant names
     its run (`of`), its checkpoint (`ck`) and its run's selector entry
-    (`group`, `variant_group`) and that entry's label.
+    (`group`, `variant_group`) and that entry's label. A run's `note`
+    is on each of its series, for the score bars.
     """
     which = Classifier(run_list, references, excluded)
     refs = {r.key: r for r in references}
@@ -1272,4 +1273,7 @@ def meta(
     for m in out:
         if m["run"] != "ref":
             m["color"] = by_key[m["run"]].colour
+        run = by_key.get(m.get("of", m["run"]))
+        if run and run.note:
+            m["note"] = run.note
     return out

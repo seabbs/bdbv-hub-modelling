@@ -23,6 +23,7 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
     assert list(cfg["runs"]) == [
         "finetuned",
         "realdata",
+        "realdata-finetuned",
         "nobiases",
         "tiny-finetuned",
         "mini-finetuned",
@@ -35,6 +36,7 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "finetuned",
         "nobiases",
         "realdata",
+        "realdata-finetuned",
     ]
 
 

@@ -405,8 +405,8 @@ def shards(
 
     As the host's rules name them (rules/evaluate.smk, score.smk,
     ebola.smk): validation loss only for a run that evaluates
-    offloaded, and the Ebola rounds and synthetic validation only for a
-    run on simulations.
+    offloaded, and the German units, Ebola rounds and synthetic
+    validation only for a run on simulations.
     """
     from nowcastfoundation.sidecar import (
         SIDECAR,
@@ -458,6 +458,8 @@ def shards(
                         (f"{train}/n{n}/finetuned-ckpt/", *blocks, *earlier),
                     )
                 )
+    if run.real:
+        return out
     for n in saved:
         ckpt = (f"{train}/n{n}/finetuned-ckpt/",)
         if "germany" in kinds:
@@ -475,8 +477,6 @@ def shards(
                         ckpt,
                     )
                 )
-        if run.real:
-            continue
         if "ebola" in kinds:
             for k in range(counts.ebola):
                 out.append(

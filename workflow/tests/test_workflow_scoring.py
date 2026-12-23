@@ -1,5 +1,6 @@
 """Scoring units' commands and the German report's arguments."""
 
+import dataclasses
 from pathlib import Path
 
 from flowlib import scoring
@@ -118,6 +119,19 @@ def test_a_run_is_scored_on_its_saved_checkpoints(tmp_path):
     assert s.run_units("x") == [f"{unit}/n100.done"]
     assert s.run_scores() == [f"{tmp_path}/runs/x/reports/german/index.html"]
     assert "'n100=x n100'" in s.report_names(type("W", (), {"run": "x"}))
+
+
+def test_a_run_on_real_data_alone_has_no_german_development_scores(tmp_path):
+    # It trains on that period.
+    s = _scoring(tmp_path, labels=[])
+    unit = f"/runs/x/scores/{scoring.GERMANY_UNIT}/"
+    assert any(unit in u for u in s.finetune_scores())
+    run = s.training.runs["x"]
+    run = dataclasses.replace(run, ft={**run.ft, "data": "real"})
+    assert run.real
+    s.training.runs["x"] = run
+    assert not any(unit in u for u in s.finetune_scores())
+    assert s.run_scores() == []
 
 
 def test_the_reference_unit_reruns_when_its_models_code_changes():
@@ -554,3 +568,10 @@ def test_the_nowcast_key_follows_the_cache_key_s_code():
     (loop,) = (n for n in ast.walk(code) if isinstance(n, ast.For))
     assert tuple(ast.literal_eval(call.args[0])) == scoring.NOWCAST_MODULES
     assert tuple(e.id for e in loop.iter.elts) == scoring.NOWCAST_FUNCTIONS
+
+
+def test_the_report_says_a_real_run_trained_on_its_dates():
+    args = ("realdata", [500], ["reference"], "/c/g")
+    got = scoring.report_args(*args, real=True)
+    assert "'n500=realdata n500, trained on these dates'" in got
+    assert "trained on" not in scoring.report_args(*args)

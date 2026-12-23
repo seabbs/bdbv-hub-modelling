@@ -127,3 +127,31 @@ def test_asof_writes_the_data_each_date_saw(
                  str(data), "--out", str(out)]) == 0  # fmt: skip
     asof = pd.read_csv(out / "asof.csv.gz")
     assert set(asof["origin"]) == {"2021-10-04", "2021-10-05"}
+
+
+def test_a_model_trained_on_the_development_half_runs_held_out_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nowcastgermany import cli
+
+    data, config = _germany_data(tmp_path)
+    args = ["backtest", "--config", str(config), "--data", str(data)]
+    args += ["--out", str(tmp_path), "--held-out-models", "extra"]
+    ran: list[str] = []
+
+    class RanError(Exception):
+        pass
+
+    def forecasts(models: tuple[str, ...], *_: object, **__: object) -> None:
+        ran.extend(models)
+        raise RanError
+
+    monkeypatch.setattr(cli.de, "germany_forecasts", forecasts)
+    # It trained on the development half, so it never runs there.
+    with pytest.raises(SystemExit, match="--held-out"):
+        main(args)
+    assert not ran
+    with pytest.raises(RanError):
+        main([*args, "--held-out"])
+    assert ran[-1] == "extra"
+    assert "foundation" in ran
