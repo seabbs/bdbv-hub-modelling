@@ -1,4 +1,4 @@
-"""Attention biases with a value per attention head."""
+"""Attention biases with a value per layer and attention head."""
 
 import pytest
 
@@ -36,66 +36,54 @@ def _layouts(model):
     """The shapes a saved bias may have, by what they are."""
     layers, heads = model.config.num_layers, model.config.num_heads
     return {
-        "head": (1, heads),
         "layer": (layers,),
         "layer and head": (layers, heads),
     }
 
 
-def test_a_bias_is_one_zero_fp32_value_a_head():
+def test_a_bias_is_one_zero_fp32_value_a_layer_and_head():
     model = tiny_model().to(torch.bfloat16)
     series_bias.attach(model)
     params = dict(_module(model).named_parameters())
     assert set(params) == set(series_bias.PAIRS)
     for p in params.values():
-        assert p.shape == (1, model.config.num_heads)
+        assert p.shape == (model.config.num_layers, model.config.num_heads)
         assert p.dtype == torch.float32
         assert not p.any()
 
 
-def _spread(shape):
-    """A model whose bias of `shape` holds the per-head model's values."""
-    model, wide = tiny_model(), tiny_model()
-    series_bias.attach(model)
-    _set(model)
-    series_bias.attach(wide, shape=shape)
+def test_equal_heads_forecast_as_one_value_per_layer():
+    layer, both = tiny_model(), tiny_model()
+    series_bias.attach(layer, shape=(layer.config.num_layers,))
+    _set(layer)
+    series_bias.attach(both)
     with torch.no_grad():
         for name in series_bias.PAIRS:
-            value = getattr(_module(model), name)
-            getattr(_module(wide), name).copy_(value.expand(shape))
-    return model, wide
-
-
-def test_every_layer_at_the_same_values_forecasts_the_same():
-    model, wide = _spread(_layouts(tiny_model())["layer and head"])
+            p = getattr(_module(both), name)
+            p.copy_(getattr(_module(layer), name)[:, None].expand_as(p))
     block = toy_block()
-    assert torch.equal(
-        predict(model, block, toy_rows()), predict(wide, block, toy_rows())
-    )
+    want = predict(layer, block, toy_rows())
+    assert torch.allclose(predict(both, block, toy_rows()), want, atol=1e-5)
 
 
 @pytest.mark.parametrize("recompute", [None, 1])
-def test_a_bias_s_gradient_sums_the_layers(recompute):
-    # Each layer reads the one parameter, so it takes every layer's
-    # gradient once, blocks recomputed in backward or not.
-    model, wide = _spread(_layouts(tiny_model())["layer and head"])
-    for m in (model, wide):
-        group_attention.install(m, recompute)
-        m.train()
-        with series_bias.assigned(m, two_block_rows()):
-            m(**ragged_inputs()).loss.backward()
+def test_each_layer_and_head_trains_its_own_value(recompute):
+    model = tiny_model()
+    series_bias.attach(model)
+    group_attention.install(model, recompute)
+    model.train()
+    with series_bias.assigned(model, two_block_rows()):
+        model(**ragged_inputs()).loss.backward()
     for name in series_bias.PAIRS:
-        one = getattr(_module(model), name).grad
-        each = getattr(_module(wide), name).grad
-        assert one.shape == (1, model.config.num_heads)
-        torch.testing.assert_close(one, each.sum(0, keepdim=True))
-        # Heads read different rows, so their gradients differ.
-        assert not torch.allclose(one[0, 0], one[0, 1]), name
+        grad = getattr(_module(model), name).grad
+        assert grad.shape == (model.config.num_layers, model.config.num_heads)
+        # Each reads the rows its own way, so no two gradients agree.
+        assert len(grad.flatten().unique()) == grad.numel(), name
 
 
 def test_a_first_step_moves_each_value_by_the_bias_rate():
-    # Adam scales a step by the gradient's own size, so a value read by
-    # every layer moves at `bias_lr`, as the settings state.
+    # Adam scales a step by the gradient's own size, so every value
+    # moves at `bias_lr`, as the settings state.
     model = stream.adapter.lora_model(tiny_model(), bias=True).train()
     opt = stream.make_optimiser(model, 1e-5, 1e-3)
     with series_bias.assigned(model, two_block_rows()):
@@ -113,11 +101,10 @@ def test_a_first_step_moves_each_value_by_the_bias_rate():
         )
 
 
-def test_the_settings_state_a_bias_per_head():
+def test_the_settings_state_a_bias_per_layer_and_head():
     got = stream.bias_settings(True, 1e-3)
     assert got["series_bias"]["per"] == (
-        "attention head, the same in every encoder layer, added to the "
-        "group mask"
+        "encoder layer and attention head, added to the group mask"
     )
 
 
@@ -135,11 +122,10 @@ def _saved(folder, layout, layers=2):
     return peft_model
 
 
-@pytest.mark.parametrize("layout", ["head", "layer", "layer and head"])
+@pytest.mark.parametrize("layout", ["layer", "layer and head"])
 @pytest.mark.parametrize("layers", [2, 4])
 def test_a_saved_bias_loads_with_the_layout_it_holds(tmp_path, layout, layers):
-    # At 4 there are as many layers as heads, so only the number of
-    # dimensions tells a value per layer from one per head.
+    # At 4 there are as many layers as heads.
     model = tiny_model(num_layers=layers)
     saved = _saved(tmp_path / "ad", layout, layers)
     shape = _layouts(model)[layout]
@@ -152,7 +138,9 @@ def test_a_saved_bias_loads_with_the_layout_it_holds(tmp_path, layout, layers):
     assert torch.allclose(predict(loaded, block, toy_rows()), want, atol=1e-5)
 
 
-@pytest.mark.parametrize("shape", [(3, 4), (2, 1), (4, 2), (1,), (2, 4, 1)])
+@pytest.mark.parametrize(
+    "shape", [(1, 4), (3, 4), (2, 1), (4, 2), (1,), (2, 4, 1)]
+)
 def test_a_bias_of_no_known_layout_is_refused(shape):
     model = tiny_model()
     assert shape not in _layouts(model).values()
@@ -160,20 +148,24 @@ def test_a_bias_of_no_known_layout_is_refused(shape):
         series_bias.attach(model, shape=shape)
 
 
-def test_the_trainer_attaches_a_bias_per_head():
+def test_the_trainer_attaches_a_bias_per_layer_and_head():
     model = tiny_model()
     stream.attach_attention(model, True)
-    assert series_bias.model_shape(model) == (1, model.config.num_heads)
+    config = model.config
+    assert series_bias.model_shape(model) == (
+        config.num_layers,
+        config.num_heads,
+    )
 
 
-@pytest.mark.parametrize("layout", ["layer", "layer and head"])
-def test_a_run_never_continues_another_layout(tmp_path, layout):
+@pytest.mark.parametrize("layers", [2, 4])
+def test_a_run_never_continues_another_layout(tmp_path, layers):
     from peft import get_peft_model_state_dict
 
     from nowcastfoundation.finetune import adapter
 
-    old = _saved(tmp_path / "ad", layout)
-    fresh = adapter.lora_model(tiny_model(), bias=True)
+    old = _saved(tmp_path / "ad", "layer", layers)
+    fresh = adapter.lora_model(tiny_model(num_layers=layers), bias=True)
     with pytest.raises(ValueError, match="shape"):
         stream.start_from(fresh, tmp_path / "ad")
     torch.save(get_peft_model_state_dict(old), tmp_path / "adapter.pt")

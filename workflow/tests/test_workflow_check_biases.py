@@ -4,6 +4,7 @@ import json
 import runpy
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).parents[2]
@@ -54,6 +55,39 @@ def test_a_loss_not_finite_or_a_missing_run_fails_and_is_recorded(
     first, second = (json.loads(line) for line in lines)
     assert not first["ok"]
     assert "FileNotFoundError" in second["error"]
+
+
+def _adapter(folder, values):
+    torch = pytest.importorskip("torch")
+    from safetensors.torch import save_file
+
+    folder.mkdir()
+    tensors = {
+        f"base_model.model.series_bias.{k}": torch.tensor(values)
+        for k in ("delays", "up", "down")
+    }
+    save_file(tensors, str(folder / "adapter_model.safetensors"))
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("values", "ok"),
+    [
+        ([[0.1, 0.2], [0.3, 0.4]], True),
+        ([[0.1, 0.2], [0.1, 0.2]], False),  # every layer the same
+        ([[0.1, 0.1], [0.2, 0.2]], False),  # every head the same
+        ([[0.1, 0.0], [0.3, 0.4]], False),  # one never moved
+        ([[0.1, 0.2]], False),
+        ([0.1, 0.2], False),
+    ],
+)
+def test_trained_biases_differ_between_layers_and_heads(
+    tmp_path, check, values, ok
+):
+    pytest.importorskip("chronos.chronos3")
+    got = check["moved"](_adapter(tmp_path / "ad", values))
+    assert got["ok"] == ok
+    assert got["shape"]["up"] == list(np.shape(values))
 
 
 def test_the_check_s_parts_end_within_its_time_limit():

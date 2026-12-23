@@ -1,4 +1,4 @@
-"""The attention bias over training: a trajectory per layer or per head."""
+"""The attention bias over training: one trajectory per layer."""
 
 import json
 import shutil
@@ -77,52 +77,36 @@ def test_logged_steps_without_values_keep_the_run_s_mean(tmp_path):
     assert pts[1][1] == 0.3
 
 
-def _saved_run(tmp_path, name, values):
-    """A run with a checkpoint of `values` and a logged step at half them."""
-    folder = tmp_path / name
-    d = folder / "train" / "n250"
-    _safetensors(
-        d / "finetuned-ckpt" / "adapter_model.safetensors",
-        {NAMES["delays"]: values},
-    )
-    (d / "settings.json").write_text(
-        json.dumps({"steps": 250, "n_outbreaks": 250, "series_bias": {}})
-    )
-    half = [
-        [x / 2 for x in v] if isinstance(v, list) else v / 2 for v in values
-    ]
-    entry = {"mean": 1.5, "min": 0.0, "max": 3.0, "values": half}
-    (folder / "train" / "history.json").write_text(
-        json.dumps([{"step": 100, "bias": {"delays": entry}}])
-    )
-    return runs.make_run(name, folder)
-
-
-def test_runs_of_every_layout_show_side_by_side(tmp_path):
-    # Each from its logged steps and its saved checkpoints.
-    saved = {
-        "layer": [1.0, 5.0],
-        "both": [[0.0, 2.0], [4.0, 6.0]],
-        "head": [[0.0, 2.0, 4.0]],
-    }
-    run_list = [_saved_run(tmp_path, k, v) for k, v in saved.items()]
-    got = {r["key"]: r for r in bias.payload(run_list, live_step=None)["runs"]}
-    for key in ("layer", "both"):
-        assert got[key]["layers"]["delays"] == [
-            [100, [0.5, 2.5]],
-            [250, [1.0, 5.0]],
+def test_runs_of_either_layout_show_side_by_side(tmp_path):
+    # Each from its logged steps and its saved checkpoints: one value a
+    # layer is a matrix of one column, one a layer and head a full one.
+    saved = {"layer": [1.0, 5.0], "both": [[0.0, 2.0], [4.0, 6.0]]}
+    run_list = []
+    for name, values in saved.items():
+        folder = tmp_path / name
+        d = folder / "train" / "n250"
+        _safetensors(
+            d / "finetuned-ckpt" / "adapter_model.safetensors",
+            {NAMES["delays"]: values},
+        )
+        (d / "settings.json").write_text(
+            json.dumps({"steps": 250, "n_outbreaks": 250, "series_bias": {}})
+        )
+        half = [
+            [x / 2 for x in v] if isinstance(v, list) else v / 2 for v in values
         ]
-        assert not got[key]["heads"]
-    # One value a head, the same in every layer, has its line a head.
-    assert got["head"]["heads"]["delays"] == [
-        [100, [0.0, 1.0, 2.0]],
-        [250, [0.0, 2.0, 4.0]],
-    ]
-    assert not got["head"]["layers"]
-    latest = {k: r["latest"]["delays"] for k, r in got.items()}
-    assert latest["layer"] == [[1.0], [5.0]]
-    assert latest["both"] == saved["both"]
-    assert latest["head"] == saved["head"]
+        entry = {"mean": 1.5, "min": 0.0, "max": 3.0, "values": half}
+        (folder / "train" / "history.json").write_text(
+            json.dumps([{"step": 100, "bias": {"delays": entry}}])
+        )
+        run_list.append(runs.make_run(name, folder))
+    got = bias.payload(run_list, live_step=None)
+    assert [r["key"] for r in got["runs"]] == ["layer", "both"]
+    for r in got["runs"]:
+        assert r["layers"]["delays"] == [[100, [0.5, 2.5]], [250, [1.0, 5.0]]]
+    layer, both = (r["latest"]["delays"] for r in got["runs"])
+    assert layer == [[1.0], [5.0]]
+    assert both == saved["both"]
 
 
 def test_layer_means_average_each_row():
