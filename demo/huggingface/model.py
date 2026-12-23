@@ -13,6 +13,7 @@ forecasts at upstream's options, so it is not used here.
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import cache
@@ -160,6 +161,26 @@ def _quantiles(
     return out
 
 
+RETRY_AFTER = 2
+"""Seconds to wait before asking ZeroGPU again."""
+
+
+def _asked(*given: Any) -> list[np.ndarray] | str:
+    """Return `_quantiles`, asking once more if ZeroGPU drops the call.
+
+    It can refuse a worker when calls come close together. The model's own
+    errors come back as text, and quota and queue errors have other types,
+    so neither is tried again.
+    """
+    try:
+        return _quantiles(*given)
+    except Exception as err:
+        if type(err).__name__ != "ZeroGPUTaskException":
+            raise
+    time.sleep(RETRY_AFTER)
+    return _quantiles(*given)
+
+
 def preload() -> None:
     """Load every size, as ZeroGPU needs before the first call."""
     for size in CHECKPOINTS:
@@ -258,7 +279,7 @@ def forecast(
         If the model fails.
     """
     laid = [_block(tri, ahead, delay) for tri in tris]
-    got = _quantiles(
+    got = _asked(
         size,
         [block for block, _, _ in laid],
         [len(dates) - start for _, start, dates in laid],

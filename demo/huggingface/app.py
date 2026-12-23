@@ -430,6 +430,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
 GPU_BUSY = {
     "ZeroGPUQuotaExceeded": "No GPU time left. Hugging Face gives each visitor a few minutes a day. Sign in to Hugging Face for more, or try again tomorrow.",
     "ZeroGPUQueueTimeout": "The GPUs are busy. Please try again in a few minutes.",
+    "ZeroGPUTaskException": "The GPU was not available. Please press Run again.",
 }
 """What to say when ZeroGPU gives no GPU, by its error's type."""
 
