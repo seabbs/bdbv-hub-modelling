@@ -39,6 +39,7 @@ REPORTS = {
     "ft_check_forecast_shard",
     "ft_check_forecast",
     "ft_check",
+    "ft_check_scores",
     "ft_check_page",
     "this_round_inputs",
     "this_round_report",

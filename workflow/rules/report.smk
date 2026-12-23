@@ -473,7 +473,8 @@ rule hub_rounds:
 # every hub release into its own folder, keyed by the code it depends on
 # (scoring.ft_check_key), so the reference models are made once; the
 # fine-tuned model's folder is named by its checkpoint, so a new one
-# reruns only it. `ft_check_page` scores them together for one checkpoint,
+# reruns only it. `ft_check_scores` scores each folder once, and
+# `ft_check_page` joins them for one checkpoint,
 # ft-check/<ckpt>/bdbv-ft-check-<ckpt>.html, copied to REVIEW_DIR under
 # that name, so each checkpoint is its own target. `ft_check` is the page
 # of ft_check.checkpoint (or packages/nowcastfoundation/config/finetune.toml's
@@ -594,13 +595,52 @@ rule ft_check_forecast:
         "--data {params.data} --out {params.out} > {log} 2>&1"
 
 
+rule ft_check_scores:
+    # One model's forecasts scored for the page, once: each checkpoint's
+    # page reads the references' (bdbvhub.reporting.ftcheck_scores). A
+    # forecast made again, new data or other scoring code scores it
+    # again. A job of its own, as its draws need more memory than the
+    # controller has to spare.
+    input:
+        data=rules.hub_data.output,
+        folder=f"{FTC_DIR}/forecasts/{{fmodel}}@{{key}}.done",
+    output:
+        f"{FTC_DIR}/scores/{{fmodel}}@{{key}}-{{code}}.pkl.gz",
+    log:
+        f"{FTC_DIR}/logs/scores-{{fmodel}}@{{key}}-{{code}}.log",
+    benchmark:
+        f"{FTC_DIR}/benchmarks/scores/{{fmodel}}@{{key}}-{{code}}.tsv"
+    wildcard_constraints:
+        key=r"[0-9a-f]{12}",
+        code=r"[0-9a-f]+",
+    priority: HANDOFF_PRIORITY
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{FTC_DIR}/benchmarks/scores/{{fmodel}}@{{key}}-{{code}}.tsv",
+            4096,
+            like=(("key", "code"), ("fmodel", "key", "code")),
+            cluster=cluster_rule("ft_check_scores"),
+        ),
+    params:
+        data=lambda wc, input: Path(input.data[0]).parent,
+        folder=lambda wc, input: input.folder.removesuffix(".done"),
+    shell:
+        "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check score "
+        "--data {params.data} --out {output} {params.folder} > {log} 2>&1"
+
+
 rule ft_check_page:
     input:
-        lambda wc: [f"{f}.done" for f in ft_check_folders(wc.ckpt)],
+        lambda wc: ft_check_scores(wc.ckpt),
     output:
         ft_check_page("{ckpt}"),
     log:
         f"{FTC_DIR}/logs/report-{{ckpt}}.log",
+    benchmark:
+        f"{FTC_DIR}/benchmarks/report-{{ckpt}}.tsv"
     wildcard_constraints:
         ckpt=r"slots-[0-9a-f]+|[0-9a-f]+",
     priority: HANDOFF_PRIORITY
@@ -609,14 +649,13 @@ rule ft_check_page:
         TOOLS_ENV
     params:
         data=lambda wc: f"{HUB}/data",
-        folders=lambda wc: " ".join(ft_check_folders(wc.ckpt)),
         reference=FTC["reference"],
         review=LOCAL["REVIEW_DIR"],
         stem=lambda wc, output: Path(output[0]).stem,
     shell:
         "(BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check report "
         "--data {params.data} --reference {params.reference} "
-        "--checkpoint {wildcards.ckpt} --out {output} {params.folders} "
+        "--checkpoint {wildcards.ckpt} --out {output} {input} "
         "&& if [ -n '{params.review}' ]; then mkdir -p '{params.review}' && "
         "rm -rf '{params.review}/{params.stem}-data' && "
         "cp -r $(dirname {output})/{params.stem}-data '{params.review}/' && "

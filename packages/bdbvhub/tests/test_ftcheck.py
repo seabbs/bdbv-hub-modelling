@@ -121,6 +121,7 @@ def test_the_page_carries_the_explorer_s_styles_and_data(tmp_path):
     import pandas as pd
 
     from bdbvhub.reporting.ftcheck_report import write_report
+    from bdbvhub.reporting.ftcheck_scores import final_quantiles
     from nowcasteval.explorer import QUANTILE_COLUMNS
 
     root = Path(__file__).parents[3]
@@ -148,7 +149,7 @@ def test_the_page_carries_the_explorer_s_styles_and_data(tmp_path):
             {"model": list(ids.values()), "weeks_back": [0, 0], **skill}
         ),
         "quantiles": q,
-        "samples": _samples(),
+        "forecasts": final_quantiles(_samples()),
         "blocks": pd.DataFrame(),
         "target": target,
     }
@@ -199,10 +200,13 @@ def test_the_explorer_shows_each_model_s_final_count_forecast():
     import numpy as np
 
     from bdbvhub.reporting.ftcheck_report import explorer_quantiles
+    from bdbvhub.reporting.ftcheck_scores import final_quantiles
     from nowcasteval.explorer import QUANTILE_COLUMNS
 
     s = _samples()
-    got = explorer_quantiles(s, {"randomwalknowcast": "Random walk nowcast"})
+    got = explorer_quantiles(
+        final_quantiles(s), {"randomwalknowcast": "Random walk nowcast"}
+    )
     keys = ["model", "reference_date", "location", "target_end_date"]
     assert not got.duplicated(keys).any()
     assert set(got["target_end_date"]) == {

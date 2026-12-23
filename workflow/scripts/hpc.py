@@ -88,7 +88,6 @@ and `login-submit` says so.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import inspect
 import json
 import os
@@ -115,9 +114,9 @@ CONTROLLER = ("--cpus-per-task=1", "--mem=8G", "--time=7-00:00:00")
 builds the dashboard snapshot beside them
 (`flowlib.dashboard.serve.command`), each build under 1 GB."""
 
-JOB_PREFIX = "bdbv"
-"""The prefix of every Slurm job of the workflow (the profile's
-`slurm-jobname-prefix`, and the controller's name)."""
+JOB_PREFIX = compute.JOB_PREFIX
+"""The prefix of every Slurm job of the workflow. A run's jobs add their
+ROOT's key (`compute.slurm_args`), as its controller's name does."""
 
 REMADE = (
     "rounds/*/sims",
@@ -348,8 +347,7 @@ def submit(
 
 def controller_name(root: str) -> str:
     """Return the job name of the controller of the runs under `root`."""
-    key = hashlib.sha256(str(Path(root).expanduser()).encode()).hexdigest()
-    return f"{JOB_PREFIX}-controller-{key[:8]}"
+    return f"{JOB_PREFIX}-controller-{compute.root_key(root)}"
 
 
 KEEP_RULES = ("simulate_batch", "simulate_chunk", *sorted(compute.GPU_RULES))
@@ -372,23 +370,99 @@ KEEP = re.compile(
 and its wildcards."""
 
 
-def _workflow_jobs() -> list[tuple[str, str]]:
-    """Return the workflow's jobs queued or running here, with comments.
+ROOT_OF_HERE = '"$(python3 workflow/flowlib/localconfig.py ROOT)"'
+"""The shell's ROOT of the checkout a command runs in."""
 
-    Its controllers are left out: these are the jobs a stopped run left.
+KEY_OF_ROOT = (
+    "import hashlib, pathlib, sys; "
+    "p = str(pathlib.Path(sys.argv[1]).expanduser()); "
+    "print(hashlib.sha256(p.encode()).hexdigest()[:8])"
+)
+"""`compute.root_key` for the shell, so the host's checkout needs no code
+of this one's."""
+
+_HEX8 = "[0-9a-f]" * 8
+
+
+def jobs_shell(fmt: str, root: str = ROOT_OF_HERE) -> str:
+    """Return the shell setting `jobs` to the workflow's Slurm jobs.
+
+    A line a job: `ours`, `other` or `unknown`, then `squeue`'s `fmt`,
+    whose first two fields are the id and the name. A job is of `root`, a
+    word of the shell, if its name holds the ROOT's key, or if a
+    controller's log under the ROOT gives that name as its run's
+    (Snakemake's `SLURM run ID`). It is another's if its name holds
+    another key. Any other job's ROOT is unknown.
     """
+    return (
+        f"root={root}; "
+        f'key=$(python3 -c {shlex.quote(KEY_OF_ROOT)} "$root"); '
+        'names=$(grep -hoE "SLURM run ID: [A-Za-z0-9_-]+" '
+        '"$root"/logs/controller-*.log 2>/dev/null | '
+        "sed 's/.*: //' | sort -u | tr '\\n' ' '); "
+        f'jobs=$(squeue -u "$USER" -h -o "{fmt}" | '
+        'awk -v key="$key" -v names="$names" '
+        '\'BEGIN { n = split(names, a, " "); '
+        "for (i = 1; i <= n; i++) logged[a[i]] = 1 } "
+        f"$2 !~ /^{JOB_PREFIX}/ {{ next }} "
+        '{ of = "unknown" } '
+        f"$2 ~ /^{JOB_PREFIX}-(controller-)?{_HEX8}(_|$)/ "
+        '{ of = "other" } '
+        f'$2 == "{JOB_PREFIX}-controller-" key || '
+        f'index($2, "{JOB_PREFIX}-" key "_") == 1 || ($2 in logged) '
+        '{ of = "ours" } '
+        "{ print of, $0 }')"
+    )
+
+
+UNKNOWN_NOTE = "Jobs whose ROOT is not known, left alone:"
+"""What `stop`, `status` and a submit call the jobs of no known ROOT."""
+
+SAY_UNKNOWN = (
+    "left=$(printf '%s\\n' \"$jobs\" | sed -n 's/^unknown //p'); "
+    f'if [ -n "$left" ]; then echo "{UNKNOWN_NOTE}"; echo "$left"; fi'
+)
+"""The shell naming them, from `jobs_shell`'s `jobs`."""
+
+
+def _jobs(of: str) -> list[tuple[str, str, str]]:
+    """Return the id, name and comment of each job of `of` (`jobs_shell`).
+
+    Controllers are left out: these are the jobs a stopped run left.
+    """
+    root = shlex.quote(str(Path(localconfig.read()["ROOT"]).expanduser()))
     listing = subprocess.run(
-        ["squeue", "-u", os.environ.get("USER", ""), "-h", "-o", "%i %j %k"],
+        [
+            "bash", "-c",
+            f"set -o pipefail; {jobs_shell('%i %j %k', root)}"
+            " && printf '%s\\n' \"$jobs\"",
+        ],
         capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
     out = []
     for line in listing.splitlines():
-        job, name, comment = ([*line.split(maxsplit=2), "", ""])[:3]
-        if name.startswith(JOB_PREFIX) and not name.startswith(
-            f"{JOB_PREFIX}-controller"
-        ):
-            out.append((job, comment))
+        whose, job, name, comment = ([*line.split(maxsplit=3), *[""] * 4])[:4]
+        if whose == of and not name.startswith(f"{JOB_PREFIX}-controller"):
+            out.append((job, name, comment))
     return out
+
+
+def _workflow_jobs() -> list[tuple[str, str]]:
+    """Return the ids and comments of this ROOT's jobs queued or running."""
+    return [(job, comment) for job, _, comment in _jobs("ours")]
+
+
+def unknown_jobs() -> list[tuple[str, str, str]]:
+    """Return the id, name and comment of each job of no known ROOT."""
+    return _jobs("unknown")
+
+
+def left_alone() -> str:
+    """Return a note naming the jobs of no known ROOT, or nothing."""
+    found = unknown_jobs()
+    if not found:
+        return ""
+    return "\n".join([UNKNOWN_NOTE, *(" ".join(j) for j in found)])
 
 
 def old_jobs() -> list[str]:
@@ -484,12 +558,14 @@ def trainer_jobs(runs: Sequence[str]) -> list[str]:
     """Return the ids of the queued or running trainers of `runs`.
 
     A trainer's comment is `rule_<rule>_wildcards_<run>_<n or part>`: the
-    executor joins its wildcards' values, the run's first.
+    executor joins its wildcards' values, the run's first. A job of no
+    known ROOT counts, as its state may be this ROOT's.
     """
     names = "|".join(re.escape(r) for r in runs)
     rules = "|".join(sorted(compute.GPU_RULES))
     of_run = re.compile(rf"^rule_({rules})_wildcards_({names})(_|$)")
-    return [job for job, c in _workflow_jobs() if of_run.match(c)]
+    jobs = [*_workflow_jobs(), *((j, c) for j, _, c in unknown_jobs())]
+    return [job for job, c in jobs if of_run.match(c)]
 
 
 def stale_jobs() -> list[str]:
@@ -708,6 +784,8 @@ def login_submit(target: str) -> int:
             )
             subprocess.run(["scancel", *stale], check=False)
         after = old_jobs()
+        if note := left_alone():
+            print(note)
         if after:
             print(
                 "The controller starts once these workflow jobs end: "
@@ -1191,12 +1269,15 @@ FAMILY_SED = r"sed -E 's/simulate_part_[0-9]+/simulate_part/'"
 
 
 def status_command() -> str:
-    """Return the shell summarising the controllers, jobs and runs."""
-    controller = f"{JOB_PREFIX}-controller"
+    """Return the shell summarising this ROOT's controllers, jobs and runs."""
     return (
-        f'squeue -u "$USER" -h -o "%j %T %k" | grep "^{controller}"; '
-        f'squeue -u "$USER" -h -o "%j %T" | grep "^{JOB_PREFIX}" | '
-        f"grep -v controller | {FAMILY_SED} | sort | uniq -c; "
+        f"{jobs_shell('%i %j %T %k')}; "
+        "printf '%s\\n' \"$jobs\" | sed -n 's/^ours [^ ]* //p' | "
+        f'grep "^{JOB_PREFIX}-controller"; '
+        "printf '%s\\n' \"$jobs\" | "
+        f'awk \'$1 == "ours" && $3 !~ /^{JOB_PREFIX}-controller/ '
+        f"{{print $3, $4}}' | {FAMILY_SED} | sort | uniq -c; "
+        f"{SAY_UNKNOWN}; "
         "python3 workflow/scripts/hpc.py runs"
     )
 
@@ -1323,40 +1404,33 @@ def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
 
 
 def stop_command(variant: str = "", everything: bool = False) -> str:
-    """Return the shell stopping a controller and nothing else.
+    """Return the shell stopping this ROOT's controller and nothing else.
 
-    Every controller, the coordinator at its next tick too, and the old
+    Its controller, the coordinator at its next tick too, and the old
     scoring jobs (`stale_jobs`), planned again by the next run; or only
     the controller whose comment names `variant`. Sims and trainers
     (`KEEP_RULES`, `PART_RULE`) run on, and the next controller waits on
-    them. With `everything`, the coordinator and every job whose name
-    starts with `JOB_PREFIX`: a cancelled trainer resumes from its last
-    saved state.
+    them. With `everything`, the coordinator and every job of this ROOT:
+    a cancelled trainer resumes from its last saved state. A job whose
+    ROOT is not known is named and left (`jobs_shell`).
     """
+    controller = f"$3 ~ /^{JOB_PREFIX}-controller/"
+    keep = "|".join([*KEEP_RULES, PART_RULE])
     if everything:
-        return (
-            "mkdir -p output && touch output/coordinator.stop && "
-            f'squeue -u "$USER" -h -o "%i %j" | '
-            f"awk '$2 ~ /^{JOB_PREFIX}/ {{print $1}}' | xargs -r scancel"
-        )
-    pick = f'grep "variant={variant};"' if variant else "cat"
-    stop = (
-        f'squeue -u "$USER" -h -o "%i %j %k" | '
-        f'grep " {JOB_PREFIX}-controller" | '
-        f"{pick} | cut -d' ' -f1 | xargs -r scancel"
+        pick = "1"
+    elif variant:
+        pick = f'{controller} && index($0, "variant={variant};")'
+    else:
+        pick = f"({controller} || $4 !~ /^rule_({keep})(_wildcards|$)/)"
+    cancel = (
+        f"{jobs_shell('%i %j %k')}; "
+        "printf '%s\\n' \"$jobs\" | "
+        f"awk '$1 == \"ours\" && {pick} {{print $2}}' | xargs -r scancel; "
+        f"{SAY_UNKNOWN}"
     )
     if variant:
-        return stop
-    keep = "|".join([*KEEP_RULES, PART_RULE])
-    scoring = (
-        f'squeue -u "$USER" -h -o "%i %j %k" | awk '
-        f"'$2 ~ /^{JOB_PREFIX}/ && $2 !~ /^{JOB_PREFIX}-controller/ "
-        f"&& $3 !~ /^rule_({keep})(_wildcards|$)/ {{print $1}}' | "
-        "xargs -r scancel"
-    )
-    return (
-        f"mkdir -p output && touch output/coordinator.stop && {stop}; {scoring}"
-    )
+        return cancel
+    return f"mkdir -p output && touch output/coordinator.stop && {cancel}"
 
 
 def clean_paths(root: Path) -> list[Path]:

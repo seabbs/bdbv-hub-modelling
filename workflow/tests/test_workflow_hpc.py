@@ -53,6 +53,16 @@ def _fake_squeue(tmp_path, monkeypatch, listing):
     squeue.write_text(SQUEUE.format(listing))
     squeue.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
+    # The jobs are this ROOT's, as its controller's log names them, and
+    # the shell runs in a checkout with this one's workflow.
+    root = tmp_path / "root"
+    (root / "logs").mkdir(parents=True)
+    names = [w for w in listing.split() if w.startswith("bdbv")]
+    (root / "logs" / "controller-1.log").write_text(
+        "".join(f"SLURM run ID: {n}\n" for n in names)
+    )
+    monkeypatch.setenv("ROOT", str(root))
+    (tmp_path / "workflow").symlink_to(Path(__file__).parents[1])
 
 
 def test_old_jobs_wait_and_only_a_live_controller_refuses(
@@ -193,11 +203,13 @@ def test_stop_keeps_live_trainers_and_sims(tmp_path, monkeypatch):
 def test_a_variant_s_stop_leaves_the_scoring(tmp_path, monkeypatch):
     _fake_squeue(tmp_path, monkeypatch, OLD.replace("variant=;", "variant=v;"))
     record = _fake_scancel(tmp_path)
-    subprocess.run(["bash", "-c", hpc.stop_command("v")], check=True)
+    subprocess.run(
+        ["bash", "-c", hpc.stop_command("v")], cwd=tmp_path, check=True
+    )
     assert record.read_text().split() == ["9"]
 
 
-def test_stop_all_cancels_every_job_of_ours(tmp_path, monkeypatch):
+def test_stop_all_cancels_every_job_of_this_root(tmp_path, monkeypatch):
     # Trainers and sims too, but not another user's job of ours.
     _fake_squeue(tmp_path, monkeypatch, REAL + "\n300 other rule_x")
     record = _fake_scancel(tmp_path)
