@@ -2,6 +2,8 @@
 
 import http.client
 import json
+import shutil
+import subprocess
 import threading
 
 import pytest
@@ -216,3 +218,28 @@ def test_an_open_page_gets_the_parts_a_new_copy_changed(get, folders):
 def test_a_page_without_parts_or_a_copy_has_none_to_send(get, folders):
     (folders[0] / "index.html").unlink()
     assert _changed(get, {}) == ({}, {})
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(
+    ("sent", "said"),
+    [('{"runs":["new"]}', ["init new", "ftsel"]), ("{broken", [])],
+)
+def test_a_run_added_since_joins_the_selector_of_an_open_page(sent, said):
+    script = """
+    const said=[],held={textContent:"old"};let poll,n=0;
+    global.window={ftSel:{init:d=>said.push("init "+d.runs)},
+      dispatchEvent:e=>said.push(e.type)};
+    global.document={getElementById:()=>held};
+    global.setInterval=f=>{poll=f};
+    global.fetch=()=>Promise.resolve({json:()=>(
+      {runs:{hash:String(n++),html:process.argv[2]}})});
+    require(process.argv[1]);
+    setTimeout(()=>{poll();setTimeout(()=>console.log(
+      JSON.stringify([said,held.textContent])),20)},20);
+    """
+    got = subprocess.run(
+        ["node", "-e", script, str(site.PAGE / "live.js"), sent],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert json.loads(got.stdout) == [said, sent if said else "old"]

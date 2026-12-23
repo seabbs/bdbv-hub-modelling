@@ -9,7 +9,7 @@
 (function(){
  var have={},first=true;
  function apply(key,html){
-  if(key==="runs"){document.getElementById("seldata").textContent=html;window.ftSel.init(JSON.parse(html));window.dispatchEvent(new Event("ftsel"));return true}
+  if(key==="runs"){var d=JSON.parse(html);document.getElementById("seldata").textContent=html;window.ftSel.init(d);window.dispatchEvent(new Event("ftsel"));return true}
   if(key==="bar"){var b=document.getElementById("livebar");if(b)b.innerHTML=html;window.dispatchEvent(new Event("ftpart"));return true}
   var sec=document.getElementById(key);if(!sec)return true;
   var t=document.createElement("template");t.innerHTML=html;

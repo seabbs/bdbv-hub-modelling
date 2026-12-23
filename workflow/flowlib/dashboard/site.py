@@ -104,7 +104,8 @@ def parts(doc: str) -> dict[str, str]:
     """Return the parts of a written page that `page/live.js` updates.
 
     As `page.sections` gives them, read back from the page, then `runs`,
-    the selector's data.
+    the selector's data. A section the open page does not have, and its
+    link in the top bar, show once the page is loaded again.
     """
     starts = list(SECTION.finditer(doc))
     if not starts:
