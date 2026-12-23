@@ -179,6 +179,8 @@ def test_the_submit_moves_the_state_and_the_controller_never_sees_fresh(
     assert sbatch[0] == "sbatch"
     assert "FRESH" not in env
     assert "FRESH" not in " ".join(sbatch)
+    # The job keeps its ROOT, whatever the config says when it restarts.
+    assert env["ROOT"] == hpc.localconfig.read()["ROOT"]
 
 
 def test_the_controller_s_passes_never_move_the_state(monkeypatch, tmp_path):
