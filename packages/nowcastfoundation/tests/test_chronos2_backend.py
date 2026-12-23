@@ -74,6 +74,7 @@ def test_lags_must_divide_over_the_places():
 
 
 def test_chronos2_forecasts_the_counts_as_they_are():
+    pytest.importorskip("torch")
     got, network = _predict(chronos2.CHRONOS2, _block())
     assert got.shape == (2, 3, 3)
     np.testing.assert_allclose(got[1, 0], [18.0, 19.0, 20.0])
@@ -83,6 +84,7 @@ def test_chronos2_forecasts_the_counts_as_they_are():
 
 
 def test_mantis_reads_asinh_counts_and_the_time_of_year():
+    pytest.importorskip("torch")
     got, network = _predict(chronos2.MANTIS2, _block())
     context = network.calls[0]["context"].numpy()
     # Each place's three rows and the two for the time of year.
@@ -100,6 +102,7 @@ def test_mantis_reads_asinh_counts_and_the_time_of_year():
 
 
 def test_mantis_keeps_its_limits():
+    pytest.importorskip("torch")
     with pytest.raises(ModelUnavailableError, match="at least 8 weeks"):
         _predict(chronos2.MANTIS2, _block(weeks=7))
     with pytest.raises(ModelUnavailableError, match="at most 16 weeks"):
@@ -109,6 +112,7 @@ def test_mantis_keeps_its_limits():
 
 
 def test_mantis_quantiles_stay_finite_in_single_precision():
+    pytest.importorskip("torch")
     network = Echo()
     pipeline = chronos2.PlacePipeline(network, chronos2.MANTIS2)
     context = np.full((1, 16), 118.0, dtype=np.float32)
@@ -118,6 +122,7 @@ def test_mantis_quantiles_stay_finite_in_single_precision():
 
 
 def test_shorter_histories_are_padded_on_the_left():
+    pytest.importorskip("torch")
     network = Echo()
     pipeline = chronos2.PlacePipeline(network, chronos2.CHRONOS2)
     got, _ = pipeline.predict_quantiles(
