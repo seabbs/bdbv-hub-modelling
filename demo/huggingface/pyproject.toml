@@ -1,0 +1,34 @@
+# Installs the page as one command, `nowcast-demo`, for running it on your
+# own computer (README.md). The Space does not read this file.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nowcast-demo"
+version = "0.1.0"
+description = "Nowcast a reporting triangle with a fine-tuned Chronos-3"
+license = "MIT"
+requires-python = "==3.12.*"
+dynamic = ["dependencies"]
+
+[project.scripts]
+nowcast-demo = "app:local"
+
+[tool.setuptools]
+py-modules = ["app", "baseline", "chart", "model", "score", "triangle"]
+packages = ["examples"]
+package-data = { examples = ["*.csv"] }
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt", "requirements-gradio.txt"] }
+
+# Built again from a clone when any of these changes.
+[tool.uv]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "*.py" },
+  { file = "examples/*.csv" },
+  { file = "requirements*.txt" },
+]

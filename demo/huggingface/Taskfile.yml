@@ -1,16 +1,27 @@
 version: "3"
 
-# The demo has its own environment, apart from the workspace's: run these
-# with `task -d demo/huggingface <task>`. Only README.md, app.py,
+# The demo has its own environment, apart from the workspace's. From the
+# root these are `task demo` and `task demo:<task>`. Only README.md, app.py,
 # baseline.py, chart.py, model.py, score.py, triangle.py, requirements.txt
 # and examples/ go to the Space.
 
 tasks:
+  default:
+    desc: Run the demo on this computer and open it in a browser
+    deps: [setup]
+    cmds:
+      - .venv/bin/python -c "import app; app.local()"
+
   setup:
-    desc: Make the demo's own environment
+    desc: Make the demo's own environment, if it is missing or out of date
+    status:
+      - test .venv/installed -nt requirements.txt
+      - test .venv/installed -nt requirements-dev.txt
+      - test .venv/installed -nt requirements-gradio.txt
     cmds:
       - uv venv --allow-existing -p 3.12 .venv
-      - uv pip install --python .venv/bin/python -r requirements-dev.txt
+      - uv pip install --python .venv/bin/python --torch-backend cpu -r requirements-dev.txt
+      - touch .venv/installed
 
   run:
     desc: Serve the demo on port 7860

@@ -1263,7 +1263,8 @@ def build() -> gr.Blocks:
     return page
 
 
-if __name__ == "__main__":
+def main(inbrowser: bool = False) -> None:
+    """Serve the page, and open it in a browser if asked."""
     if model.ZERO:
         model.preload()
     page = build()
@@ -1276,4 +1277,14 @@ if __name__ == "__main__":
         theme=theme(),
         ssr_mode=False,
         footer_links=["gradio"],
+        inbrowser=inbrowser,
     )
+
+
+def local() -> None:
+    """Serve the page on this computer and open it."""
+    main(inbrowser=True)
+
+
+if __name__ == "__main__":
+    main()

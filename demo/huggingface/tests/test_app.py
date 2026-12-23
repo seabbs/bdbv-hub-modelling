@@ -427,7 +427,7 @@ def test_the_front_matter_matches_the_code():
     assert (here / front["app_file"]).is_file()
     assert (
         f"gradio=={front['sdk_version']}"
-        in (here / "requirements-dev.txt").read_text()
+        in (here / "requirements-gradio.txt").read_text()
     )
     preloaded = " ".join(front["preload_from_hub"])
     for pin in model.CHECKPOINTS.values():

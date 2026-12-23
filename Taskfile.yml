@@ -49,6 +49,9 @@ includes:
   paper:
     taskfile: paper/Taskfile.yml
     dir: paper
+  demo:
+    taskfile: demo/huggingface/Taskfile.yml
+    dir: demo/huggingface
 
 tasks:
   setup:
