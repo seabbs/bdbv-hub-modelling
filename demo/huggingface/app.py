@@ -320,7 +320,8 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
   overflow: visible;
 }
 #screen { display: flex; flex-flow: column nowrap; gap: 8px;
-  height: var(--screen, 100vh); min-height: 560px; padding: 12px 0 20px; }
+  height: max(var(--screen, 100vh), 560px); min-height: max-content;
+  padding: 12px 0 20px; }
 #screen > * { flex: 0 0 auto; }
 #about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
 #about p { font-size: 14px; margin: 0; color: var(--muted); }
@@ -402,7 +403,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   vertical-align: bottom; line-height: 1.25; }
 #results td { font-weight: 600; }
 #results p { margin: 0; font-size: 13px; color: var(--muted); }
-#screen > #plot { flex: 1 1 0; min-height: 225px; padding: 0;
+#screen > #plot { flex: 1 1 0; min-height: 225px; padding: 0; contain: size;
   height: auto !important; }
 #plot > div:last-child, #plot .js-plotly-plot, #plot .plot-container {
   height: 100% !important; }
@@ -437,7 +438,7 @@ button[aria-expanded="true"] { border-color: var(--ink) !important; }
   #results table { width: 100%; }
   #results th, #results td { white-space: normal; }
   #results th, #results td { padding-left: 8px; }
-  #screen > #plot { flex: 0 0 auto; }
+  #screen > #plot { flex: 0 0 auto; contain: none; }
   #own, #options { flex-direction: column; }
 }
 """
