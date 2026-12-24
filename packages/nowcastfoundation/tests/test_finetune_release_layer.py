@@ -12,6 +12,8 @@ import pandas as pd
 import pytest
 
 from nowcastfoundation.finetune import chronos as ft
+from nowcastfoundation.finetune import stream
+from nowcastfoundation.forecaster import LagPattern
 
 DAYS = [d.date().isoformat() for d in pd.date_range("2026-01-03", "2026-05-01")]
 
@@ -350,3 +352,96 @@ def test_the_recipe_s_layer_jitters_a_tenth_of_lag_counts():
         / "release-layer.yaml"
     )
     assert layer["lag_jitter"] == {"share": 0.1, "sd": 0.05}
+
+
+def _patterned(**mix):
+    return {"lag_patterns": {"share": 1.0, "step": 7, "dense": 7, "mix": mix}}
+
+
+def _per_place(block):
+    return block["n_covariates"] // block["n_targets"]
+
+
+def test_a_patterned_daily_block_has_fewer_lag_series_and_the_same_targets():
+    off = {(b["source"], b["cut"]): b for b in _blocks(None)}
+    on = _blocks(_patterned(merge=1.0))
+    fewer = 0
+    for b in on:
+        a = off[(b["source"], b["cut"])]
+        n = a["n_targets"]
+        np.testing.assert_array_equal(a["context"][:n], b["context"][:n])
+        assert b["context"].shape[0] == n + b["n_covariates"]
+        assert b["n_future_covariates"] == b["n_covariates"]
+        assert stream.nowcast_steps(b) == stream.nowcast_steps(a)
+        if ft.DAYS_PER_STEP[b["source"]] == 1:
+            assert _per_place(b) == -(-_per_place(a) // 7)
+            fewer += b["n_covariates"] < a["n_covariates"]
+        else:
+            # A pattern is in days, so only daily steps take one.
+            assert b["lag_pattern"] == "all"
+            np.testing.assert_array_equal(a["context"], b["context"])
+    assert fewer
+
+
+def test_a_training_block_s_lag_series_are_a_forecast_s():
+    block = ft.training_block(_counts(), "daily", ("P01", "P02"), DAYS[:40])
+    pattern = LagPattern(step=2, dense=1, merge=True)
+    lags = _per_place(block)
+    thin = ft.pattern_block(block, pattern)
+    for place in range(2):
+        full = block["context"][2 + place * lags :][:lags]
+        k = _per_place(thin)
+        np.testing.assert_array_equal(
+            thin["context"][2 + place * k :][:k],
+            pattern.series(full.T[None])[0].T,
+        )
+    np.testing.assert_array_equal(
+        thin["future_covariates"], thin["context"][:, thin["start"] :]
+    )
+
+
+def test_weekly_releases_are_merged_never_skipped():
+    layer = {
+        **_patterned(skip=0.5, dense_skip=0.5),
+        "cadences": {"daily": {"weekly": 1.0}},
+    }
+    kinds = {
+        b["lag_pattern"]
+        for b in _blocks(layer)
+        if ft.DAYS_PER_STEP[b["source"]] == 1
+    }
+    assert kinds
+    assert kinds <= {"merge", "dense_merge"}
+
+
+def test_no_share_of_patterns_leaves_every_lag():
+    layer = _patterned(merge=1.0)
+    layer["lag_patterns"]["share"] = 0.0
+    for a, b in zip(_blocks(None), _blocks(layer), strict=True):
+        np.testing.assert_array_equal(a["context"], b["context"])
+        assert b["lag_pattern"] == "all"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"share": 1.2},
+        {"step": 0},
+        {"dense": -1},
+        {"mix": {"other": 1.0}},
+        {"mix": {"merge": 0.5}},
+        {"mix": {}},
+    ],
+)
+def test_lag_patterns_that_cannot_be_drawn_are_refused(bad):
+    layer = _patterned(merge=1.0)
+    layer["lag_patterns"] |= bad
+    with pytest.raises(ValueError, match="release layer"):
+        ft.check_release_layer(layer)
+
+
+def test_the_recipe_trains_a_fifth_of_daily_blocks_with_patterns():
+    patterns = _recipe()["lag_patterns"]
+    assert patterns["share"] == 0.2
+    assert (patterns["step"], patterns["dense"]) == (7, 7)
+    assert set(patterns["mix"]) == set(ft.LAG_PATTERN_KINDS)
