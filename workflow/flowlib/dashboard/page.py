@@ -1635,7 +1635,9 @@ def ebola_table(
         skill = partial.ebola_skill(Path(r.folder), cache, r.size, on_disk)
         for name, rows in skill.items():
             found += [
-                (r.label, name, row) for row in rows if row["model"] == name
+                (r.label, name, row)
+                for row in rows
+                if row["model"] == name and row["horizons"] == "all"
             ]
         found += [
             (r.label, name, {**PENDING, "model": name, "n": text})

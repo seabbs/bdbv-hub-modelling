@@ -18,6 +18,9 @@ function overviewChecks(D,run){var V=D.values||{},keys=[run],all=[];
 // `last` ones (1 unless given; "all" for every one).
 function overviewChosen(D,run,chosen,last){var all=overviewChecks(D,run),ns=(chosen&&chosen[run])||[];
  ns=all.filter(function(n){return ns.indexOf(n)>=0});return ns.length?ns:last=="all"?all:all.slice(-(last||1))}
+// overviewPart: the data over a part of the horizons: `nowcast`,
+// `forecast`, or every one.
+function overviewPart(D,part){var h=(D.horizons||{})[part];return h?Object.assign({},D,h):D}
 // overviewView: the data with its values on the scale shown: `log`, or
 // `abs`, the absolute scores; relative to series `base` (the random walk
 // unless given), in the groups where it has a value.
@@ -64,22 +67,23 @@ function logTicks(lo,hi){var span=Math.log(hi/lo),got=[1];
 function linTicks(hi){if(!(hi>0))return [0];var st=Math.pow(10,Math.floor(Math.log10(hi/4)));
  st=[1,2,2.5,5,10].map(function(m){return m*st}).find(function(v){return v>=hi/5});var o=[];
  for(var i=0;i*st<=hi*1.0001;i++)o.push(+(i*st).toPrecision(6));return o}
-if(typeof module!=="undefined")module.exports={overviewBars:overviewBars,overviewChecks:overviewChecks,overviewChosen:overviewChosen,overviewView:overviewView,overviewScores:overviewScores,logTicks:logTicks,linTicks:linTicks};
+if(typeof module!=="undefined")module.exports={overviewBars:overviewBars,overviewChecks:overviewChecks,overviewChosen:overviewChosen,overviewPart:overviewPart,overviewView:overviewView,overviewScores:overviewScores,logTicks:logTicks,linTicks:linTicks};
 if(typeof document!=="undefined")(function(){
-var $=function(i){return document.getElementById(i)},D=null,KEY="ftov",S={chk:{},scale:"log",show:"rel",base:"",last:1};
+var $=function(i){return document.getElementById(i)},D=null,KEY="ftov",S={chk:{},scale:"log",show:"rel",part:"all",base:"",last:1};
 try{Object.assign(S,JSON.parse(sessionStorage.getItem(KEY)||"{}"))}catch(e){}
 function save(){try{sessionStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function load(){var s=$("ovdata");D=s?JSON.parse(s.textContent):null}
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function fmt(v){return String(+(+v).toPrecision(3))}
 function base(){return (D.bases||[]).indexOf(S.base)>=0?S.base:D.reference}
-function view(){return S.show=="score"?overviewScores(D,S.scale):overviewView(D,S.scale,base())}
+function view(){var P=overviewPart(D,S.part);return S.show=="score"?overviewScores(P,S.scale):overviewView(P,S.scale,base())}
 // The runs and references on in the page's selector.
 function shown(){return window.ftSel?ftSel.get():D.runs.map(function(r){return r.key})}
 function button(k,v,label,on,c){return '<button class="tog'+(on?' on':'')+'" data-o="'+k+'" data-v="'+esc(v)+'" aria-pressed="'+on+'" style="'+(on&&c?'background:'+c+';border-color:'+c:'')+'">'+esc(label)+'</button>'}
 function set(name,bs){return '<span class=lg><b>'+name+'</b> '+bs.join("")+'</span>'}
 function controls(){var b=$("ovscale");if(!b)return;var rel=S.show!="score";
  b.innerHTML=set("Show",[button("show","rel","relative",rel),button("show","score","scores and their parts",!rel)])
+  +set("Days",[["all","overall"],["nowcast","nowcast"],["forecast","forecast"]].map(function(x){return button("part",x[0],x[1],S.part==x[0])}))
   +(rel&&(D.bases||[]).length>1?set("Relative to",D.bases.map(function(k){return button("base",k,((D.series||{})[k]||{label:k}).label,k==base())})):"")
   +set("Scale",[button("scale","log","log",S.scale!="abs"),button("scale","abs","absolute",S.scale=="abs")])}
 // How many checkpoints each run shows, then each run shown (itself or a

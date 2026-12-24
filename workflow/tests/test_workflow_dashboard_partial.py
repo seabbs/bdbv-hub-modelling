@@ -404,6 +404,7 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
                 "origin": dates,
                 "location": "DE",
                 "target_end_date": "2022-01-09",
+                "horizon": 3,
                 "model": model,
                 "checkpoint": label,
                 "wis": wis,
@@ -428,6 +429,9 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
         partial, "_german_scores", lambda _, lb, *__: got.get(lb)
     )
     rows = partial.german(run, cache, "mini")
+    # Forecasts alone here: a part of the horizons, and over them all.
+    assert {r["horizons"] for r in rows} == {"all", "forecast"}
+    rows = [r for r in rows if r["horizons"] == "all"]
     by = {(r["model"], r["checkpoint"]): r for r in rows}
     assert set(by) == {
         (ck.BASELINE, "zero-shot"),

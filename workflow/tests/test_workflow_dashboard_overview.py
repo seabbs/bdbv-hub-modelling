@@ -34,6 +34,7 @@ GERMAN_COLUMNS = [
     "run",
     "target",
     "layout",
+    "horizons",
 ]
 EBOLA_COLUMNS = ["level", "model", "rel_crps", "rel_log_crps", "crps", "n"]
 
@@ -69,6 +70,7 @@ def _german(level, model, checkpoint, n, value, count=30):
         "run": "a",
         "target": "7day",
         "layout": "",
+        "horizons": "all",
     }
 
 
@@ -449,6 +451,42 @@ def test_the_scale_switch_picks_the_values(tmp_path):
     key = "germany:national"
     assert _node("overviewView", data, "log")["values"][key]["a#400"][0] == 0.8
     assert _node("overviewView", data, "abs")["values"][key]["a#400"][0] == 1.6
+
+
+@needs_node
+def test_nowcasts_and_forecasts_have_their_own_values(tmp_path, monkeypatch):
+    rs, refs, cache = _fixture(tmp_path)
+    row = _german("national", "foundation_zeroshot", "n200", 200, 0.6)
+    split = [{**row, "horizons": h, "rel_log_wis": v}
+             for h, v in (("nowcast", 0.5), ("forecast", 0.7))]  # fmt: skip
+    monkeypatch.setattr(overview.partial, "german", lambda *_: split)
+    rows = {
+        "b": [
+            {**_validation("foundation", "n200", 200, v), "horizons": h}
+            for h, v in (("all", 0.8), ("nowcast", 0.9), ("forecast", 0.7))
+        ]
+    }
+    data = overview.payload(rs, refs, cache, [], "R", rows)
+    for part, german, synthetic in (
+        ("nowcast", 0.5, 0.9),
+        ("forecast", 0.7, 0.7),
+    ):
+        got = _node("overviewPart", data, part)["values"]
+        assert got["germany:national"]["b#200"][0] == german
+        assert got["validation"]["b#200"][0] == synthetic
+    assert data["values"]["validation"]["b#200"][0] == 0.8
+    assert _node("overviewPart", data, "all")["values"] == data["values"]
+
+
+def test_a_table_with_no_horizons_is_the_nowcasts(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    path = tmp_path / "a" / "reports" / "checkpoint-scores.csv"
+    path.write_text(path.read_text().replace(",all\n", ",\n").replace(
+        ",all\r\n", ",\r\n"))  # fmt: skip
+    got = overview.payload(rs, refs, cache, [], "R")
+    assert "germany:national" not in got["values"]
+    nowcast = got["horizons"]["nowcast"]["values"]
+    assert nowcast["germany:national"]["a#400"] == [0.8, 30]
 
 
 ON_NOWCAST = "model:foundation_zeroshot_baselinenowcast"

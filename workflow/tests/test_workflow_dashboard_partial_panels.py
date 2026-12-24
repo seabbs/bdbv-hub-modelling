@@ -238,7 +238,7 @@ def test_finished_ebola_forecasts_are_scored_before_their_table(
     import pandas as pd
     from flowlib.dashboard import overview
 
-    from bdbvhub import devskill
+    from bdbvhub import devskill, devunit
 
     run = _run(tmp_path, n=200)
     forecasts = run / "scores" / "ebola-forecasts"
@@ -249,11 +249,21 @@ def test_finished_ebola_forecasts_are_scored_before_their_table(
     target = tmp_path / "root" / "hub" / "data" / "target.csv"
     calls = []
 
-    def skill(scores, checkpoints, data, reference):
+    def complete(parts, checkpoints, data):
         # Its places are read from the hub data there.
         assert os.environ["BDBV_DATA_DIR"] == str(data)
-        calls.append((scores, dict(checkpoints), data))
-        [name] = checkpoints
+        calls.append((parts, dict(checkpoints), data))
+        # A nowcast week and a forecast one.
+        return pd.DataFrame(
+            {
+                "model": list(checkpoints) * 2,
+                "origin": "2025-10-01",
+                "target_end_date": ["2025-09-27", "2025-10-04"],
+            }
+        )
+
+    def rows(scores, reference):
+        [name] = scores["model"].unique()
         return pd.DataFrame(
             [
                 {
@@ -262,39 +272,44 @@ def test_finished_ebola_forecasts_are_scored_before_their_table(
                     "rel_crps": 2 * v,
                     "rel_log_crps": v,
                     "crps": 1.0,
-                    "n": 21,
+                    "n": 21 * len(scores),
                 }
                 for level in ("all", "national", "provinces")
                 for model, v in ((reference, 1.0), (name, 0.71234))
             ]
         )
 
-    monkeypatch.setattr(devskill, "skill", skill)
+    monkeypatch.setattr(devskill, "complete_scores", complete)
+    monkeypatch.setattr(devskill, "read_scores", lambda _: pd.DataFrame())
+    monkeypatch.setattr(devunit, "skill_rows", rows)
     kept = tmp_path / "kept"
 
     def values():
         got = overview.payload([r], [], cache, [], "R", on_disk=kept)
-        return got["values"].get("ebola:national", {})
+        return [
+            part["values"].get("ebola:national", {}).get("finetuned#200")
+            for part in (got, *got["horizons"].values())
+        ]
 
     # Not before the forecasts are joined and the references scored.
-    assert values() == {}
+    assert values() == [None] * 3
     (forecasts / "n200.done").touch()
-    assert values() == {}
+    assert values() == [None] * 3
     for path in (stored, target):
         path.parent.mkdir(parents=True)
         path.touch()
-    assert values()["finetuned#200"] == [0.7123, 21]
-    assert calls == [(stored, {"n200": forecasts / "n200"}, target.parent)]
+    assert values() == [[0.7123, 42], [0.7123, 21], [0.7123, 21]]
+    assert calls == [([], {"n200": forecasts / "n200"}, target.parent)]
     html = page.ebola_table([r], cache, {"ebola-hub": 6}, kept)
-    assert "<td>n200<td>1.42<td>0.71<td>1.000<td>21" in html
+    assert "<td>n200<td>1.42<td>0.71<td>1.000<td>42" in html
     assert "skill being scored" not in html
     # Kept across builds, and the checkpoint's own table is read instead.
     page.partial._EBOLA.clear()
-    assert values()["finetuned#200"] == [0.7123, 21]
+    assert values() == [[0.7123, 42], [0.7123, 21], [0.7123, 21]]
     assert len(calls) == 1
     table = run / "scores" / "ebola-skill" / "n200.csv"
     table.parent.mkdir()
     table.write_text(
         "level,model,rel_crps,rel_log_crps,crps,n\nnational,n200,3,0.5,1,9\n"
     )
-    assert values()["finetuned#200"] == [0.5, 9]
+    assert values() == [[0.5, 9], [0.7123, 21], [0.7123, 21]]

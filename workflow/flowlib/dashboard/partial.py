@@ -605,11 +605,11 @@ def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
 
 
 def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
-    """Return a German unit's nowcast scores, absolute and log, by cell.
+    """Return a German unit's scores, absolute and log, by cell.
 
-    As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day sums
-    on the hub's horizons, before the split date. Kept under `on_disk`,
-    named by the unit's files and this code (`_kept`).
+    As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day
+    sums, before the split date, here with their `horizon` in days.
+    Kept under `on_disk`, named by the unit's files and this code (`_kept`).
     """
     files = sorted(folder.glob("20*.csv.gz"))
     stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files)
@@ -625,8 +625,7 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
         fc = ck.unit_cached(label, folder)
         if fc is None or fc.empty:
             return None
-        keep = ck.HORIZON_PARTS["nowcast"](fc["horizon"])
-        fc = fc.loc[(fc["origin"] < config.split_date) & keep]
+        fc = fc.loc[fc["origin"] < config.split_date]
         logged = fc.assign(
             value=np.log1p(fc["value"].clip(lower=0)),
             truth=np.log1p(fc["truth"]),
@@ -639,7 +638,15 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
         got = ck.tag(got.rename(columns={"pool": "level"}), label)
         keys = ["level", *ck.GERMANY_CELL, "model", "checkpoint"]
         parts = [f"{x}{p}" for x in ("", "log_") for p in ck.WIS_PARTS]
-        return got[[*keys, "wis", "log_wis", *(p for p in parts if p in got)]]
+        return got[
+            [
+                *keys,
+                "horizon",
+                "wis",
+                "log_wis",
+                *(p for p in parts if p in got),
+            ]
+        ]
 
     kept = _kept_at(on_disk, GERMAN_CODE, str(folder), label, stamp)
     return stamped.get(_GERMAN, str(folder), stamp, lambda: _kept(kept, score))
@@ -655,6 +662,8 @@ def german(
     `size`, relative to the random walk nowcast on the cells they all have. A
     reference model still being forecast, on fewer dates than the random
     walk, is left out. None before the random walk's dates are there.
+    Rows are by part of the horizons, `horizons`: `all`, `nowcast` and
+    `forecast` (`nowcastgermany.checkpoint.HORIZON_PARTS`).
     `on_disk` is the folder the units' scores are kept in.
     """
     units = Path(run_folder) / "scores" / GERMANY
@@ -678,7 +687,21 @@ def german(
     parts = [reference.loc[reference["model"].isin(full)]]
     parts += [_german_scores(d, d.name, on_disk) for d in done]
     scores = pd.concat([p for p in parts if p is not None], ignore_index=True)
+    out = []
+    for part, keep in ck.HORIZON_PARTS.items():
+        these = scores.loc[keep(scores["horizon"])]
+        if (these["model"] == ck.BASELINE).any():
+            out += _german_rows(these, part)
+    return out
+
+
+def _german_rows(scores: Any, part: str) -> list[dict[str, Any]]:
+    """Return the rows of `scores`, those of one part of the horizons."""
+    from nowcastgermany import checkpoint as ck
+
     matched = ck.matched(scores, ck.GERMANY_CELL)
+    if matched.empty:
+        return []
     rows = ck.relative(matched, "germany", ("wis", "log_wis"))
     names = ("wis", *ck.WIS_PARTS)
     means = [
@@ -688,12 +711,14 @@ def german(
     rows = rows.drop(columns=[c for c in means if c in rows]).merge(
         matched.groupby(by)[means].mean().reset_index(), on=by
     )
+    rows["horizons"] = part
     tuned = rows["checkpoint"] != "zero-shot"
     rows["outbreaks"] = 0
     rows.loc[tuned, "outbreaks"] = (
         rows.loc[tuned, "checkpoint"].str.removeprefix("n").astype(int)
     )
     keep = ["study", "rule", "target", "level", "model", "checkpoint"]
+    keep += ["horizons"]
     keep += ["outbreaks", "rel_wis", "rel_log_wis", "n", *means]
     return [
         {str(k): v for k, v in r.items()} for r in rows[keep].to_dict("records")
@@ -703,6 +728,10 @@ def german(
 EBOLA_SKILL = "ebola-skill"
 """The Ebola skill tables' folder: the reference models' in the scoring
 cache, each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
+
+EBOLA_SCORES = "ebola-scores"
+"""The folder of the reference models' Ebola scores, `reference.csv.gz` or
+`reference-<size>.csv.gz`, in the scoring cache (rules/ebola.smk)."""
 
 EBOLA_REFERENCE = "randomwalknowcast"
 """The model Ebola skill is scaled to (config `ebola_dev.reference`)."""
@@ -728,33 +757,96 @@ def ebola_skill(
     A checkpoint's own table's; before it is written, scored here as rule
     `ebola_run_skill` does, once its forecasts are joined and the
     reference models at the run's `size` are scored. `on_disk` is the
-    folder those scores are kept in.
+    folder those scores are kept in. A table is over every horizon
+    (`horizons`, `all`); the scores made here add the nowcasts and the
+    forecasts (`_ebola_parts`).
     """
     scores = Path(run_folder) / "scores"
     out = {}
     for path in (scores / EBOLA_SKILL).glob("n*.csv"):
         with path.open() as f:
-            out[path.stem] = list(csv.DictReader(f))
+            out[path.stem] = [
+                {**r, "horizons": "all"} for r in csv.DictReader(f)
+            ]
     label = "reference"
     if size and size != runs.SIZE:
         label = f"{label}-{size}"
-    stored = Path(cache) / "ebola-scores" / f"{label}.csv.gz"
+    stored = Path(cache) / EBOLA_SCORES / f"{label}.csv.gz"
     target = Path(cache).parent / "hub" / "data" / "target.csv"
     if stored.is_file() and target.is_file():
         folder = scores / FORECASTS["ebola-hub"]
         for where in checkpoint_folders(folder):
             joined = folder / f"{where.name}.done"
-            if where.name in out or not joined.is_file():
+            if not joined.is_file():
                 continue
             try:
                 table = _ebola_scores(where, joined, stored, target, on_disk)
             except Exception:
                 LOG.exception("the finished Ebola scores of %s", where)
                 continue
-            out[where.name] = list(
-                csv.DictReader(io.StringIO(table.to_csv(index=False)))
-            )
+            own = out.get(where.name)
+            out[where.name] = (own or []) + [
+                r for r in _text(table) if not own or r["horizons"] != "all"
+            ]
     return dict(sorted(out.items(), key=lambda kv: int(kv[0][1:] or 0)))
+
+
+def _text(table: Any) -> list[dict[str, str]]:
+    """Return a table's rows as its CSV file would hold them."""
+    return list(csv.DictReader(io.StringIO(table.to_csv(index=False))))
+
+
+def ebola_reference(
+    stored: Path, on_disk: Path | None = None
+) -> list[dict[str, str]]:
+    """Return the reference models' Ebola skill by part of the horizons.
+
+    From the scores the workflow keeps (`stored`, a file in
+    `EBOLA_SCORES`), on the forecasts they share; none if unreadable.
+    """
+    stamp = stored.stat().st_mtime_ns
+
+    def score() -> Any:
+        from bdbvhub import devskill
+
+        return _ebola_parts(devskill.read_scores(stored))
+
+    kept = _kept_at(on_disk, EBOLA_CODE, str(stored), stamp)
+    try:
+        table = stamped.get(
+            _EBOLA, str(stored), stamp, lambda: _kept(kept, score)
+        )
+    except Exception:
+        LOG.exception("the Ebola reference scores in %s", stored)
+        return []
+    return _text(table)
+
+
+def _ebola_parts(scores: Any) -> Any:
+    """Return the skill of `scores` over each part of the horizons.
+
+    `horizons` is `all`, `nowcast`, the weeks ending by the release, or
+    `forecast`, those ending after it.
+    """
+    import pandas as pd
+
+    from bdbvhub import devunit
+
+    ends = pd.to_datetime(scores["target_end_date"])
+    ahead = ends > pd.to_datetime(scores["origin"])
+    parts = {
+        "all": scores,
+        "nowcast": scores[~ahead],
+        "forecast": scores[ahead],
+    }
+    return pd.concat(
+        [
+            devunit.skill_rows(part, EBOLA_REFERENCE).assign(horizons=name)
+            for name, part in parts.items()
+            if len(part)
+        ],
+        ignore_index=True,
+    ).round(4)
 
 
 @contextlib.contextmanager
@@ -778,12 +870,17 @@ def _ebola_scores(
     stamp = tuple(p.stat().st_mtime_ns for p in (joined, stored, target))
 
     def score() -> Any:
+        import pandas as pd
+
         from bdbvhub import devskill
 
         with _data_dir(target.parent):
-            return devskill.skill(
-                stored, {where.name: where}, target.parent, EBOLA_REFERENCE
-            ).round(4)
+            mine = devskill.complete_scores(
+                [], {where.name: where}, target.parent
+            )
+        return _ebola_parts(
+            pd.concat([devskill.read_scores(stored), mine], ignore_index=True)
+        )
 
     kept = _kept_at(on_disk, EBOLA_CODE, str(where), stamp)
     return stamped.get(_EBOLA, str(where), stamp, lambda: _kept(kept, score))

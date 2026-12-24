@@ -41,6 +41,10 @@ from .runs import Classifier, Reference, Run, split_label
 
 LOG = logging.getLogger(__name__)
 
+HORIZONS = ("all", "nowcast", "forecast")
+"""The parts of the horizons scored: every day, those up to the nowcast
+date and those after it."""
+
 SCALES = {"log": "log_", "abs": ""}
 """Each scale's prefix on a score's column."""
 
@@ -265,7 +269,7 @@ def _german_row(row: Mapping[str, str], rule: str) -> bool:
 
 
 def german(
-    values: _Values,
+    values: Mapping[str, _Values],
     run_list: Sequence[Run],
     references: Sequence[Reference],
     score_rows: Iterable[Mapping[str, str]],
@@ -276,8 +280,14 @@ def german(
     """Add Germany's values: each run's own table, then the cache's.
 
     A run with no table yet has its finished units' (`partial.german`),
-    which give every run's scores with their parts.
+    which give every run's scores with their parts. `values` are by part
+    of the horizons (`HORIZONS`); a table's rows are nowcasts unless they
+    say (`horizons`).
     """
+
+    def part(row: Mapping[str, Any]) -> _Values:
+        return values[row.get("horizons") or "nowcast"]
+
     for r in run_list:
         if r.folder is None:
             continue
@@ -290,15 +300,15 @@ def german(
                 return _reference(model, r.size, references)
             return checkpoint(r.key, row.get("outbreaks"), model)
 
-        for row in finished or table:
+        for row in [*finished, *table]:
             if _german_row(row, rule):
                 level = f"germany:{row.get('level')}"
-                values.score(level, series_of(row), row, "wis")
-        for row in table or finished:
+                part(row).score(level, series_of(row), row, "wis")
+        for row in [*table, *finished]:
             if not _german_row(row, rule):
                 continue
             series = series_of(row)
-            values.add(
+            part(row).add(
                 f"germany:{row.get('level')}",
                 series,
                 row.get("rel_log_wis"),
@@ -317,8 +327,8 @@ def german(
             series = checkpoint(
                 series, row.get("outbreaks"), row.get("model", "")
             )
-        values.score(f"germany:{row.get('level')}", series, row, "wis")
-        values.add(
+        part(row).score(f"germany:{row.get('level')}", series, row, "wis")
+        part(row).add(
             f"germany:{row.get('level')}",
             series,
             row.get("rel_log_wis"),
@@ -344,27 +354,28 @@ def _finished(
 
 
 def validation(
-    values: _Values,
+    values: Mapping[str, _Values],
     run_list: Sequence[Run],
     references: Sequence[Reference],
     rows: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> None:
-    """Add the synthetic validation's values, over every horizon and level.
+    """Add the synthetic validation's values, over every level.
 
     `rows` are each run's validation score rows, by its key. Rows scored
     without the random walk nowcast (no `rel_log_wis_walk`) have no value.
     """
     for r in run_list:
         for row in rows.get(r.key, ()):
-            if row.get("level") != "all" or row.get("horizons") != "all":
+            part = values.get(str(row.get("horizons")))
+            if row.get("level") != "all" or part is None:
                 continue
             if row.get("checkpoint") == "zero-shot":
                 model = str(row.get("model", ""))
                 series = _reference(model, r.size, references)
             else:
                 series = checkpoint(r.key, row.get("outbreaks"))
-            values.score("validation", series, row, "wis")
-            values.add(
+            part.score("validation", series, row, "wis")
+            part.add(
                 "validation",
                 series,
                 row.get(VALIDATION_VALUE),
@@ -374,7 +385,7 @@ def validation(
 
 
 def ebola(
-    values: _Values,
+    values: Mapping[str, _Values],
     run_list: Sequence[Run],
     references: Sequence[Reference],
     cache: Path,
@@ -388,10 +399,15 @@ def ebola(
     folder = Path(cache) / partial.EBOLA_SKILL
     for path in sorted(folder.glob(f"{nowcasts.REFERENCE}*.csv")):
         size = nowcasts.folder_size(path.stem)
-        for row in _rows(path):
+        stored = Path(cache) / partial.EBOLA_SCORES / f"{path.stem}.csv.gz"
+        parts = (
+            partial.ebola_reference(stored, on_disk) if stored.is_file() else []
+        )
+        for row in [*_rows(path), *parts]:
+            part = values[row.get("horizons") or "all"]
             series = _reference(row.get("model", ""), size, references)
-            values.score(f"ebola:{row.get('level')}", series, row, "crps")
-            values.add(
+            part.score(f"ebola:{row.get('level')}", series, row, "crps")
+            part.add(
                 f"ebola:{row.get('level')}",
                 series,
                 row.get("rel_log_crps"),
@@ -413,8 +429,9 @@ def ebola(
                     series = _reference(model, r.size, references)
                 else:
                     continue
-                values.score(f"ebola:{row.get('level')}", series, row, "crps")
-                values.add(
+                part = values[row["horizons"]]
+                part.score(f"ebola:{row.get('level')}", series, row, "crps")
+                part.add(
                     f"ebola:{row.get('level')}",
                     series,
                     row.get("rel_log_crps"),
@@ -499,17 +516,31 @@ def payload(
     series' [value, forecasts scored] on the log scale, `natural` those
     of the absolute scores; `scores`: on each scale (`SCALES`), each
     level's mean scores themselves and their `parts` (`_Values.score`),
-    whose names and fills `parts` gives; `runs`: each run's key, label
-    and colour; `variants`: their variant models (`_variants`); `series`: each
+    whose names and fills `parts` gives; `horizons`: these three over the
+    nowcasts and over the forecasts alone, not every horizon; `runs`: each
+    run's key, label and colour; `variants`: their variant models (`_variants`); `series`: each
     reference series' label and colour; `reference`: the random walk's
     series; `bases`: each series values can be scaled to, it first.
     """
-    values = _Values()
+    values = {h: _Values() for h in HORIZONS}
     validation(values, run_list, references, validation_rows or {})
     german(values, run_list, references, score_rows, rule, cache, on_disk)
     ebola(values, run_list, references, cache, on_disk)
-    values.means()
-    by = values.by
+    for v in values.values():
+        v.means()
+    shown = {
+        h: {
+            "values": {g: x for g, x in v.by.items() if x},
+            "natural": {g: x for g, x in v.natural.items() if x},
+            "scores": v.scores,
+        }
+        for h, v in values.items()
+    }
+    # Every series with a value over some part of the horizons.
+    by: dict[str, dict[str, Any]] = {g: {} for g in GROUPS}
+    for v in values.values():
+        for g, x in v.by.items():
+            by[g] |= x
     walk = _reference(REFERENCE_MODEL, None, references) or ""
     series = _series(by, references)
     base = nowcasts.unsized(_reference(BASE_MODEL, None, references) or "")[0]
@@ -529,9 +560,8 @@ def payload(
             }
             for g, label in GROUPS.items()
         ],
-        "values": {g: v for g, v in by.items() if v},
-        "natural": {g: v for g, v in values.natural.items() if v},
-        "scores": values.scores,
+        **shown["all"],
+        "horizons": {h: shown[h] for h in HORIZONS if h != "all"},
         "parts": [[p, labels.WIS_PART_FILLS[p]] for p in labels.WIS_PART_STACK],
         "bases": [
             walk,

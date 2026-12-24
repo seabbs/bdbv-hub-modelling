@@ -755,7 +755,7 @@ The Site workflow checks the copy again before it serves it.
 The fine-tuning page has sections for status, workflow, overview, loss, attention bias, LoRA update, performance on real data, nowcasts, recent activity and tables.
 The overview (`flowlib.dashboard.overview`) is one bar chart of each model's skill relative to a baseline, which is 1, on a log axis.
 The baseline is the random walk nowcast or zero-shot on the baselinenowcast nowcast.
-A switch shows each level's mean scores instead, the WIS split into its parts.
+A switch shows each level's mean scores instead, the WIS split into its parts, and another scores the nowcasts, the forecasts or both.
 Its runs and references are those on in the selector at the top of the page, and it can show each run's latest, last few or every checkpoint.
 Its top row has the synthetic validation set and the means, each the geometric mean of the relative scores with equal weights: Germany, Ebola, and overall those two with the synthetic validation set.
 Its bottom row has Germany national, by age and by state, and Ebola national and by province.
