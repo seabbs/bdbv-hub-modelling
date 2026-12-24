@@ -26,6 +26,10 @@ CHECKPOINT = (
 )
 """A checkpoint's file for each of `COLUMNS`, under its run."""
 
+START = "train/evals/step-0000000"
+"""A run's validation loss before training, zero-shot's: `.json`, and its
+shards in `-shards`."""
+
 SYNTHETIC_KEY = re.compile(r"CHRONOS_SIZE=(\w+)\b[^\n]*?/zero-shot-(\w{12})/")
 """A zero-shot shard's command: its size, and its forecasts' key."""
 
@@ -60,6 +64,21 @@ def saved(run: Path) -> list[str]:
     )
 
 
+def scored(run: Path, ck: str, name: str) -> bool:
+    """Return whether a checkpoint's score, a file of `CHECKPOINT`, is in.
+
+    Its loss is once every shard is done, joined or not: as many as the
+    run's step 0 was scored in.
+    """
+    if (run / name.format(ck=ck)).is_file():
+        return True
+    if name != CHECKPOINT[0] or not (run / f"{START}.json").is_file():
+        return False
+    shards = len(list((run / f"{START}-shards").glob("*.pkl")))
+    done = len(list((run / "train" / ck / "held-out-shards").glob("*.pkl")))
+    return 0 < shards <= done
+
+
 def zero_shot(root: Path, log: str) -> Iterator[list[str]]:
     """Yield a row for each size's zero-shot model: `yes`, `no` or `?`.
 
@@ -77,7 +96,7 @@ def zero_shot(root: Path, log: str) -> Iterator[list[str]]:
         label = "reference" if size == "base" else f"reference-{size}"
         folder = root / "validation-synthetic" / f"zero-shot-{keys.get(size)}"
         done = [
-            any((r / "train/evals/step-0000000.json").is_file() for r in runs),
+            any((r / f"{START}.json").is_file() for r in runs),
             (folder / "zero-shot.csv.gz").is_file(),
             (root / f"scores/germany-days/{label}.done").is_file(),
             (root / f"scores/ebola-skill/{label}.csv").is_file(),
@@ -95,10 +114,7 @@ def fine_tuned(root: Path) -> Iterator[list[str]]:
             yield [
                 run.name,
                 *(
-                    " ".join(
-                        n for n in names if (run / f.format(ck=n)).is_file()
-                    )
-                    or "none"
+                    " ".join(n for n in names if scored(run, n, f)) or "none"
                     for f in CHECKPOINT
                 ),
             ]

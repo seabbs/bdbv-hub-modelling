@@ -72,6 +72,16 @@ def test_the_scores_in_are_listed_by_model_and_data(tmp_path):
     assert "tiny-finetuned" not in rows
 
 
+def test_a_loss_is_in_once_its_shards_are_done(tmp_path):
+    train = _root(tmp_path) / "runs" / "mini-finetuned" / "train"
+    for k in (0, 1):
+        _touch(train / "evals" / "step-0000000-shards" / f"{k}.pkl")
+        _touch(train / "n100" / "held-out-shards" / f"{k}.pkl")
+    _touch(train / "n1600" / "held-out-shards" / "0.pkl")
+    [row] = scorestatus.fine_tuned(tmp_path)
+    assert row[:2] == ["mini-finetuned", "n100 n400"]
+
+
 def test_a_root_with_nothing_says_nothing(tmp_path):
     assert scorestatus.summary(tmp_path) == ""
 
