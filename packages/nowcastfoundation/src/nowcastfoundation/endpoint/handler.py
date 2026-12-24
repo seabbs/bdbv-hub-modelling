@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-import torch
 
 from nowcastfoundation import checkpoints, forecaster
 
@@ -26,6 +25,8 @@ class EndpointHandler:
     """Nowcast and forecast reporting triangles with the model beside this."""
 
     def __init__(self, path: str = "") -> None:
+        import torch
+
         settings = json.loads((Path(path) / "settings.json").read_text())
         repo = f"seabbs/chronos-3-{settings['size']}-nowcast"
         held = forecaster.hub_checkpoint(
