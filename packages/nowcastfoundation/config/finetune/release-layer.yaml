@@ -31,11 +31,14 @@ lag_jitter:
 # the layouts low memory forecasts use. The other blocks have every lag.
 # oversize_share: of the other systems over the block limit, the share kept
 # whole with the lags grouped by an option that fits, drawn from the same
-# mix; the rest, and those no option fits, are cut into views. The shares
-# are set in advance, not tuned.
+# mix; the rest, and those no option fits, are cut into views.
+# tail_share: the share of lags `tail` keeps a series each, drawn per block
+# around its default of a half, as a forecast can set it. The shares are set
+# in advance, not tuned.
 lag_patterns:
   share: 0.1
   oversize_share: 0.3333333333333333
+  tail_share: {dist: uniform, lower: 0.25, upper: 0.75}
   mix: {widening: 0.34, equal: 0.33, tail: 0.33}
 # cadences: the release cadences of each step width and their shares, in
 # place of the block design's (finetune.chronos.BLOCK_DESIGN). Daily-step

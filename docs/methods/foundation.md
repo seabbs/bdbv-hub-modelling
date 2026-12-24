@@ -67,11 +67,13 @@ Chronos-3 forecasts every target series in a block jointly, from one shared last
   A model can fix $D$ instead (`lags`); the SI compares the estimate with 4 weeks or 28 days.
   With a known truth delay $T$ (`truth_delay`), lag series past $T$ repeat each step's count $T$ days on (`stop_lags`), as the training blocks lay them out.
   With `low_memory`, lags are grouped and each group is one series, holding each step's latest count within it, so no step loses its latest count.
-  The options are `widening` (groups of 1, 2, 4 and so on lags), `equal` (groups of one width, a week at 43 daily lags) and `tail` (the first quarter of the lags kept, the rest one group).
-  At 43 lags they give 6, 7 and 12 lag series.
+  The options are `widening` (groups of 1, 2, 4 and so on lags), `equal` (groups of one width, a week at 43 daily lags) and `tail` (the first half of the lags kept, the rest one group).
+  At 43 lags they give 6, 7 and 23 lag series.
+  `tail:0.25` keeps the first quarter instead, and so on for any share.
   $D$ and $t^*$ stay the same.
   Every lag is the default.
   In training, 10% of blocks have their lags grouped by one of these options, each as likely (`lag_patterns` in the release layer).
+  The share `tail` keeps is drawn uniformly from 0.25 to 0.75.
   A third of the other training systems over the block limit are kept whole by an option that fits, in place of being cut into views.
   The lag series run past $t^*$ as known future values, which is how recent counts reach the nowcast.
   A place with no cases has no lag series, as they would be all zero.

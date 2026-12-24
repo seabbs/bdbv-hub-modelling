@@ -193,14 +193,26 @@ def read_release_layer(path: Path | str) -> dict[str, Any]:
     return layer
 
 
+def _check_share_drawn(spec: dict[str, Any], part: str) -> None:
+    """Raise unless `spec` is a named distribution within 0 to 1."""
+    needs = NAMED_PARAMETERS.get(spec.get("dist", ""))
+    if needs is None or any(k not in spec for k in needs):
+        raise ValueError(f"release layer: {part} {spec!r}")
+    # A lognormal has no upper limit, so it is no share.
+    lower, upper = spec.get("lower", 0), spec.get("upper", 1)
+    if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
+        raise ValueError(f"release layer: {part} {spec!r}")
+
+
 def check_release_layer(layer: dict[str, Any]) -> None:
     """Raise unless every part of the release layer can be drawn.
 
     `start` needs a `share` from 0 to 1 and a named `age_share`
     distribution within 0 to 1; `no_lags` a `share` from 0 to 1;
     `lag_jitter` a `share` from 0 to 1 and a positive `sd`;
-    `lag_patterns` a `share` and an `oversize_share` from 0 to 1 and a
-    `mix` of `LOW_MEMORY` options summing to one. Each step width of `cadences`
+    `lag_patterns` a `share` and an `oversize_share` from 0 to 1, a named
+    `tail_share` distribution within 0 to 1 and a `mix` of `LOW_MEMORY`
+    options summing to one. Each step width of `cadences`
     (`NATIVE_CADENCE`) needs shares of that width's
     cadences (`CADENCES`) summing to one.
 
@@ -223,14 +235,7 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         share = start.get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
             raise ValueError(f"release layer: start share {share!r}")
-        spec = start.get("age_share", {})
-        needs = NAMED_PARAMETERS.get(spec.get("dist"))
-        if needs is None or any(k not in spec for k in needs):
-            raise ValueError(f"release layer: start age_share {spec!r}")
-        # A lognormal has no upper limit, so it is no share of the age.
-        lower, upper = spec.get("lower", 0), spec.get("upper", 1)
-        if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
-            raise ValueError(f"release layer: start age_share {spec!r}")
+        _check_share_drawn(start.get("age_share", {}), "start age_share")
     if "no_lags" in layer:
         share = layer["no_lags"].get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
@@ -244,12 +249,13 @@ def check_release_layer(layer: dict[str, Any]) -> None:
             raise ValueError(f"release layer: lag_jitter sd {sd!r}")
     if "lag_patterns" in layer:
         spec = layer["lag_patterns"]
-        if set(spec) != {"share", "oversize_share", "mix"}:
+        if set(spec) != {"share", "oversize_share", "tail_share", "mix"}:
             raise ValueError(f"release layer: lag_patterns {sorted(spec)}")
         for key in ("share", "oversize_share"):
             share = spec[key]
             if not isinstance(share, (int, float)) or not 0 <= share <= 1:
                 raise ValueError(f"release layer: lag_patterns {key} {share!r}")
+        _check_share_drawn(spec["tail_share"], "lag_patterns tail_share")
         mix = spec["mix"] or {}
         shares = list(mix.values())
         if (
@@ -273,19 +279,34 @@ def check_release_layer(layer: dict[str, Any]) -> None:
 
 
 def draw_lag_pattern(
-    spec: dict[str, Any], lags: int, rng: np.random.Generator
+    spec: dict[str, Any],
+    lags: int,
+    rng: np.random.Generator,
+    most: int | None = None,
 ) -> tuple[str, LagPattern | None]:
     """Return a low memory option drawn for a block, and its groups of lags.
 
     The option is drawn from `spec["mix"]` and groups the block's `lags`
-    lags as a forecast's (`forecaster.low_memory_pattern`). A block of one
-    lag keeps it (`all`).
+    lags as a forecast's (`forecaster.low_memory_pattern`). The share of
+    lags `tail` keeps is drawn from `spec["tail_share"]`, and the option
+    returned names it. With `most`, only options of at most that many
+    series a place are drawn, at their relative shares. A block of one
+    lag, or that no option fits, keeps every lag (`all`).
     """
     if lags < 2:
         return "all", None
-    mix = spec["mix"]
-    option = str(rng.choice(list(mix), p=list(mix.values())))
-    return option, low_memory_pattern(option, lags)
+    share = draw_named(spec["tail_share"], rng)
+    drawn = {}
+    for option, weight in spec["mix"].items():
+        name = f"tail:{share:.2f}" if option == "tail" else option
+        pattern = low_memory_pattern(name, lags)
+        if weight and (most is None or len(pattern.starts) <= most):
+            drawn[name] = (pattern, weight)
+    if not drawn:
+        return "all", None
+    weights = np.array([weight for _, weight in drawn.values()])
+    name = str(rng.choice(list(drawn), p=weights / weights.sum()))
+    return name, drawn[name][0]
 
 
 def release_start(
@@ -482,28 +503,6 @@ def complete_block(block: dict[str, Any]) -> dict[str, Any]:
         "n_covariates": 0,
         "n_future_covariates": 0,
     }
-
-
-def fitting_options(
-    spec: dict[str, Any], lags: int, places: int, targets: int
-) -> dict[str, Any] | None:
-    """Return `spec` with the options that fit the block limit, None if none.
-
-    An option fits if a block of `targets` target rows and its groups of
-    `lags` lags for each of `places` places is within `BLOCK_LIMIT`. The
-    options left keep their relative shares.
-    """
-    fit = {
-        option: share
-        for option, share in spec["mix"].items()
-        if BLOCK_LIMIT is None
-        or targets + places * len(low_memory_pattern(option, lags).starts)
-        <= BLOCK_LIMIT
-    }
-    total = sum(fit.values())
-    if not total:
-        return None
-    return spec | {"mix": {k: share / total for k, share in fit.items()}}
 
 
 def pattern_block(
@@ -1406,15 +1405,14 @@ def outbreak_blocks(
                 and LAYOUT != "complete"
                 and layer_rng.random() < layer["oversize_share"]
             ):
-                lags = block["n_covariates"] // len(places)
-                fitting = fitting_options(
-                    layer, lags, len(places), block["n_targets"]
+                n = len(places)
+                lag_kind, pattern = draw_lag_pattern(
+                    layer,
+                    block["n_covariates"] // n,
+                    layer_rng,
+                    (BLOCK_LIMIT - block["n_targets"]) // n,
                 )
-                if fitting is not None:
-                    lag_kind, pattern = draw_lag_pattern(
-                        fitting, lags, layer_rng
-                    )
-                    block = pattern_block(block, pattern)
+                block = pattern_block(block, pattern)
             whole: dict[str, Any] = {"kind": "whole"}
             views: list[
                 tuple[dict[str, Any], tuple[str, ...], str, str, dict[str, Any]]

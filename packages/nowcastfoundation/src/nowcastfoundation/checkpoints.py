@@ -331,9 +331,10 @@ def forecast_triangle(
         `DEVICE`, else `cpu`.
     low_memory : str, optional
         Group the delays into fewer covariates, to use less memory with
-        many places or delays: `widening`, `equal` or `tail`
-        (`forecaster.low_memory_pattern`). Every row keeps its latest
-        count. By default each delay is its own covariate.
+        many places or delays: `widening`, `equal` or `tail`, or `tail`
+        with the share of delays it keeps on their own, such as
+        `tail:0.25` (`forecaster.low_memory_pattern`). Every row keeps its
+        latest count. By default each delay is its own covariate.
 
     Returns
     -------

@@ -359,7 +359,14 @@ def test_the_recipe_s_layer_jitters_a_tenth_of_lag_counts():
 
 
 def _patterned(**mix):
-    return {"lag_patterns": {"share": 1.0, "oversize_share": 0.0, "mix": mix}}
+    return {
+        "lag_patterns": {
+            "share": 1.0,
+            "oversize_share": 0.0,
+            "tail_share": {"dist": "uniform", "lower": 0.25, "upper": 0.75},
+            "mix": mix,
+        }
+    }
 
 
 EVEN = {"widening": 0.4, "equal": 0.3, "tail": 0.3}
@@ -395,9 +402,9 @@ def test_a_patterned_block_keeps_every_step_s_latest_count(kind):
             continue
         assert _per_place(b) < _per_place(a)
         np.testing.assert_array_equal(_latest(a), _latest(b))
-        assert b["lag_pattern"] == kind
+        assert b["lag_pattern"].split(":")[0] == kind
         # The groups are the ones a forecast with the option makes.
-        groups = low_memory_pattern(kind, _per_place(a)).starts
+        groups = low_memory_pattern(b["lag_pattern"], _per_place(a)).starts
         assert _per_place(b) == len(groups)
         widths.add(ft.DAYS_PER_STEP[b["source"]])
     # Every step width takes a pattern, not daily steps alone.
@@ -448,6 +455,8 @@ def test_a_block_with_no_lag_series_records_no_pattern():
     [
         {"share": 1.2},
         {"oversize_share": -0.1},
+        {"tail_share": {"dist": "uniform", "lower": 0, "upper": 1.5}},
+        {"tail_share": {"dist": "other"}},
         {"mix": {"other": 1.0}},
         {"mix": {"tail": 0.5}},
         {"mix": {}},
@@ -501,22 +510,34 @@ def test_an_oversized_system_is_kept_whole_with_its_lags_grouped(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("limit", "options"),
+    ("most", "options"),
     [
-        # At 43 lags, ten places have 70, 80 and 130 series.
-        (130, {"widening": 0.4, "equal": 0.3, "tail": 0.3}),
-        (80, {"widening": 4 / 7, "equal": 3 / 7}),
-        (79, {"widening": 1.0}),
-        (69, None),
+        (43, {"widening", "equal", "tail"}),
+        # At 43 lags, widening has 6 series, equal 7 and tail 12 or more.
+        (11, {"widening", "equal"}),
+        (6, {"widening"}),
+        (5, {"all"}),
     ],
 )
-def test_an_oversized_system_takes_only_an_option_that_fits(
-    monkeypatch, limit, options
-):
-    monkeypatch.setattr(ft, "BLOCK_LIMIT", limit)
+def test_an_oversized_system_takes_only_an_option_that_fits(most, options):
     spec = _patterned(**EVEN)["lag_patterns"]
-    got = ft.fitting_options(spec, 43, 10, 10)
-    assert (got and got["mix"]) == (options and pytest.approx(options))
+    rng = np.random.default_rng(1)
+    drawn = [ft.draw_lag_pattern(spec, 43, rng, most) for _ in range(300)]
+    assert {name.split(":")[0] for name, _ in drawn} == options
+    assert all(p is None or len(p.starts) <= most for _, p in drawn)
+
+
+def test_training_draws_the_share_of_lags_the_tail_option_keeps():
+    spec = _patterned(tail=1.0)["lag_patterns"]
+    rng = np.random.default_rng(1)
+    kept = [
+        len(ft.draw_lag_pattern(spec, 43, rng)[1].starts) - 1
+        for _ in range(300)
+    ]
+    assert min(kept) == 11
+    assert max(kept) >= 32
+    # The default, half, is in the middle of the draws.
+    assert abs(np.mean(kept) - 22) < 1
 
 
 def test_an_oversized_system_no_option_fits_is_cut(monkeypatch):

@@ -93,7 +93,8 @@ With many places or delays, `low_memory` groups the delays into fewer covariates
 
 - `"widening"`: groups of 1, 2, 4 and so on delays, so short delays keep the most detail.
 - `"equal"`: groups of one width, about the square root of the number of delays.
-- `"tail"`: the first quarter of the delays on their own, and the rest as one group.
+- `"tail"`: the first half of the delays on their own, and the rest as one group.
+  Set another share with, for example, `"tail:0.25"`; training covers shares from 0.25 to 0.75.
 
 Checkpoints released before this option were trained only with every delay on its own, so their low memory forecasts can be worse.
 

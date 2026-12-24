@@ -70,8 +70,11 @@ def test_the_groups_cover_every_lag_once(starts, lags, bands) -> None:
         ("widening", 7, (0, 1, 3)),
         ("equal", 43, (0, 7, 14, 21, 28, 35, 42)),
         ("equal", 7, (0, 3, 6)),
-        ("tail", 43, tuple(range(12))),
-        ("tail", 7, (0, 1, 2)),
+        # Half of the lags are kept, and the rest are one group.
+        ("tail", 43, tuple(range(23))),
+        ("tail", 7, (0, 1, 2, 3, 4)),
+        ("tail:0.25", 43, tuple(range(12))),
+        ("tail:0.75", 7, (0, 1, 2, 3, 4, 5)),
     ],
 )
 def test_an_option_s_groups_follow_the_lag_count(option, lags, starts) -> None:
@@ -84,6 +87,14 @@ def test_an_option_gives_fewer_series(option, lags) -> None:
     bands = low_memory_pattern(option, lags).bands(lags)
     assert [d for a, b in bands for d in range(a, b + 1)] == list(range(lags))
     assert len(bands) < lags or lags == 1
+
+
+@pytest.mark.parametrize(
+    "option", ["tail:0", "tail:1", "tail:x", "tail:", "equal:0.5"]
+)
+def test_a_share_that_cannot_be_kept_is_refused(option) -> None:
+    with pytest.raises(ValueError, match="low_memory"):
+        low_memory_pattern(option, 43)
 
 
 def test_an_unknown_option_is_refused() -> None:
