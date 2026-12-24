@@ -386,7 +386,9 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
         "n100": scores("n100", "foundation_zeroshot", 3.0, days),
         "n400": scores("n400", "foundation_zeroshot", 1.0, days),
     }
-    monkeypatch.setattr(partial, "_german_scores", lambda _, lb: got.get(lb))
+    monkeypatch.setattr(
+        partial, "_german_scores", lambda _, lb, *__: got.get(lb)
+    )
     rows = partial.german(run, cache, "mini")
     by = {(r["model"], r["checkpoint"]): r for r in rows}
     assert set(by) == {
@@ -401,3 +403,25 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
     # Nothing to compare with yet.
     got["reference-mini"] = None
     assert partial.german(run, cache, "mini") == []
+
+
+def test_a_german_unit_s_scores_are_kept_across_builds(tmp_path):
+    import pandas as pd
+
+    made = []
+
+    def score():
+        made.append(1)
+        return pd.DataFrame({"wis": [1.0]})
+
+    kept = tmp_path / "kept" / "a.pkl"
+    for _ in range(2):
+        assert partial._kept(kept, score)["wis"].tolist() == [1.0]
+    assert len(made) == 1
+    # One that cannot be read is made again.
+    kept.write_bytes(b"cut short")
+    partial._kept(kept, score)
+    assert len(made) == 2
+    # A unit with no scores yet is asked again next time.
+    assert partial._kept(tmp_path / "none.pkl", lambda: None) is None
+    assert not (tmp_path / "none.pkl").exists()

@@ -1911,6 +1911,11 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         tip=tip("overview"),
         script=_asset("overview.js"),
         validation_rows=validation_rows(ctx.runs, ctx.shards),
+        on_disk=(
+            None
+            if ctx.nowcast_cache is None
+            else ctx.nowcast_cache.with_name("german-scores")
+        ),
     )
     parts = [
         ("status", "Status", block, True),

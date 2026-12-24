@@ -4,7 +4,7 @@ Each checkpoint's scores are made in shard jobs, then joined by one job
 (workflow rules/score.smk, ebola.smk, evaluate.smk). The panels show the
 joined result once it exists; until then, what the finished shards have
 written, marked partial with the shards done (`Progress`). Only files
-the shard jobs already write are read; nothing is written.
+the shard jobs already write are read, and nothing is written among them.
 
 - German nowcast dates: one file a date in the unit's folder as it goes
   (`nowcastgermany.checkpoint.germany_unit`); a shard's stamp in
@@ -30,9 +30,12 @@ partial validation WIS is relative to zero-shot on the same outbreaks.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import gzip
+import hashlib
 import io
+import os
 import pickle
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -454,15 +457,41 @@ def _validation_rows(
 GERMANY = "germany-days"
 """The German units' folder (`nowcastgermany.checkpoint.GERMANY_UNIT`)."""
 
+CODE = hashlib.sha1(Path(__file__).read_bytes()).digest()
+"""This code's digest: scores kept by other code are not used."""
+
 _GERMAN: dict[str, tuple[Any, Any]] = {}
 """Each German unit's scores, by its folder (`stamped`)."""
 
 
-def _german_scores(folder: Path, label: str) -> Any:
+def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
+    """Return the table kept at `kept`, else `score`'s, then kept there.
+
+    So a new process scores only the units new or changed since a build.
+    A table that cannot be read is made again.
+    """
+    if kept is None:
+        return score()
+    import pandas as pd
+
+    with contextlib.suppress(Exception):
+        return pd.read_pickle(kept)
+    got = score()
+    if got is not None:
+        tmp = kept.with_name(f"{kept.name}.{os.getpid()}.tmp")
+        with contextlib.suppress(OSError):
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            got.to_pickle(tmp)
+            tmp.replace(kept)
+    return got
+
+
+def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
     """Return a German unit's log-scale nowcast scores, by model and cell.
 
     As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day sums
-    on the hub's horizons, before the split date.
+    on the hub's horizons, before the split date. Kept under `on_disk`,
+    named by the unit's files and this code (`_kept`).
     """
     files = sorted(folder.glob("20*.csv.gz"))
     stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files)
@@ -486,13 +515,18 @@ def _german_scores(folder: Path, label: str) -> Any:
         )
         got = de.score_germany(fc, config.truth_delay)
         got = got.rename(columns={"pool": "level"})
-        got = got.assign(log_wis=got["wis"])
-        return ck.tag(got, label)
+        got = ck.tag(got.assign(log_wis=got["wis"]), label)
+        keys = ["level", *ck.GERMANY_CELL, "model", "checkpoint"]
+        return got[[*keys, "wis", "log_wis"]]
 
-    return stamped.get(_GERMAN, str(folder), stamp, score)
+    name = repr((str(folder), label, stamp)).encode() + CODE
+    kept = on_disk and on_disk / f"{hashlib.sha1(name).hexdigest()}.pkl"
+    return stamped.get(_GERMAN, str(folder), stamp, lambda: _kept(kept, score))
 
 
-def german(run_folder: Path, cache: Path, size: str) -> list[dict[str, Any]]:
+def german(
+    run_folder: Path, cache: Path, size: str, on_disk: Path | None = None
+) -> list[dict[str, Any]]:
     """Return a run's German rows from its finished units.
 
     For a run whose own table is not written: each checkpoint whose unit
@@ -500,6 +534,7 @@ def german(run_folder: Path, cache: Path, size: str) -> list[dict[str, Any]]:
     relative to the random walk nowcast on the cells they all have. A
     reference model still being forecast, on fewer dates than the random
     walk, is left out. None before the random walk's dates are there.
+    `on_disk` is the folder the units' scores are kept in.
     """
     units = Path(run_folder) / "scores" / GERMANY
     done = [
@@ -514,7 +549,7 @@ def german(run_folder: Path, cache: Path, size: str) -> list[dict[str, Any]]:
     from nowcastgermany import checkpoint as ck
 
     label = ck.reference_label(size or runs.SIZE)
-    reference = _german_scores(Path(cache) / GERMANY / label, label)
+    reference = _german_scores(Path(cache) / GERMANY / label, label, on_disk)
     if reference is None:
         return []
     dates = reference.groupby("model")["origin"].nunique()
@@ -522,7 +557,7 @@ def german(run_folder: Path, cache: Path, size: str) -> list[dict[str, Any]]:
         return []
     full = dates.index[dates >= dates[ck.BASELINE]]
     parts = [reference.loc[reference["model"].isin(full)]]
-    parts += [_german_scores(d, d.name) for d in done]
+    parts += [_german_scores(d, d.name, on_disk) for d in done]
     scores = pd.concat([p for p in parts if p is not None], ignore_index=True)
     rows = ck.relative(
         ck.matched(scores, ck.GERMANY_CELL), "germany", ("wis", "log_wis")

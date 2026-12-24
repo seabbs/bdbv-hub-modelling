@@ -182,6 +182,7 @@ def german(
     score_rows: Iterable[Mapping[str, str]],
     rule: str,
     cache: Path,
+    on_disk: Path | None = None,
 ) -> None:
     """Add Germany's values: each run's own table, then the cache's.
 
@@ -191,7 +192,7 @@ def german(
         if r.folder is None:
             continue
         table = _rows(Path(r.folder) / RUN_TABLE)
-        for row in table or _finished(r, cache):
+        for row in table or _finished(r, cache, on_disk):
             if not _german_row(row, rule):
                 continue
             model = row.get("model", "")
@@ -225,7 +226,9 @@ def german(
         )
 
 
-def _finished(run: Run, cache: Path) -> list[dict[str, Any]]:
+def _finished(
+    run: Run, cache: Path, on_disk: Path | None = None
+) -> list[dict[str, Any]]:
     """Return a run's German rows from its finished units (`partial.german`).
 
     None if they cannot be scored yet.
@@ -233,7 +236,7 @@ def _finished(run: Run, cache: Path) -> list[dict[str, Any]]:
     if run.folder is None:
         return []
     try:
-        return partial.german(Path(run.folder), Path(cache), run.size)
+        return partial.german(Path(run.folder), Path(cache), run.size, on_disk)
     except Exception:
         LOG.exception("the finished German scores of %s", run.key)
         return []
@@ -372,6 +375,7 @@ def payload(
     score_rows: Iterable[Mapping[str, str]],
     rule: str,
     validation_rows: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    on_disk: Path | None = None,
 ) -> dict[str, Any]:
     """Return the overview's data.
 
@@ -384,7 +388,7 @@ def payload(
     """
     values = _Values()
     validation(values, run_list, references, validation_rows or {})
-    german(values, run_list, references, score_rows, rule, cache)
+    german(values, run_list, references, score_rows, rule, cache, on_disk)
     ebola(values, run_list, references, cache)
     by = values.by
     return {
@@ -417,6 +421,7 @@ def section(
     tip: str = "",
     script: str = "",
     validation_rows: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    on_disk: Path | None = None,
 ) -> str:
     """Return the overview section: its note, chart, key and data.
 
@@ -424,7 +429,15 @@ def section(
     script (page/overview.js).
     """
     data = json.dumps(
-        payload(run_list, references, cache, score_rows, rule, validation_rows),
+        payload(
+            run_list,
+            references,
+            cache,
+            score_rows,
+            rule,
+            validation_rows,
+            on_disk,
+        ),
         separators=(",", ":"),
     ).replace("</", "<\\/")
     return (
