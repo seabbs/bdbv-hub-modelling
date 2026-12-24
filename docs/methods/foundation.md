@@ -66,6 +66,9 @@ Chronos-3 forecasts every target series in a block jointly, from one shared last
   It is at most 112 days or 16 weeks and at most what the history allows, with two steps of context before the longest lag, and that many when the window has no counts or never reaches 99%.
   A model can fix $D$ instead (`lags`); the SI compares the estimate with 4 weeks or 28 days.
   With a known truth delay $T$ (`truth_delay`), lag series past $T$ repeat each step's count $T$ days on (`stop_lags`), as the training blocks lay them out.
+  A model can be given fewer lag series (`lag_pattern`), one for each group of lags: the group's first lag, skipping the rest, or each step's latest count within the group.
+  $D$ and $t^*$ stay the same.
+  With weekly releases of daily counts, merging each week of lags loses no count, while skipping drops six onset days in seven.
   The lag series run past $t^*$ as known future values, which is how recent counts reach the nowcast.
   A place with no cases has no lag series, as they would be all zero.
   So the daily block, where 75 of 546 places have cases, fits in memory.
