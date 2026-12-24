@@ -57,6 +57,10 @@ LOW = "Recent counts look low (diamonds) because reports arrive late"
 COMPLETE, TRIANGLE, OURS = NAMES.values()
 FIRST = "1. Chronos-3, complete data only (purple)"
 SECOND = "2. Chronos-3, with reporting delays (brown)"
+DOTS = "Dots: how often final counts fall in each interval. Dashed: the target"
+BARS = (
+    "Bars: the score, lower is better. Hatched: forecasts too low or too high"
+)
 ASK = "3. What if we fine-tune it on simulated outbreaks?"
 THIRD = "Fine-tuned, with reporting delays: nowcast (blue), forecast (orange)"
 ALL = "All three on the same dates. Black: the final counts"
@@ -319,11 +323,15 @@ class Film:
         self.note()
         self.caption = ""
 
-    def scores(self) -> None:
-        """Point at the scores."""
+    def point(self, column: int, across: float) -> None:
+        """Point under a column of the last model's forecast scores."""
         row = self.page.locator("#results tbody tr").last
-        self.to(row.locator("td").nth(2), 0.7, 0.95)
+        self.to(row.locator(f"td:nth-child({column})"), across, 0.95)
         self.changed = self.frames
+
+    def scores(self) -> None:
+        """Point at the score relative to the random walk nowcast."""
+        self.point(4, 0.7)
 
     def show(self) -> None:
         """Print the scores on the page."""
@@ -397,6 +405,10 @@ def story(film: Film) -> dict[str, Image.Image]:
     kept = {"complete": film.view()}
     film.say(LOW)
     film.say(FIRST)
+    film.say(DOTS)
+    film.point(2, 0.5)
+    film.say(BARS)
+    film.point(3, 0.5)
     film.say("Its scores against a random walk nowcast: below 1 is better")
     film.show()
     film.scores()

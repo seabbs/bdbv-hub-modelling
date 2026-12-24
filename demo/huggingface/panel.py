@@ -133,7 +133,6 @@ def draw(
     head += ["vs complete data"] if raw is not None else []
     out = []
     for kind in score.KINDS:
-        counts = score.results(ours)[kind].n
         parts = split[kind]
         steps = ticks(max((sum(p.values()) for p in parts.values()), default=0))
         rows = []
@@ -166,10 +165,9 @@ def draw(
         top = "".join(f'<th scope="col">{c}</th>' for c in head)
         foot = _marks([(0, "0"), (50, "50"), (90, "90%")])
         scale = _marks([(100 * s / steps[-1], f"{s:.3g}") for s in steps])
-        of = f" <span>{counts} final counts</span>" if counts else ""
         out.append(
             f'<table class="{kind} n{len(head)}"><thead><tr><th scope="col">'
-            f"<b>{kind.capitalize()}</b>{of}</th>{top}</tr></thead>"
+            f"<b>{kind.capitalize()}</b></th>{top}</tr></thead>"
             f"<tbody>{''.join(rows)}</tbody>"
             f"<tfoot><tr><td></td><td>{foot}</td><td>{scale}</td>"
             + "<td></td>" * (len(head) - 2)

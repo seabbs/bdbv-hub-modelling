@@ -328,7 +328,7 @@ html, body, gradio-app { background: #fff !important; color-scheme: light; }
 }
 #screen { display: flex; flex-flow: column nowrap; gap: 8px;
   height: max(var(--screen, 100vh), 560px); min-height: max-content;
-  padding: 10px 0 8px; }
+  padding: 10px 0 14px; }
 #screen > * { flex: 0 0 auto; }
 #about h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; }
 #about p { font-size: 14px; margin: 0; color: var(--muted); }
