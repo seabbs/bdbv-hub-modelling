@@ -68,6 +68,8 @@ Chronos-3 forecasts every target series in a block jointly, from one shared last
   With a known truth delay $T$ (`truth_delay`), lag series past $T$ repeat each step's count $T$ days on (`stop_lags`), as the training blocks lay them out.
   A model can be given fewer lag series (`lag_pattern`), one for each group of lags: the group's first lag, skipping the rest, or each step's latest count within the group.
   $D$ and $t^*$ stay the same.
+  The groups can be of any widths.
+  In training, 10% of blocks have their lags merged in groups drawn at random (`lag_patterns` in the release layer), and none skip lags.
   With weekly releases of daily counts, merging each week of lags loses no count, while skipping drops six onset days in seven.
   The lag series run past $t^*$ as known future values, which is how recent counts reach the nowcast.
   A place with no cases has no lag series, as they would be all zero.

@@ -134,7 +134,7 @@ $D$ is capped only by the history, keeping two steps of context before the longe
 Training blocks use the same rule, reading the simulation's releases up to the cut-off.
 In 10% of training blocks we scale $D$ by a factor drawn from Normal(1, 0.05), so the model can handle $D$ set slightly differently.
 The rule is the same for the zero-shot and fine-tuned models.
-In 20% of daily training blocks each place has fewer lagged series, with $D$ and $E$ unchanged (*Fewer lagged series*).
+In 10% of training blocks each place has fewer lagged series, with $D$ and $E$ unchanged (*Fewer lagged series*).
 
 **Lags past $T$.**
 In the simulated training and validation blocks, a lagged series at a delay past the truth delay $T$ (*Loss*) repeats its reference date's count in the latest release on or before $t + T$, its target.
@@ -1580,8 +1580,20 @@ Skipping scored as every lag did on the simulations, though with a wide interval
 A merged series then mixes lags for recent dates, which the model had not seen in training.
 Keeping every lag to 6 days did not improve clearly on skipping alone with daily releases, or on merging alone with weekly ones, for about twice the series.
 
-From these results we give 20% of daily training blocks a pattern, drawn evenly from the four, with skipping replaced by merging where the block's releases are weekly.
-The scores here are from before that change.
+These scores are a baseline from before any training on fewer lags.
+They show how the model handles a layout it has not seen, not how good each pattern is once trained on.
+
+**Training on fewer lagged series.**
+We now group the lags in 10% of training blocks, daily, 3-day and weekly.
+We always merge, as skipping drops reports.
+Each reference date therefore keeps its latest count, and what is lost is how the count built up within a group.
+A block's groups are drawn at random, so the model does not learn one layout:
+
+- The first lags keep a series each, their share of the lags drawn uniformly from 0 to 0.5.
+- The rest are grouped in one of four ways, each as likely: groups of one width, groups that widen with the lag, groups of random widths, or a single group.
+
+At 43 lags a grouped block has a median of 16 lagged series per place.
+We set these shares in advance and did not tune them.
 
 ::: {#tbl-lag-patterns}
 | Lag series | Simulated, weekly releases (n = 880) | Ebola, weekly releases (n = 621) | Simulated, daily releases (n = 880) | Germany, daily releases (n = 425) |
