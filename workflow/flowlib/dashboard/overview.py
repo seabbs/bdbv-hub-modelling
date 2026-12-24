@@ -518,9 +518,10 @@ def payload(
     level's mean scores themselves and their `parts` (`_Values.score`),
     whose names and fills `parts` gives; `horizons`: these three over the
     nowcasts and over the forecasts alone, not every horizon; `runs`: each
-    run's key, label and colour; `variants`: their variant models (`_variants`); `series`: each
-    reference series' label and colour; `reference`: the random walk's
-    series; `bases`: each series values can be scaled to, it first.
+    run's key, label and colour; `variants`: their variant models
+    (`_variants`); `series`: each reference series' label and colour;
+    `reference`: the random walk's series; `bases`: each series values can be
+    scaled to, it first.
     """
     values = {h: _Values() for h in HORIZONS}
     validation(values, run_list, references, validation_rows or {})
