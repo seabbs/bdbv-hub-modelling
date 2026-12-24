@@ -142,6 +142,26 @@ def test_a_partial_validation_loss_is_drawn_apart_with_its_share(tmp_path):
     assert got["ck_partial"] == []
 
 
+def test_a_loss_with_every_shard_done_is_on_the_line_before_the_join(tmp_path):
+    run = _run(tmp_path, n=200)
+    train = run / "train"
+    (train / "history.json").write_text(json.dumps([{"step": 0}]))
+    shards = train / "n200" / "held-out-shards"
+    _shard(shards / "0.pkl", 0, 1, {3: _entry([1, 1])})
+    start = train / "evals" / "step-0000000-shards" / "0.pkl"
+    _shard(start, 0, 1, {3: _entry([2, 2])})
+    r = runs.make_run("finetuned", str(run), live=True)
+    cks = [("n200", {"n_outbreaks": 200, "hash": HASH}, None)]
+    got = training.loss_run(r, [], cks, lambda s: s, None, "#000", shards=1)
+    assert got["ck"] == [[200, 1.0]]
+    assert got["full0"] == 2.0
+    assert got["ck_parts"]["nowcast"] == [[200, 0.5]]
+    assert got["parts0"] == {"nowcast": 1.0, "forecast": 1.0}
+    assert got["ck_partial"] == []
+    html = page.checkpoint_table(r, got | {"ck": cks}, "raw")
+    assert "<td>1.0000" in html
+
+
 def test_the_checkpoint_table_shows_a_partial_loss_as_partial(tmp_path):
     run = _run(tmp_path, n=200)
     train = run / "train"

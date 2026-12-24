@@ -41,6 +41,13 @@ from .runs import Classifier, Reference, Run, split_label
 
 LOG = logging.getLogger(__name__)
 
+SCALES = {"log": "log_", "abs": ""}
+"""Each scale's prefix on a score's column."""
+
+BASE_MODEL = "foundation_zeroshot_baselinenowcast"
+"""The other model values can be scaled to, at each Chronos-3 size:
+zero-shot on the baselinenowcast nowcast."""
+
 REFERENCE_MODEL = "randomwalknowcast"
 """The model every value is scaled to: every dataset has it."""
 
@@ -69,6 +76,9 @@ ROWS = ("overall", "validation", "germany", "ebola")
 
 VALIDATION_VALUE = "rel_log_wis_walk"
 """The validation table's column of the log-scale values."""
+
+VALIDATION_NEEDS = "log_dispersion"
+"""A column only rows with every value shown have: others are rescored."""
 
 SCORES = {
     "validation": "relative WIS",
@@ -106,6 +116,15 @@ def _num(v: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return x if x == x and x > 0 else None
+
+
+def _part(v: Any) -> float | None:
+    """Return a score's part, which can be 0; None if it has none."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return round(x, 5) if x == x else None
 
 
 def _count(v: Any) -> int:
@@ -159,6 +178,35 @@ class _Values:
         self.natural: dict[str, dict[str, list[float | int]]] = {
             g: {} for g in GROUPS
         }
+        self.scores: dict[str, dict[str, dict[str, dict[str, Any]]]] = {
+            scale: {} for scale in SCALES
+        }
+
+    def score(
+        self, group: str, series: str | None, row: Mapping[str, Any], name: str
+    ) -> None:
+        """Add a row's mean score `name`, with its parts where it has them.
+
+        On each scale, the `parts` in the order they stack
+        (`labels.WIS_PART_STACK`), None for a CRPS.
+        """
+        if group not in GROUPS or group in MEANS or series is None:
+            return
+        for scale, prefix in SCALES.items():
+            v = _num(row.get(f"{prefix}{name}"))
+            if v is None:
+                continue
+            parts = [
+                _part(row.get(f"{prefix}{p}")) for p in labels.WIS_PART_STACK
+            ]
+            self.scores[scale].setdefault(group, {}).setdefault(
+                series,
+                {
+                    "value": round(v, 5),
+                    "parts": None if None in parts else parts,
+                    "n": _count(row.get("n")),
+                },
+            )
 
     def add(
         self, group: str, series: str | None, log: Any, natural: Any, n: Any
@@ -227,20 +275,29 @@ def german(
 ) -> None:
     """Add Germany's values: each run's own table, then the cache's.
 
-    A run with no table yet has its finished units' (`partial.german`).
+    A run with no table yet has its finished units' (`partial.german`),
+    which give every run's scores with their parts.
     """
     for r in run_list:
         if r.folder is None:
             continue
         table = _rows(Path(r.folder) / RUN_TABLE)
-        for row in table or _finished(r, cache, on_disk):
-            if not _german_row(row, rule):
-                continue
+        finished = _finished(r, cache, on_disk)
+
+        def series_of(row: Mapping[str, Any], r: Run = r) -> str | None:
             model = row.get("model", "")
             if row.get("checkpoint") == "zero-shot":
-                series = _reference(model, r.size, references)
-            else:
-                series = checkpoint(r.key, row.get("outbreaks"), model)
+                return _reference(model, r.size, references)
+            return checkpoint(r.key, row.get("outbreaks"), model)
+
+        for row in finished or table:
+            if _german_row(row, rule):
+                level = f"germany:{row.get('level')}"
+                values.score(level, series_of(row), row, "wis")
+        for row in table or finished:
+            if not _german_row(row, rule):
+                continue
+            series = series_of(row)
             values.add(
                 f"germany:{row.get('level')}",
                 series,
@@ -260,6 +317,7 @@ def german(
             series = checkpoint(
                 series, row.get("outbreaks"), row.get("model", "")
             )
+        values.score(f"germany:{row.get('level')}", series, row, "wis")
         values.add(
             f"germany:{row.get('level')}",
             series,
@@ -305,6 +363,7 @@ def validation(
                 series = _reference(model, r.size, references)
             else:
                 series = checkpoint(r.key, row.get("outbreaks"))
+            values.score("validation", series, row, "wis")
             values.add(
                 "validation",
                 series,
@@ -330,9 +389,11 @@ def ebola(
     for path in sorted(folder.glob(f"{nowcasts.REFERENCE}*.csv")):
         size = nowcasts.folder_size(path.stem)
         for row in _rows(path):
+            series = _reference(row.get("model", ""), size, references)
+            values.score(f"ebola:{row.get('level')}", series, row, "crps")
             values.add(
                 f"ebola:{row.get('level')}",
-                _reference(row.get("model", ""), size, references),
+                series,
                 row.get("rel_log_crps"),
                 row.get("rel_crps"),
                 row.get("n"),
@@ -352,6 +413,7 @@ def ebola(
                     series = _reference(model, r.size, references)
                 else:
                     continue
+                values.score(f"ebola:{row.get('level')}", series, row, "crps")
                 values.add(
                     f"ebola:{row.get('level')}",
                     series,
@@ -435,10 +497,12 @@ def payload(
     `groups`: each group's key, label, chart row, score (`SCORES`) and
     why it is missing (empty when it has values); `values`: by group, each
     series' [value, forecasts scored] on the log scale, `natural` those
-    of the absolute scores; `runs`: each run's key, label and colour;
-    `variants`: their variant models (`_variants`); `series`: each
+    of the absolute scores; `scores`: on each scale (`SCALES`), each
+    level's mean scores themselves and their `parts` (`_Values.score`),
+    whose names and fills `parts` gives; `runs`: each run's key, label
+    and colour; `variants`: their variant models (`_variants`); `series`: each
     reference series' label and colour; `reference`: the random walk's
-    series.
+    series; `bases`: each series values can be scaled to, it first.
     """
     values = _Values()
     validation(values, run_list, references, validation_rows or {})
@@ -446,6 +510,9 @@ def payload(
     ebola(values, run_list, references, cache, on_disk)
     values.means()
     by = values.by
+    walk = _reference(REFERENCE_MODEL, None, references) or ""
+    series = _series(by, references)
+    base = nowcasts.unsized(_reference(BASE_MODEL, None, references) or "")[0]
     return {
         "groups": [
             {
@@ -464,13 +531,19 @@ def payload(
         ],
         "values": {g: v for g, v in by.items() if v},
         "natural": {g: v for g, v in values.natural.items() if v},
+        "scores": values.scores,
+        "parts": [[p, labels.WIS_PART_FILLS[p]] for p in labels.WIS_PART_STACK],
+        "bases": [
+            walk,
+            *(s for s in series if base and nowcasts.unsized(s)[0] == base),
+        ],
         "runs": [
             {"key": r.key, "label": r.label, "color": r.colour}
             for r in run_list
         ],
         "variants": _variants(by, run_list),
-        "series": _series(by, references),
-        "reference": _reference(REFERENCE_MODEL, None, references) or "",
+        "series": series,
+        "reference": walk,
     }
 
 
@@ -503,11 +576,11 @@ def section(
         separators=(",", ":"),
     ).replace("</", "<\\/")
     return (
-        "<p class=mut>Relative WIS (the synthetic validation and Germany) or "
-        "CRPS (Ebola) against the random walk nowcast, on the forecasts each "
-        f"model shares with the others; below 1 beats it.{tip}</p>"
-        "<div id=ovck class=gck></div><div id=ovref class=gck></div>"
-        "<div id=ovscale class=gck></div>"
+        "<p class=mut>WIS (the synthetic validation and Germany) or CRPS "
+        "(Ebola), relative to a baseline, where below 1 beats it, or the "
+        "scores themselves with their parts. Runs and references are those "
+        f"picked at the top of the page.{tip}</p>"
+        "<div id=ovscale class=gck></div><div id=ovck class=gck></div>"
         "<div class=card><div id=ovplot></div>"
         "<div id=ovleg class=leg></div></div>"
         f'<script type="application/json" id=ovdata>{data}</script>'

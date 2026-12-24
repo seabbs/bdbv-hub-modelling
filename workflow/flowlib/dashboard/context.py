@@ -270,15 +270,22 @@ def sized_runs(
     for r in run_list:
         found = resolved.get(r.key)
         if found is not None:
-            key = ""
+            key = on_nowcast = ""
             if not found.real:
                 try:
                     key = flowruns.zero_shot_key(found, config)
+                    on_nowcast = flowruns.zero_shot_key(
+                        found, config, flowruns.ZERO_SHOT_NOWCAST_MODEL
+                    )
                 except (KeyError, TypeError, ValueError):
-                    key = ""
+                    key = on_nowcast = ""
             note = flowruns.TRAINED_ON if found.real else ""
             r = dataclasses.replace(
-                r, size=found.size, zero_shot=key, note=note
+                r,
+                size=found.size,
+                zero_shot=key,
+                zero_shot_nowcast=on_nowcast,
+                note=note,
             )
         out.append(r)
     return out

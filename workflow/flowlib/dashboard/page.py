@@ -1084,7 +1084,9 @@ def checkpoint_table(
         f"<th>7-day roughness / truth"
         f"<th>validation start{by_head}<th>saved</tr>"
     ]
-    for name, s, mtime in rows:
+    whole = info.get("ck_whole") or {}
+    for name, saved, mtime in rows:
+        s = {**saved, **whole.get(name, {})}
         by = s.get("held_out_loss_by_source") or {}
         ho = s.get("held_out_loss")
         ratio, inside, rough = seven_day_check(s)
@@ -1386,7 +1388,7 @@ def validation_rows(
             dict(row) for row in _skill_rows(r.folder / VALIDATION_SCORES)
         ]
         for _, _, got in _partial_rows(
-            r, total, on_disk, overview.VALIDATION_VALUE
+            r, total, on_disk, overview.VALIDATION_NEEDS
         ):
             rows += got
         out[r.key] = rows
@@ -1407,6 +1409,7 @@ def _partial_rows(
             functools.partial(partial.score_shard, on_disk=on_disk),
             key=run.zero_shot,
             column=column,
+            nowcast_key=run.zero_shot_nowcast,
         )
     except Exception:
         # A shard the paper's scoring cannot read yet is not shown.

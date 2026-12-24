@@ -395,6 +395,7 @@ def validation(
     score: Scorer = score_shard,
     key: str = "",
     column: str = "",
+    nowcast_key: str = "",
 ) -> list[tuple[str, Progress, list[dict[str, Any]]]]:
     """Return the validation rows of checkpoints not in the joined table.
 
@@ -408,7 +409,9 @@ def validation(
     shards, its rows and zero-shot's follow, as checkpoint `zero-shot`.
     With `column`, a checkpoint whose table rows have no value of it is
     scored from its shards too. Before the run's first checkpoint is
-    scored, zero-shot's rows alone (`_untuned`).
+    scored, zero-shot's rows alone (`_untuned`). `nowcast_key` is the
+    run's zero-shot on the baselinenowcast nowcast, whose rows are added
+    to the random walk's where it has finished the shards.
     """
     in_table = _table_checkpoints(run_folder, column)
     out = []
@@ -428,27 +431,54 @@ def validation(
                 pairs.append((k, mine, zs))
         if not pairs:
             continue
-        found = [
-            zero_shot_shard(run_folder, p, prefix=runs.BASELINE_PREFIX)
-            for _, p, _ in pairs
-        ]
-        walk = [score(w) if w is not None else None for w in found]
         rows = _validation_rows(
             [score(p) for _, p, _ in pairs],
             [score(z) for _, _, z in pairs],
             run,
             name,
-            walk if all(w is not None for w in walk) else (),
+            _references(
+                run_folder, [p for _, p, _ in pairs], score, nowcast_key
+            ),
         )
         done = tuple(k for k, _, _ in pairs)
         out.append((name, Progress(done, total, len(done) == total), rows))
     if not out and not in_table:
-        return _untuned(run_folder, run, total, score, key)
+        return _untuned(run_folder, run, total, score, key, nowcast_key)
+    return out
+
+
+def _references(
+    run_folder: Path, shards: Sequence[Path], score: Scorer, nowcast_key: str
+) -> list[Any]:
+    """Return the further reference models' scores on `shards`' outbreaks.
+
+    The random walk nowcast's, then zero-shot's on the baselinenowcast
+    nowcast (`nowcast_key`), where each has finished them all. None
+    without the random walk's, which values are scaled to.
+    """
+    out: list[Any] = []
+    for prefix, key in (
+        (runs.BASELINE_PREFIX, ""),
+        (runs.ZERO_SHOT_NOWCAST_PREFIX, nowcast_key),
+    ):
+        if out and not key:
+            continue
+        found = [zero_shot_shard(run_folder, p, key, prefix) for p in shards]
+        if None in found:
+            if not out:
+                return []
+            continue
+        out += [score(p) for p in found if p is not None]
     return out
 
 
 def _untuned(
-    run_folder: Path, run: str, total: int, score: Scorer, key: str
+    run_folder: Path,
+    run: str,
+    total: int,
+    score: Scorer,
+    key: str,
+    nowcast_key: str = "",
 ) -> list[tuple[str, Progress, list[dict[str, Any]]]]:
     """Return a run's zero-shot's validation rows, with no checkpoint's.
 
@@ -474,7 +504,7 @@ def _untuned(
         [score(z) for _, z, _ in pairs],
         run,
         "n0",
-        [score(w) for _, _, w in pairs],
+        _references(run_folder, [z for _, z, _ in pairs], score, nowcast_key),
     )
     done = tuple(k for k, _, _ in pairs)
     return [("zero-shot", Progress(done, total, len(done) == total), rows)]
@@ -603,11 +633,13 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
         )
         cell = ["model", *ck.GERMANY_CELL]
         log = de.score_germany(logged, config.truth_delay)
-        log = log[[*cell, "wis"]].rename(columns={"wis": "log_wis"})
+        own = [c for c in ("wis", *ck.WIS_PARTS) if c in log]
+        log = log[[*cell, *own]].rename(columns={c: f"log_{c}" for c in own})
         got = de.score_germany(fc, config.truth_delay).merge(log, on=cell)
         got = ck.tag(got.rename(columns={"pool": "level"}), label)
         keys = ["level", *ck.GERMANY_CELL, "model", "checkpoint"]
-        return got[[*keys, "wis", "log_wis"]]
+        parts = [f"{x}{p}" for x in ("", "log_") for p in ck.WIS_PARTS]
+        return got[[*keys, "wis", "log_wis", *(p for p in parts if p in got)]]
 
     kept = _kept_at(on_disk, GERMAN_CODE, str(folder), label, stamp)
     return stamped.get(_GERMAN, str(folder), stamp, lambda: _kept(kept, score))
@@ -646,8 +678,15 @@ def german(
     parts = [reference.loc[reference["model"].isin(full)]]
     parts += [_german_scores(d, d.name, on_disk) for d in done]
     scores = pd.concat([p for p in parts if p is not None], ignore_index=True)
-    rows = ck.relative(
-        ck.matched(scores, ck.GERMANY_CELL), "germany", ("wis", "log_wis")
+    matched = ck.matched(scores, ck.GERMANY_CELL)
+    rows = ck.relative(matched, "germany", ("wis", "log_wis"))
+    names = ("wis", *ck.WIS_PARTS)
+    means = [
+        c for x in ("", "log_") for p in names if (c := f"{x}{p}") in scores
+    ]
+    by = ["level", "model", "checkpoint"]
+    rows = rows.drop(columns=[c for c in means if c in rows]).merge(
+        matched.groupby(by)[means].mean().reset_index(), on=by
     )
     tuned = rows["checkpoint"] != "zero-shot"
     rows["outbreaks"] = 0
@@ -655,7 +694,7 @@ def german(
         rows.loc[tuned, "checkpoint"].str.removeprefix("n").astype(int)
     )
     keep = ["study", "rule", "target", "level", "model", "checkpoint"]
-    keep += ["outbreaks", "rel_wis", "rel_log_wis", "n"]
+    keep += ["outbreaks", "rel_wis", "rel_log_wis", "n", *means]
     return [
         {str(k): v for k, v in r.items()} for r in rows[keep].to_dict("records")
     ]

@@ -200,6 +200,12 @@ def _check_real(run: Run, found: Mapping[str, Run]) -> None:
 ZERO_SHOT_MODEL = "foundation_zeroshot"
 """Zero-shot Chronos-3, every run's validation reference."""
 
+ZERO_SHOT_NOWCAST_MODEL = "foundation_zeroshot_baselinenowcast"
+"""Zero-shot Chronos-3 on the baselinenowcast nowcast."""
+
+ZERO_SHOT_NOWCAST_PREFIX = "baselinenowcast-zero-shot"
+"""Its validation forecasts' folder, `<prefix>-<key>` (`zero_shot_key`)."""
+
 BASELINE_MODEL = "randomwalknowcast"
 """The random walk nowcast, which every relative score is scaled to."""
 
