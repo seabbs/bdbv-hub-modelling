@@ -130,7 +130,8 @@ def table(pairs: list[tuple[str, dict]], part: str) -> pd.DataFrame:
                 "releases": b["releases"],
                 "steps": len(counts),
                 "no_lags": bool(b.get("no_lags", False)),
-                "D": lag_rows.shape[0] if b["n_covariates"] else np.nan,
+                # Not the lag series, which a lag pattern makes fewer.
+                "D": b["nowcast"] if b["n_covariates"] else np.nan,
                 "history_D": max(1, (cut - first).days // width),
                 "fill": fill(lag_rows),
             }

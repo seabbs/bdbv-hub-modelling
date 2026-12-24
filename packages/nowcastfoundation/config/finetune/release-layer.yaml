@@ -25,6 +25,18 @@ no_lags:
 lag_jitter:
   share: 0.1
   sd: 0.05
+# lag_patterns: the share of daily-step blocks given fewer lag series, and
+# their mix (finetune.chronos.LAG_PATTERN_KINDS). After the first `dense`
+# lags (dense kinds) or from lag 0, each `step` lags are one series: each
+# step's latest count within them (merge) or the first lag alone (skip).
+# Blocks released weekly are merged where the draw is to skip, as skipping
+# drops every report of six onset days in seven. The other blocks have
+# every lag.
+lag_patterns:
+  share: 0.2
+  step: 7
+  dense: 7
+  mix: {merge: 0.25, dense_merge: 0.25, skip: 0.25, dense_skip: 0.25}
 # cadences: the release cadences of each step width and their shares, in
 # place of the block design's (finetune.chronos.BLOCK_DESIGN). Daily-step
 # blocks are 60% of all blocks; a third of them released weekly

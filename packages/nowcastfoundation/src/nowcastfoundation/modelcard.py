@@ -335,6 +335,7 @@ def _releases(layer: Mapping[str, Any]) -> list[str]:
             ("start", "of blocks start their releases late"),
             ("no_lags", "have no lag series"),
             ("lag_jitter", "have a lag count moved from the rule's"),
+            ("lag_patterns", "of daily blocks have fewer lag series"),
         )
         if key in layer
     ]

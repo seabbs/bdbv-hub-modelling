@@ -78,6 +78,7 @@ RELEASE_WHY: Final = {
     "no_lags": "counts alone, as when only the latest data are at hand",
     "lag_jitter": "lag counts near the rule's, so the model does not rely on"
     " its exact value",
+    "lag_patterns": "fewer lag series, so large daily blocks need less memory",
     "cadences": "release cadences of the daily blocks",
 }
 """The reason for each part of the release layer."""
@@ -229,6 +230,16 @@ def release_rows(release: dict[str, Any]) -> list[dict[str, str]]:
                 "values": f"{jitter['share']:.0%} of blocks; lag count times "
                 f"Normal(1, {_number(jitter['sd'])}), rounded",
                 "why": RELEASE_WHY["lag_jitter"],
+            }
+        )
+    if patterns := release.get("lag_patterns"):
+        out.append(
+            {
+                "setting": "`lag_patterns`",
+                "values": f"{patterns['share']:.0%} of daily blocks; groups "
+                f"of {patterns['step']} lags, from lag 0 or after the first "
+                f"{patterns['dense']}; {_levels(patterns['mix'])}",
+                "why": RELEASE_WHY["lag_patterns"],
             }
         )
     for width, shares in (release.get("cadences") or {}).items():
