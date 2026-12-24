@@ -344,11 +344,12 @@ Each top-level bullet is one paragraph, with 2–3 supporting points.
 <li>Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.</li>
 <li>In half of the blocks with places the national count equals the sum of the places, and in the other half it exceeds it.</li>
 <li>Training blocks set the maximum delay by the same rule in 90% of blocks, and scale it by a factor drawn from Normal(1, 0.05) in the other 10%, so the model can handle it set slightly differently.</li>
+<li>10% of blocks have their lags grouped into fewer lagged series by one of three low memory options, each series with the latest count within its group, so the model can handle large blocks in less memory (Supporting Information, <em>Fewer lagged series</em>).</li>
 </ul></li>
 <li><strong>Fitting in GPU memory.</strong>
 <ul>
 <li>Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, <em>Fitting in GPU memory</em>).</li>
-<li>Each training block can hold up to pending series, the most our 48 GB GPU fits. If a set of places exceeds this limit then the block is split into views.</li>
+<li>Each training block can hold up to pending series, the most our 48 GB GPU fits. If a set of places exceeds this limit then, in a third of cases, we keep it whole with fewer lagged series where that fits (Supporting Information, <em>Fewer lagged series</em>), and otherwise the block is split into views.</li>
 <li>The block limit applies to training only, and forecasts hold every series of a block in one pass, which can exceed it.</li>
 <li>Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces. Places in different views cannot inform each other except through aggregated totals.</li>
 </ul></li>
@@ -564,6 +565,10 @@ Figure&nbsp;2: The study design. (A) What we fine-tune Chronos-3 on. Zero-shot C
 <li>We fine-tuned the tiny and mini sizes of Chronos-3 as we fine-tuned the base size, on the same simulations with the same recipe (Fine-tuning).</li>
 <li>We scored their reported checkpoints relative to fine-tuned Chronos-3 base, and recorded their training time, memory and forecast time (Supporting Information, <em>Model size</em>).</li>
 </ul></li>
+<li><strong>Fewer lagged series.</strong>
+<ul>
+<li>We gave the synthetic reporting model each of three low memory options, which group lags into fewer series per place, and scored it relative to the same model given every lag, on data with weekly and daily releases (Supporting Information, <em>Fewer lagged series</em>).</li>
+</ul></li>
 <li><strong>Trajectory pairing.</strong>
 <ul>
 <li>For the Ebola hub only, we compared the random walk nowcast’s rolling copula with no pairing (rolling and off).</li>
@@ -772,6 +777,7 @@ Figure&nbsp;8: Ebola forecasting hub, every hub submission with ours, scored by 
 <p>On the Ebola test rounds, the ablation without the attention biases scored pending relative to the synthetic reporting model.</p>
 <p>On the Ebola hub, the median rolling <span class="math inline">\(\rho_p\)</span> between provinces was [X] for the random walk nowcast, and pairing changed its national CRPS by [X] against no pairing (Supporting Information, <em>Impact of correlated trajectories</em>). Nationally, shuffling each cell’s draws on its own or sorting them into one rank per trajectory changed the synthetic reporting model’s energy score on log counts by [X] and [X] against its trajectories as drawn (Supporting Information, <em>Impact of correlated trajectories</em>).</p>
 <p>Fine-tuned Chronos-3 tiny and mini scored <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> and <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> relative to the synthetic reporting model on the development simulations, and <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> and <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> on the German development period, at <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> and <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> of its training time (Supporting Information, <em>Model size</em>).</p>
+<p>Grouping lags to use less memory scored <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> to <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> relative to every lag across the three options, with <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> of the lagged series (Supporting Information, <em>Fewer lagged series</em>).</p>
 <p>Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the same model without it, which scored [X] relative to fitting each zone on its own (Supporting Information, <em>Renewal model variants</em>).</p>
 </section>
 </section>

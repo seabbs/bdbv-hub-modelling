@@ -2322,7 +2322,14 @@ Our checkpoints were fine-tuned with last delays of 2 to 7 weeks or 14 to 49 day
 </table>
 <p>A dict of triangles, one per place with the same rows and delays, is forecast as one group, so Chronos-3 sees every place at once.
 A place named with another's name, a dash and its own (<code>N-1</code> in <code>N</code>) is read as part of it.
-<code>model=None</code> uses the pretrained Chronos-3, for a comparison with the fine-tuned one.</p>
+With many places or delays, <code>low_memory</code> groups the delays into fewer covariates, each holding the latest count within its group:</p>
+<ul>
+<li><code>"widening"</code>: groups of 1, 2, 4 and so on delays, so short delays keep the most detail.</li>
+<li><code>"equal"</code>: groups of one width, about the square root of the number of delays.</li>
+<li><code>"tail"</code>: the first quarter of the delays on their own, and the rest as one group.</li>
+</ul>
+<p>Checkpoints released before this option were trained only with every delay on its own, so their low memory forecasts can be worse.</p>
+<p><code>model=None</code> uses the pretrained Chronos-3, for a comparison with the fine-tuned one.</p>
 <h2 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h2>
 <!-- fmt: off -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="sd">"""Nowcast a reporting triangle with our fine-tuned Chronos-3."""</span>

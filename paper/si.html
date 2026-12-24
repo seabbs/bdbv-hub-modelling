@@ -122,6 +122,7 @@ window.Quarto = {
   <li><a href="#real-data-fine-tune-against-synthetic" id="toc-real-data-fine-tune-against-synthetic" class="nav-link" data-scroll-target="#real-data-fine-tune-against-synthetic">Real-data fine-tune against synthetic</a></li>
   <li><a href="#attention-biases-against-none" id="toc-attention-biases-against-none" class="nav-link" data-scroll-target="#attention-biases-against-none">Attention biases against none</a></li>
   <li><a href="#model-size" id="toc-model-size" class="nav-link" data-scroll-target="#model-size">Model size</a></li>
+  <li><a href="#fewer-lagged-series" id="toc-fewer-lagged-series" class="nav-link" data-scroll-target="#fewer-lagged-series">Fewer lagged series</a></li>
   <li><a href="#comparison-with-mantis-2" id="toc-comparison-with-mantis-2" class="nav-link" data-scroll-target="#comparison-with-mantis-2">Comparison with Mantis 2</a></li>
   <li><a href="#impact-of-correlated-trajectories" id="toc-impact-of-correlated-trajectories" class="nav-link" data-scroll-target="#impact-of-correlated-trajectories">Impact of correlated trajectories</a></li>
   <li><a href="#renewal-model-variants" id="toc-renewal-model-variants" class="nav-link" data-scroll-target="#renewal-model-variants">Renewal model variants</a></li>
@@ -268,7 +269,7 @@ y^{(k)}_{p,t} = \sum_{s=t-k+1}^{t} y_{p,s},
 <li><span class="math inline">\(D\)</span> is one more than the 98th percentile of the settling delays over the kept dates and places with a count.</li>
 <li>As step 2 depends on <span class="math inline">\(D\)</span>, we take the smallest <span class="math inline">\(D\)</span> that satisfies step 3.</li>
 </ol>
-<p>Reference dates before the first release are left out, as a first release that fills in earlier dates measures when releases began, not a delay. A delay on which no release fell carries the count of the delay before, as with weekly releases of daily data. If no reference date is old enough to have settled, <span class="math inline">\(D\)</span> is the whole release history. <span class="math inline">\(D\)</span> is capped only by the history, keeping two steps of context before the longest lag. Training blocks use the same rule, reading the simulation’s releases up to the cut-off. In 10% of training blocks we scale <span class="math inline">\(D\)</span> by a factor drawn from Normal(1, 0.05), so the model can handle <span class="math inline">\(D\)</span> set slightly differently. The rule is the same for the zero-shot and fine-tuned models.</p>
+<p>Reference dates before the first release are left out, as a first release that fills in earlier dates measures when releases began, not a delay. A delay on which no release fell carries the count of the delay before, as with weekly releases of daily data. If no reference date is old enough to have settled, <span class="math inline">\(D\)</span> is the whole release history. <span class="math inline">\(D\)</span> is capped only by the history, keeping two steps of context before the longest lag. Training blocks use the same rule, reading the simulation’s releases up to the cut-off. In 10% of training blocks we scale <span class="math inline">\(D\)</span> by a factor drawn from Normal(1, 0.05), so the model can handle <span class="math inline">\(D\)</span> set slightly differently. The rule is the same for the zero-shot and fine-tuned models. In 10% of training blocks each place has fewer lagged series, with <span class="math inline">\(D\)</span> and <span class="math inline">\(E\)</span> unchanged (<em>Fewer lagged series</em>).</p>
 <p><strong>Lags past <span class="math inline">\(T\)</span>.</strong> In the simulated training and validation blocks, a lagged series at a delay past the truth delay <span class="math inline">\(T\)</span> (<em>Loss</em>) repeats its reference date’s count in the latest release on or before <span class="math inline">\(t + T\)</span>, its target. The lagged series then carry nothing past the target, and the model learns that delays past <span class="math inline">\(T\)</span> add no information. A step of <span class="math inline">\(k\)</span> days is at lag <span class="math inline">\(d\)</span> in a release at most <span class="math inline">\(kd\)</span> days after its last day, so weekly and 3-day series stop at lag <span class="math inline">\(\lfloor T/k \rfloor\)</span>, the last reported by <span class="math inline">\(T\)</span> days on. A delay on which no release fell stays missing, and delays up to <span class="math inline">\(T\)</span> are unchanged. The forecasts of the held-out simulations stop their lagged series at each simulation’s <span class="math inline">\(T\)</span> in the same way. In the case studies <span class="math inline">\(D\)</span> is set to <span class="math inline">\(T\)</span>, so no lagged series is past it. <!-- TODO: compare with baselinenowcast's quantile delay rule, truncate_to_quantile, and cite @Johnson2025. --></p>
 <p><strong>Setting <span class="math inline">\(D\)</span> by hand.</strong> A user can instead fix <span class="math inline">\(D\)</span> for their setting, and both case studies do so.</p>
 <ul>
@@ -1343,6 +1344,11 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 <td>lag counts near the rule’s, so the model does not rely on its exact value</td>
 </tr>
 <tr class="even">
+<td><code>lag_patterns</code></td>
+<td>10% of blocks, and 33% of other systems over the block limit, by a low memory option: <code>widening</code> (34%), <code>equal</code> (33%), <code>tail</code> (33%)</td>
+<td>lags grouped into fewer series, so large blocks need less memory</td>
+</tr>
+<tr class="odd">
 <td><code>cadences</code> (daily)</td>
 <td><code>daily</code> (47%), <code>weekly</code> (33%), <code>daily_gaps</code> (10%), <code>weekdays</code> (10%)</td>
 <td>release cadences of the daily blocks</td>
@@ -1511,9 +1517,10 @@ Table&nbsp;4: The realised shares of the combinations of layout and options in t
 <p>We fine-tune and forecast only with blocks that fit in the memory of our available GPUs, and make several approximations to do so.</p>
 <ul>
 <li><p>A block holds at most pending series in the reported runs, the most the training GPU fits with every block’s activations recomputed, from its memory less a margin.</p></li>
-<li><p>Memory alone sets it, so a system is cut into views only where it does not fit whole.</p></li>
-<li><p>A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).</p></li>
-<li><p>In 40% of such systems the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.</p></li>
+<li><p>Memory alone sets it, so a system is cut down only where it does not fit whole.</p></li>
+<li><p>A third of systems with more series are kept whole with their lags grouped, where a low memory option fits (<em>Fewer lagged series</em>).</p></li>
+<li><p>The other systems with more series are cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).</p></li>
+<li><p>For 40% of the systems cut into views, the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.</p></li>
 <li><p>In 5% of the systems with regions or places above their leaves that fit, the block is laid out as the Ebola forecast is too: one joint view of the country, every region or place and the leaves the forecasts take as active, then each region or place with all its leaves.</p></li>
 <li><p>Places in different views then inform each other only through the aggregated totals.</p></li>
 <li><p>Each view keeps the whole block’s releases, steps and lag count.</p></li>
@@ -11517,6 +11524,75 @@ Table&nbsp;31: Chronos-3 by size: parameters and layers <span class="citation" d
 </figure>
 </div>
 </section>
+<section id="fewer-lagged-series" class="level3">
+<h3 class="anchored" data-anchor-id="fewer-lagged-series">Fewer lagged series</h3>
+<p>With daily counts, a place has a lagged series for every day up to the maximum delay <span class="math inline">\(D\)</span>, 43 for the Ebola hub, and these set most of a block’s memory. The model has a low memory mode, which groups the lags and gives each group as one series, holding each reference date’s latest count within the group. No reference date loses its latest count. What is lost is how the count built up within a group. <span class="math inline">\(D\)</span> and the last complete date do not change. There are three options:</p>
+<ul>
+<li><strong>Widening:</strong> groups of 1, 2, 4 and so on lags, so short lags keep the most detail.</li>
+<li><strong>Equal:</strong> groups of one width, about the square root of the number of lags.</li>
+<li><strong>Tail:</strong> the first quarter of the lags kept as a series each, and the rest as one group.</li>
+</ul>
+<p>At 43 lags these give 6, 7 and 12 lagged series per place.</p>
+<p><strong>Training.</strong> We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely. The model therefore trains on the layouts it is given in low memory mode. The number of lags differs between blocks, so the groups do too. Of the other systems too large for the training GPU, we keep a third whole by grouping their lags, with an option drawn from those that fit. Every place then stays in one block, at the cost of detail in the lags. We cut the rest into views, as we do where no option fits, so the model also trains on large systems with every lag (<em>Fitting in GPU memory</em>). We set these shares in advance and did not tune them.</p>
+<p><strong>Comparison.</strong> We score the synthetic reporting model with each option relative to the same model given every lag (<a href="#tbl-lag-patterns" class="quarto-xref">Table&nbsp;32</a>), on simulated outbreaks released weekly and daily, the Ebola hub, with weekly releases, and the German hub, with daily releases.</p>
+<div id="tbl-lag-patterns" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-lag-patterns-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;32: WIS on the log scale of the synthetic reporting model with each low memory option, relative to the same model given every lag. Below 1 is better than every lag. TODO: fill from the model trained with grouped lags, in the pipeline (<code>paper/scripts/lag_patterns.py</code>).
+</figcaption>
+<div aria-describedby="tbl-lag-patterns-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Lagged series</th>
+<th>Simulated, weekly releases</th>
+<th>Ebola, weekly releases</th>
+<th>Simulated, daily releases</th>
+<th>Germany, daily releases</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Every lag</td>
+<td>1.00</td>
+<td>1.00</td>
+<td>1.00</td>
+<td>1.00</td>
+</tr>
+<tr class="even">
+<td>Widening</td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+</tr>
+<tr class="odd">
+<td>Equal</td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+</tr>
+<tr class="even">
+<td>Tail</td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+<td><span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
 <section id="comparison-with-mantis-2" class="level3">
 <h3 class="anchored" data-anchor-id="comparison-with-mantis-2">Comparison with Mantis 2</h3>
 <p>Mantis 2 is a foundation model for infectious disease forecasting, and the published model closest to ours <span class="citation" data-cites="Dudley2026mantis2">(<a href="#ref-Dudley2026mantis2" role="doc-biblioref">Dudley et al. 2026</a>)</span>. It trains all of Chronos-2’s weights further on simulated outbreaks and surveillance data, and forecasts one to six weekly series up to 16 weeks ahead. In its own evaluation it had the lowest pooled log-scale WIS of the models compared across 30 forecasting tasks. It is designed to forecast from the counts it is given, not to nowcast, so this comparison asks how it does on a task outside its design.</p>
@@ -11528,12 +11604,12 @@ Table&nbsp;31: Chronos-3 by size: parameters and layers <span class="citation" d
 </ul>
 <p>We gave the fine-tuned models the triangle only, as they were trained on. We ran Mantis 2 from its authors’ released weights (version 2.0.0) with the input preparation of their code, and our forecasts matched those of their code to a relative difference below <span class="math inline">\(10^{-6}\)</span> on five test series. For Germany and the Ebola hub we gave it the week of the year its history starts in, as its authors’ R package allows, and for the simulated outbreaks, which have no season, the fixed week their Python code uses. Its paper describes latent feedback steps, which we did not find in the released model or code, so the scores are of the model as released. Its paper lists the 2018 to 2020 Ebola outbreak in the Democratic Republic of the Congo both among its data sources and as an evaluation dataset, so it may have seen data on Ebola; the current outbreak is not listed. Mantis 2 and Chronos-2 forecast each place on its own, as Mantis 2 takes at most six series, while Chronos-3 sees a block of places together. Even for one place, a weekly triangle with a delay of 42 days is eight series, more than Mantis 2 was trained on, and nothing in its training marks a series as a reporting delay.</p>
 <p><strong>Data and scores.</strong> We scored the comparison on each study’s data, for the simulated outbreaks, the German hub and the Ebola hub, with the same split between development and test data as the rest of the paper. A development build scores 100 outbreaks of the validation simulations, the German development period and the retrospective Ebola rounds, and the final build scores the held-out simulations, the German test period and every Ebola round. For Germany we used the nowcast dates that are Saturdays, whose 7-day sums end with the hub’s weeks, and the releases of Saturdays only. For the Ebola hub we scored the country and its provinces, and not the health zones. We scored WIS on Mantis 2’s 21 quantile levels, relative to the random walk nowcast, on the forecasts every model made. Mantis 2 needs eight weeks of history, so outbreaks at an earlier stage are left out. We give WIS on the log scale, which Mantis 2’s authors use, and on the natural scale. We chose to lead with the log scale after seeing scores on development data. In places with almost no cases, or whose cases restart after falling to zero, Mantis 2’s outer quantiles can be very large, as it forecasts on the <span class="math inline">\(\operatorname{asinh}\)</span> scale and its forecasts are transformed back, and a few such forecasts set its mean WIS on the natural scale.</p>
-<p><strong>Results.</strong> <a href="#tbl-mantis2" class="quarto-xref">Table&nbsp;32</a> gives the scores. On development data, further training did not consistently improve or degrade Chronos-2 for this task. On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub and for the nested strata of the simulated outbreaks, similarly for Germany as a whole and the simulated outbreaks’ national series, and better for the German states and age groups and the simulated outbreaks’ first level of strata. Given the delays, it scored better than Chronos-2 on the log scale in every study and at every level. The delays did not consistently improve Mantis 2 over complete data, which we expected, as it was not trained on them. The synthetic reporting model scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level. It scored better than the random walk nowcast on the Ebola hub and the nested strata of the simulated outbreaks, and similarly or worse elsewhere. On the natural scale, zero-shot mini and base given complete data scored better than it for the country on the Ebola hub, and zero-shot base for the provinces. Fine-tuned tiny and mini did less well than fine-tuned base, except mini in the simulated outbreaks’ first level of strata, and for the country on the Ebola hub they scored worse than the same sizes zero-shot. Results on test data are to be added.</p>
+<p><strong>Results.</strong> <a href="#tbl-mantis2" class="quarto-xref">Table&nbsp;33</a> gives the scores. On development data, further training did not consistently improve or degrade Chronos-2 for this task. On complete data, on the log scale, Mantis 2 scored worse than Chronos-2 on the Ebola hub and for the nested strata of the simulated outbreaks, similarly for Germany as a whole and the simulated outbreaks’ national series, and better for the German states and age groups and the simulated outbreaks’ first level of strata. Given the delays, it scored better than Chronos-2 on the log scale in every study and at every level. The delays did not consistently improve Mantis 2 over complete data, which we expected, as it was not trained on them. The synthetic reporting model scored better than Mantis 2 and every zero-shot model on the log scale in every study and at every level. It scored better than the random walk nowcast on the Ebola hub and the nested strata of the simulated outbreaks, and similarly or worse elsewhere. On the natural scale, zero-shot mini and base given complete data scored better than it for the country on the Ebola hub, and zero-shot base for the provinces. Fine-tuned tiny and mini did less well than fine-tuned base, except mini in the simulated outbreaks’ first level of strata, and for the country on the Ebola hub they scored worse than the same sizes zero-shot. Results on test data are to be added.</p>
 <p>These scores say little about how Mantis 2 forecasts on its own task, over longer horizons and from settled data, which its authors evaluate. The simulated outbreaks come from our own simulator, and the validation simulations also chose our checkpoints, so they favour our models. Our fine-tuned models are used here on weekly data only, one of the cadences they were trained on. The Ebola development rounds are few, and most of their scored weeks are nowcasts.</p>
 <div id="tbl-mantis2" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-mantis2-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;32: WIS relative to the random walk nowcast, on the log scale / on the natural scale, by model and input, for each study and level, on the forecasts every model made (n), over the nowcast and forecast weeks. Below 1 is better than the random walk nowcast. Complete: the weeks at least 95% reported. Triangle: every week, with the counts by reporting delay.
+Table&nbsp;33: WIS relative to the random walk nowcast, on the log scale / on the natural scale, by model and input, for each study and level, on the forecasts every model made (n), over the nowcast and forecast weeks. Below 1 is better than the random walk nowcast. Complete: the weeks at least 95% reported. Triangle: every week, with the counts by reporting delay.
 </figcaption>
 <div aria-describedby="tbl-mantis2-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <p><em>Not yet available: waits on the forecasts of the Mantis 2 comparison, which the workflow’s hosts make.</em></p>
@@ -11549,7 +11625,7 @@ Table&nbsp;32: WIS relative to the random walk nowcast, on the log scale / on th
 <li>A development build uses the retrospective rounds only in this section.</li>
 <li>The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.</li>
 <li>The median rolling <span class="math inline">\(\rho_p\)</span> between provinces is [X] for <code>randomwalknowcast</code>, with [X] of [X] nowcasts falling back to the prior.</li>
-<li><a href="#tbl-coupling" class="quarto-xref">Table&nbsp;33</a> scores the synthetic reporting model’s retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell’s draws shuffled on its own (independent) and sorted (comonotone), by level.</li>
+<li><a href="#tbl-coupling" class="quarto-xref">Table&nbsp;34</a> scores the synthetic reporting model’s retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell’s draws shuffled on its own (independent) and sorted (comonotone), by level.</li>
 </ul>
 <div id="fig-copula-impact" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
@@ -11564,7 +11640,7 @@ Figure&nbsp;54: Each score of <code>randomwalknowcast</code> with the rolling <s
 <div id="tbl-coupling" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-coupling-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;33: Ebola hub, by level: the synthetic reporting model’s trajectories with each cell’s draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn by its Gaussian copula: the energy score (ES) on counts and on log counts and the CRPS of each place’s sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
+Table&nbsp;34: Ebola hub, by level: the synthetic reporting model’s trajectories with each cell’s draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn by its Gaussian copula: the energy score (ES) on counts and on log counts and the CRPS of each place’s sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
 </figcaption>
 <div aria-describedby="tbl-coupling-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <p><em>Not yet available: waits on Chronos-3’s Ebola trajectories scored under each coupling.</em></p>
@@ -11580,12 +11656,12 @@ Table&nbsp;33: Ebola hub, by level: the synthetic reporting model’s trajectori
 <li><code>renewalbvd</code> against <code>renewal</code> shows whether stabilising with BVDOutbreakSize’s reproduction number estimates improved the forecasts <span class="citation" data-cites="BVDOutbreakSize">(<a href="#ref-BVDOutbreakSize" role="doc-biblioref">Abbott, Funk, and Holt 2026</a>)</span>.</li>
 <li><code>renewal</code> against <code>renewalsp</code> shows what pooling and transmission between places add.</li>
 <li>We compare them by pairwise relative skill on the forecasts each pair shares, with WIS on the natural and log scales, for the country, provinces and zones apart, as in the Ebola case study.</li>
-<li>Nationally, <code>renewalbvd</code> scored [X] relative to <code>renewal</code>, and <code>renewal</code> [X] relative to <code>renewalsp</code> (<a href="#tbl-renewal-variants" class="quarto-xref">Table&nbsp;34</a>).</li>
+<li>Nationally, <code>renewalbvd</code> scored [X] relative to <code>renewal</code>, and <code>renewal</code> [X] relative to <code>renewalsp</code> (<a href="#tbl-renewal-variants" class="quarto-xref">Table&nbsp;35</a>).</li>
 </ul>
 <div id="tbl-renewal-variants" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-renewal-variants-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;34: Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
+Table&nbsp;35: Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
 </figcaption>
 <div aria-describedby="tbl-renewal-variants-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <p><em>Not yet available: waits on the renewal variants’ Ebola scores.</em></p>
@@ -11616,14 +11692,14 @@ Table&nbsp;34: Renewal model variants on the Ebola hub rounds: the WIS of each m
 <h3 class="anchored" data-anchor-id="chronos-2-attention-biases">Chronos-2 attention biases</h3>
 <p>Group attention has no notion of which series is which beyond their histories, so on its own it can link a lag series to its place’s counts only by matching their values and history.</p>
 <ul>
-<li>We added four learned biases to Chronos-2’s group-attention scores (<a href="#tbl-chronos2-attention-biases" class="quarto-xref">Table&nbsp;35</a>).</li>
+<li>We added four learned biases to Chronos-2’s group-attention scores (<a href="#tbl-chronos2-attention-biases" class="quarto-xref">Table&nbsp;36</a>).</li>
 <li>They start at zero, so fine-tuning starts from base Chronos-2, as for the relation biases TableFormer adds to a pretrained model <span class="citation" data-cites="Yang2022">(<a href="#ref-Yang2022" role="doc-biblioref">Yang et al. 2022</a>)</span>.</li>
 <li>In Moirai’s ablation, additive learned variate embeddings gave a normalised MAE of 0.904 on the Monash benchmark, against 0.655 with the attention bias <span class="citation" data-cites="Woo2024">(<a href="#ref-Woo2024" role="doc-biblioref">Woo et al. 2024</a>)</span>.</li>
 </ul>
 <div id="tbl-chronos2-attention-biases" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-chronos2-attention-biases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;35: The learned biases added to Chronos-2’s group-attention scores.
+Table&nbsp;36: The learned biases added to Chronos-2’s group-attention scores.
 </figcaption>
 <div aria-describedby="tbl-chronos2-attention-biases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -11670,7 +11746,7 @@ Table&nbsp;35: The learned biases added to Chronos-2’s group-attention scores.
 <li>We added a learned bias for each relation <span class="math inline">\(r\)</span> to the scores: <span class="math display">\[
 a_{ij} = \operatorname{softmax}_j\!\left(q_i^\top k_j + M_{ij} + \sum_{r} b_r^{(l,h)}\,\mathbb{1}\!\left[(i,j) \in R_r\right]\right),
 \]</span> with one scalar <span class="math inline">\(b_r^{(l,h)}\)</span> per relation <span class="math inline">\(r\)</span>, layer <span class="math inline">\(l\)</span> and head <span class="math inline">\(h\)</span>, and <span class="math inline">\(b_r^{(l,h)} = 0\)</span> at the start.</li>
-<li>The relations are the pairs of rows in <a href="#tbl-chronos2-attention-biases" class="quarto-xref">Table&nbsp;35</a>: <span class="math display">\[
+<li>The relations are the pairs of rows in <a href="#tbl-chronos2-attention-biases" class="quarto-xref">Table&nbsp;36</a>: <span class="math display">\[
 \begin{aligned}
 R_\text{delays} &amp;= \{(i, j) : i \neq j,\ i \notin A,\ j \notin A,\ P(i) = P(j)\},\\
 R_\text{agg-of} &amp;= \{(i, j) : i \in A,\ j \notin A,\ P(i) = P(j)\},\\
