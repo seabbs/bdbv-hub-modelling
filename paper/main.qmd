@@ -798,7 +798,7 @@ Nationally, shuffling each cell's draws on its own or sorting them into one rank
 
 Fine-tuned Chronos-3 tiny and mini scored @placeholder and @placeholder relative to the synthetic reporting model on the {{< meta results.synthetic.scope >}}, and @placeholder and @placeholder on the German {{< meta results.germany.scope >}}, at @placeholder and @placeholder of its training time (Supporting Information, *Model size*).
 
-On development data, with the synthetic reporting model trained on every lag only, giving it 18% of the lagged series scored 0.94 relative to every lag on the log scale on simulations with weekly releases and 1.16 on the Ebola hub when each week of lags was merged, and 1.00 on simulations with daily releases when six lags in seven were skipped (Supporting Information, *Fewer lagged series*).
+On development data, with the synthetic reporting model trained on every lag only, giving it 18% of the lagged series scored 0.94 relative to every lag on the log scale on simulations with weekly releases and 1.16 on the Ebola hub when each week of lags was merged, and 1.00 on simulations and 1.21 on the German data with daily releases when six lags in seven were skipped (Supporting Information, *Fewer lagged series*).
 
 Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the same model without it, which scored [X] relative to fitting each zone on its own (Supporting Information, *Renewal model variants*).
 
