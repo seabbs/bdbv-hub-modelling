@@ -1,9 +1,8 @@
-"""Lag patterns: fewer lag series a place than one per lag.
+"""Low memory: fewer lag series a place than one per lag.
 
-A pattern groups the lags. Skipping gives each group's first lag;
-merging gives each step's latest count within the group, so no step's
-latest count is lost whatever the days releases fall on. The last
-complete step is the full triangle's either way.
+The lags are grouped, and a group is one series holding each step's latest
+count within it, so no step's latest count is lost whatever the days
+releases fall on. The last complete step is the full triangle's.
 """
 
 from __future__ import annotations
@@ -14,15 +13,15 @@ import numpy as np
 import pytest
 
 from nowcastfoundation.forecaster import (
+    LOW_MEMORY,
     FoundationModel,
     HubTriangle,
     LagPattern,
     layout_block,
+    low_memory_pattern,
 )
 
-SKIP = LagPattern(step=7)
-DENSE = LagPattern(step=7, dense=7)
-MERGE = LagPattern(step=7, merge=True)
+WEEKS = LagPattern((0, 7))
 
 
 def _triangle(every: int, steps: int = 40, lags: int = 14) -> HubTriangle:
@@ -38,8 +37,8 @@ def _triangle(every: int, steps: int = 40, lags: int = 14) -> HubTriangle:
     return HubTriangle(times, np.zeros((1, steps)), partial, steps - 1)
 
 
-def _series(tri: HubTriangle, pattern: LagPattern) -> dict[str, np.ndarray]:
-    block = layout_block(tri, "ragged", ["CD"], tri.n_context, pattern)
+def _series(tri: HubTriangle, low_memory) -> dict[str, np.ndarray]:
+    block = layout_block(tri, "ragged", ["CD"], tri.n_context, low_memory)
     return {
         name: np.concatenate([past, block["future_covariates"][name]])
         for name, past in block["past_covariates"].items()
@@ -52,81 +51,83 @@ def _latest(rows: np.ndarray) -> np.ndarray:
 
 
 @pytest.mark.parametrize(
-    ("pattern", "lags", "bands"),
+    ("starts", "lags", "bands"),
     [
-        (LagPattern(), 3, [(0, 0), (1, 1), (2, 2)]),
-        (SKIP, 14, [(0, 6), (7, 13)]),
-        (MERGE, 16, [(0, 6), (7, 13), (14, 15)]),
-        (LagPattern(step=3, dense=2), 7, [(0, 0), (1, 1), (2, 4), (5, 6)]),
-        (DENSE, 4, [(0, 0), (1, 1), (2, 2), (3, 3)]),
-        (LagPattern(starts=(0, 1, 3)), 7, [(0, 0), (1, 2), (3, 6)]),
+        ((0, 1, 3), 7, [(0, 0), (1, 2), (3, 6)]),
+        ((0,), 3, [(0, 2)]),
         # Groups past the last lag are left out.
-        (LagPattern(starts=(0, 2, 9)), 5, [(0, 1), (2, 4)]),
+        ((0, 2, 9), 5, [(0, 1), (2, 4)]),
     ],
 )
-def test_the_groups_cover_every_lag_once(pattern, lags, bands) -> None:
-    assert pattern.bands(lags) == bands
+def test_the_groups_cover_every_lag_once(starts, lags, bands) -> None:
+    assert LagPattern(starts).bands(lags) == bands
+
+
+@pytest.mark.parametrize(
+    ("option", "lags", "starts"),
+    [
+        ("widening", 43, (0, 1, 3, 7, 15, 31)),
+        ("widening", 7, (0, 1, 3)),
+        ("equal", 43, (0, 7, 14, 21, 28, 35, 42)),
+        ("equal", 7, (0, 3, 6)),
+        ("tail", 43, tuple(range(12))),
+        ("tail", 7, (0, 1, 2)),
+    ],
+)
+def test_an_option_s_groups_follow_the_lag_count(option, lags, starts) -> None:
+    assert low_memory_pattern(option, lags).starts == starts
+
+
+@pytest.mark.parametrize("option", LOW_MEMORY)
+@pytest.mark.parametrize("lags", [1, 2, 3, 15, 112])
+def test_an_option_gives_fewer_series(option, lags) -> None:
+    bands = low_memory_pattern(option, lags).bands(lags)
+    assert [d for a, b in bands for d in range(a, b + 1)] == list(range(lags))
+    assert len(bands) < lags or lags == 1
+
+
+def test_an_unknown_option_is_refused() -> None:
+    with pytest.raises(ValueError, match="widening, equal, tail"):
+        low_memory_pattern("other", 7)
+    with pytest.raises(ValueError, match="low_memory"):
+        FoundationModel("m", "daily", "ragged", low_memory="other")
 
 
 def test_the_default_gives_every_lag() -> None:
     tri = _triangle(1)
-    got = _series(tri, LagPattern())
+    got = _series(tri, None)
     assert list(got) == [f"CD_lag_{d}" for d in range(14)]
     rows = np.stack(list(got.values()))
     np.testing.assert_array_equal(rows, tri.partial[0].T)
 
 
-def test_skipping_keeps_the_first_lag_of_each_group() -> None:
-    tri = _triangle(1)
-    got = _series(tri, SKIP)
-    assert list(got) == ["CD_lag_0", "CD_lag_7"]
-    np.testing.assert_array_equal(got["CD_lag_7"], tri.partial[0, :, 7])
-    assert list(_series(tri, DENSE)) == [f"CD_lag_{d}" for d in range(8)]
-
-
 @pytest.mark.parametrize("every", [1, 3, 7])
-def test_merging_keeps_every_steps_latest_count(every) -> None:
+@pytest.mark.parametrize("option", LOW_MEMORY)
+def test_every_step_keeps_its_latest_count(option, every) -> None:
     tri = _triangle(every)
-    got = np.stack(list(_series(tri, MERGE).values()))
-    assert got.shape[0] == 2
+    got = np.stack(list(_series(tri, option).values()))
+    assert got.shape[0] < 14
     np.testing.assert_array_equal(_latest(got), _latest(tri.partial[0].T))
 
 
-def test_merging_weekly_releases_loses_no_cell() -> None:
+def test_weeks_of_weekly_releases_lose_no_cell() -> None:
     tri = _triangle(7)
-    got = np.stack(list(_series(tri, MERGE).values()))
+    got = np.stack(list(_series(tri, WEEKS).values()))
     cells = tri.partial[~np.isnan(tri.partial)]
     np.testing.assert_array_equal(np.sort(got[~np.isnan(got)]), np.sort(cells))
 
 
-def test_skipping_weekly_releases_leaves_most_steps_with_no_count() -> None:
-    tri = _triangle(7)
-    got = np.stack(list(_series(tri, SKIP).values()))
-    # One weekday of onsets is at a multiple of 7 days from a release.
-    assert (~np.isnan(got)).any(axis=0).sum() == len(range(39, -1, -7))
-
-
-def test_a_pattern_moves_no_context() -> None:
+@pytest.mark.parametrize("option", LOW_MEMORY)
+def test_low_memory_moves_no_context(option) -> None:
     tri = _triangle(1)
-    for pattern in (SKIP, DENSE, MERGE):
-        block = layout_block(tri, "ragged", ["CD"], tri.n_context, pattern)
-        assert block["target"].shape[1] == tri.n_context
+    block = layout_block(tri, "ragged", ["CD"], tri.n_context, option)
+    assert block["target"].shape[1] == tri.n_context
 
 
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"step": 0},
-        {"dense": -1},
-        {"starts": ()},
-        {"starts": (1, 2)},
-        {"starts": (0, 3, 3)},
-        {"starts": (0, 3), "step": 7},
-    ],
-)
-def test_a_bad_pattern_is_refused(bad) -> None:
+@pytest.mark.parametrize("starts", [(), (1, 2), (0, 3, 3)])
+def test_bad_groups_are_refused(starts) -> None:
     with pytest.raises(ValueError, match="lag pattern"):
-        LagPattern(**bad)
+        LagPattern(starts)
 
 
 def test_the_block_limit_counts_the_series_given() -> None:
@@ -136,11 +137,16 @@ def test_the_block_limit_counts_the_series_given() -> None:
     tri = _triangle(1)
     places = ["CD", *(f"CD-{i:02d}" for i in range(9))]
     tri = replace(tri, partial=np.repeat(tri.partial, 10, axis=0))
-    # Ten places of 15 series are over the limit; of 3 series, within it.
+    # Ten places of 15 series are over the limit; of 5 series, within it.
     assert len(model._views(places, tri)) > 1
-    merged = replace(model, lag_pattern=MERGE)
-    assert len(merged._views(places, tri)) == 1
+    low = replace(model, low_memory="widening")
+    assert len(low._views(places, tri)) == 1
 
 
-def test_a_default_pattern_keeps_the_stored_fits_keys() -> None:
-    assert "lag_pattern" not in repr(FoundationModel("m", "daily", "ragged"))
+def test_a_low_memory_model_keeps_its_own_stored_fits() -> None:
+    model = FoundationModel("m", "daily", "ragged")
+    # A model with every lag keeps the key it had before the option.
+    assert "low_memory" not in repr(model)
+    assert repr(model).startswith("FoundationModel(name='m', source='daily'")
+    low = replace(model, low_memory="tail")
+    assert repr(low) == repr(model)[:-1] + ", low_memory='tail')"

@@ -13,7 +13,11 @@ import pytest
 
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream
-from nowcastfoundation.forecaster import LagPattern
+from nowcastfoundation.forecaster import (
+    LOW_MEMORY,
+    LagPattern,
+    low_memory_pattern,
+)
 
 DAYS = [d.date().isoformat() for d in pd.date_range("2026-01-03", "2026-05-01")]
 
@@ -409,7 +413,6 @@ def test_a_drawn_pattern_groups_every_lag_once(kind, lags):
     for _ in range(200):
         name, pattern = ft.draw_lag_pattern(spec, lags, rng)
         assert name == kind
-        assert pattern.merge
         bands = pattern.bands(lags)
         flat = [d for a, b in bands for d in range(a, b + 1)]
         assert flat == list(range(lags))
@@ -427,12 +430,12 @@ def test_a_drawn_pattern_groups_every_lag_once(kind, lags):
 def test_one_lag_takes_no_pattern():
     spec = _patterned(**EVEN)["lag_patterns"]
     rng = np.random.default_rng(1)
-    assert ft.draw_lag_pattern(spec, 1, rng) == ("all", LagPattern())
+    assert ft.draw_lag_pattern(spec, 1, rng) == ("all", None)
 
 
 def test_a_training_block_s_lag_series_are_a_forecast_s():
     block = ft.training_block(_counts(), "daily", ("P01", "P02"), DAYS[:40])
-    pattern = LagPattern(starts=(0, 1, 3), merge=True)
+    pattern = LagPattern((0, 1, 3))
     lags = _per_place(block)
     thin = ft.pattern_block(block, pattern)
     for place in range(2):
@@ -486,3 +489,17 @@ def test_the_recipe_trains_a_tenth_of_blocks_with_patterns():
     patterns = _recipe()["lag_patterns"]
     assert patterns["share"] == 0.1
     assert patterns["mix"] == EVEN
+
+
+@pytest.mark.parametrize("option", LOW_MEMORY)
+@pytest.mark.parametrize("lags", [7, 15, 43])
+def test_training_draws_layouts_like_each_low_memory_option(option, lags):
+    # Each option is a kind training draws, with no more lags kept alone.
+    assert option in ft.LAG_PATTERN_KINDS
+    spec = _patterned(**{option: 1.0})["lag_patterns"]
+    rng = np.random.default_rng(1)
+    want = len(low_memory_pattern(option, lags).starts)
+    drawn = [
+        len(ft.draw_lag_pattern(spec, lags, rng)[1].starts) for _ in range(500)
+    ]
+    assert min(drawn) <= want <= max(drawn)
