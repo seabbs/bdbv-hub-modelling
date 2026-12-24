@@ -46,6 +46,7 @@ import urllib.request
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, ClassVar, Final
 
@@ -1877,9 +1878,10 @@ class LagPattern:
     """Which lag series the ragged layout gives each place.
 
     The first `dense` lags are a series each, and the rest are taken in
-    groups of `step`. A group is one series: its first lag alone, the
-    others skipped, or with `merge` each step's latest count within the
-    group. Merging keeps every step's latest count whatever days the
+    groups of `step`, or the groups are any, by their `starts`. A group is
+    one series: its first lag alone, the others skipped, or with `merge`
+    each step's latest count within the group. Merging keeps every step's
+    latest count whatever days the
     releases fall on. Skipping drops the steps whose releases fall on
     skipped lags: with weekly releases of daily counts and a `step` of 7,
     six onset days in seven.
@@ -1893,22 +1895,39 @@ class LagPattern:
         Leading lags given a series each.
     merge : bool
         Whether a group's series is each step's latest count within it.
+    starts : tuple of int, optional
+        The first lag of each group, from 0 and increasing, in place of
+        `step` and `dense`. The last group runs to the last lag.
     """
 
     step: int = 1
     dense: int = 0
     merge: bool = False
+    starts: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
-        """Check the group length and the leading lags."""
+        """Check the groups."""
         if self.step < 1 or self.dense < 0:
             raise ValueError(
                 f"lag pattern of step {self.step} and dense {self.dense}: "
                 "step must be at least 1 and dense at least 0"
             )
+        if self.starts is None:
+            return
+        if (self.step, self.dense) != (1, 0):
+            raise ValueError("lag pattern: starts replace step and dense")
+        if self.starts[:1] != (0,) or any(
+            b <= a for a, b in pairwise(self.starts)
+        ):
+            raise ValueError(
+                f"lag pattern: starts {self.starts} must increase from 0"
+            )
 
     def bands(self, lags: int) -> list[tuple[int, int]]:
         """Return each series' first and last lag, of `lags` lags."""
+        if self.starts is not None:
+            starts = [d for d in self.starts if d < lags]
+            return [(a, b - 1) for a, b in pairwise([*starts, lags])]
         dense = min(self.dense, lags)
         return [
             *((d, d) for d in range(dense)),

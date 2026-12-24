@@ -168,13 +168,14 @@ drawn per block at fine-tune time from the simulations already made: a
 late start to a share of blocks' releases (`release_start`), a share of
 blocks with no lag series (`complete_block`), a share whose lag count is
 the rule's times a factor drawn from Normal(1, `sd`) (`lag_jitter`), a
-share of daily blocks with fewer lag series (`lag_patterns`), and
+share of blocks with fewer lag series (`lag_patterns`), and
 the release cadences of each step width (`draw_cadence`). None leaves each
 block's releases as the block design draws them."""
 
-LAG_PATTERN_KINDS: Final = ("merge", "dense_merge", "skip", "dense_skip")
-"""The release layer's lag patterns (`draw_lag_pattern`): each group of lags
-merged or its first alone, from the first lag or after the `dense` ones."""
+LAG_PATTERN_KINDS: Final = ("equal", "widening", "uneven", "tail")
+"""How the release layer groups the lags after the ones it keeps
+(`draw_lag_pattern`): groups of one width, each wider than the last, of
+random widths, or one group of them all."""
 
 NAMED_PARAMETERS: Final = {
     "uniform": ("lower", "upper"),
@@ -193,15 +194,26 @@ def read_release_layer(path: Path | str) -> dict[str, Any]:
     return layer
 
 
+def _check_share_drawn(spec: dict[str, Any], part: str) -> None:
+    """Raise unless `spec` is a named distribution within 0 to 1."""
+    needs = NAMED_PARAMETERS.get(spec.get("dist", ""))
+    if needs is None or any(k not in spec for k in needs):
+        raise ValueError(f"release layer: {part} {spec!r}")
+    # A lognormal has no upper limit, so it is no share.
+    lower, upper = spec.get("lower", 0), spec.get("upper", 1)
+    if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
+        raise ValueError(f"release layer: {part} {spec!r}")
+
+
 def check_release_layer(layer: dict[str, Any]) -> None:
     """Raise unless every part of the release layer can be drawn.
 
     `start` needs a `share` from 0 to 1 and a named `age_share`
     distribution within 0 to 1; `no_lags` a `share` from 0 to 1;
     `lag_jitter` a `share` from 0 to 1 and a positive `sd`;
-    `lag_patterns` a `share` from 0 to 1, a `step` and `dense` that make a
-    `LagPattern` and a `mix` of `LAG_PATTERN_KINDS` summing to one. Each step
-    width of `cadences` (`NATIVE_CADENCE`) needs shares of that width's
+    `lag_patterns` a `share` from 0 to 1, a named `dense` distribution
+    within 0 to 1 and a `mix` of `LAG_PATTERN_KINDS` summing to one. Each
+    step width of `cadences` (`NATIVE_CADENCE`) needs shares of that width's
     cadences (`CADENCES`) summing to one.
 
     Raises
@@ -223,14 +235,7 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         share = start.get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
             raise ValueError(f"release layer: start share {share!r}")
-        spec = start.get("age_share", {})
-        needs = NAMED_PARAMETERS.get(spec.get("dist"))
-        if needs is None or any(k not in spec for k in needs):
-            raise ValueError(f"release layer: start age_share {spec!r}")
-        # A lognormal has no upper limit, so it is no share of the age.
-        lower, upper = spec.get("lower", 0), spec.get("upper", 1)
-        if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
-            raise ValueError(f"release layer: start age_share {spec!r}")
+        _check_share_drawn(start.get("age_share", {}), "start age_share")
     if "no_lags" in layer:
         share = layer["no_lags"].get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
@@ -247,10 +252,9 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         share, mix = spec.get("share"), spec.get("mix") or {}
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
             raise ValueError(f"release layer: lag_patterns share {share!r}")
-        try:
-            LagPattern(step=spec["step"], dense=spec["dense"])
-        except (KeyError, TypeError, ValueError) as err:
-            raise ValueError(f"release layer: lag_patterns {spec}") from err
+        if set(spec) != {"share", "dense", "mix"}:
+            raise ValueError(f"release layer: lag_patterns {sorted(spec)}")
+        _check_share_drawn(spec["dense"], "lag_patterns dense")
         shares = list(mix.values())
         if (
             not mix
@@ -273,23 +277,41 @@ def check_release_layer(layer: dict[str, Any]) -> None:
 
 
 def draw_lag_pattern(
-    spec: dict[str, Any], cadence: str, rng: np.random.Generator
+    spec: dict[str, Any], lags: int, rng: np.random.Generator
 ) -> tuple[str, LagPattern]:
-    """Return a daily block's lag pattern and its kind, `all` for every lag.
+    """Return a kind and lag pattern drawn for a block of `lags` lags.
 
-    With chance `spec["share"]`, a kind drawn from `spec["mix"]`. Weekly
-    releases are merged where the draw is to skip, as skipping would drop
-    every report of most onset days.
+    The first lags keep a series each, a share of `lags` drawn from
+    `spec["dense"]`. The rest are grouped by a kind drawn from
+    `spec["mix"]` (`LAG_PATTERN_KINDS`), and each group is merged, so every
+    step keeps its latest count. At least two lags share a group; a block
+    of one lag keeps it (`all`).
     """
-    if rng.random() >= spec["share"]:
+    if lags < 2:
         return "all", LagPattern()
     mix = spec["mix"]
     kind = str(rng.choice(list(mix), p=list(mix.values())))
-    if cadence == "weekly":
-        kind = kind.replace("skip", "merge")
-    dense = spec["dense"] if kind.startswith("dense") else 0
-    merge = kind.endswith("merge")
-    return kind, LagPattern(step=spec["step"], dense=dense, merge=merge)
+    dense = min(int(draw_named(spec["dense"], rng) * lags), lags - 2)
+    rest = lags - dense
+    # The groups' first lags, from the first lag after the dense ones.
+    firsts = [0]
+    if kind == "equal":
+        # Uniform on the log scale, so short groups are as likely as long.
+        width = round(np.exp(rng.uniform(np.log(2), np.log(max(2, rest / 2)))))
+        firsts = list(range(0, rest, width))
+    elif kind == "widening":
+        ratio, width = rng.uniform(1.25, 3), 1.0
+        while firsts[-1] + round(width) < rest:
+            firsts.append(firsts[-1] + round(width))
+            width *= ratio
+    elif kind == "uneven":
+        cuts = int(rng.integers(0, max(1, rest // 2)))
+        more = rng.choice(np.arange(1, rest), size=cuts, replace=False)
+        firsts += sorted(int(d) for d in more)
+    starts = [*range(dense), *(dense + d for d in firsts)]
+    if len(starts) == lags:
+        starts.pop()
+    return kind, LagPattern(starts=tuple(starts), merge=True)
 
 
 def release_start(
@@ -1313,6 +1335,7 @@ def outbreak_blocks(
             # A late start to the releases (`RELEASE_LAYER`), from a child
             # generator, so the other draws are as without it.
             start_days, no_lags, lag_scale = 0, False, 1.0
+            grouping: dict[str, Any] | None = None
             lag_kind, pattern = "all", LagPattern()
             if RELEASE_LAYER is not None:
                 layer_rng = option_rng.spawn(1)[0]
@@ -1329,11 +1352,11 @@ def outbreak_blocks(
                     jitter = RELEASE_LAYER["lag_jitter"]
                     if layer_rng.random() < jitter["share"]:
                         lag_scale = float(layer_rng.normal(1.0, jitter["sd"]))
-                # Fewer lag series: a pattern is in days, so daily steps.
-                if "lag_patterns" in RELEASE_LAYER and width == 1:
-                    lag_kind, pattern = draw_lag_pattern(
-                        RELEASE_LAYER["lag_patterns"], cadence, layer_rng
-                    )
+                # Fewer lag series, drawn once the lags are counted.
+                if "lag_patterns" in RELEASE_LAYER:
+                    spec = RELEASE_LAYER["lag_patterns"]
+                    if layer_rng.random() < spec["share"]:
+                        grouping = spec
             totals = any("-" in p for p in provinces)
             # A view with the country draws its cases as the whole did.
             country_rng = copy.deepcopy(parent_rng)
@@ -1365,6 +1388,12 @@ def outbreak_blocks(
                 continue
             # After `quiet`, which reads each step at its own lag, and
             # before the block limit, which counts the series given.
+            if grouping and not no_lags and LAYOUT != "complete":
+                lag_kind, pattern = draw_lag_pattern(
+                    grouping, block["n_covariates"] // len(places), layer_rng
+                )
+                if pattern.starts is not None:
+                    lag_kind += ": " + " ".join(map(str, pattern.starts))
             block = pattern_block(block, pattern)
             whole: dict[str, Any] = {"kind": "whole"}
             views: list[
