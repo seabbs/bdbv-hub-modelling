@@ -404,7 +404,8 @@ def validation(
     run's own size. Where the random walk nowcast has finished the same
     shards, its rows and zero-shot's follow, as checkpoint `zero-shot`.
     With `column`, a checkpoint whose table rows have no value of it is
-    scored from its shards too.
+    scored from its shards too. Before the run's first checkpoint is
+    scored, zero-shot's rows alone (`_untuned`).
     """
     in_table = _table_checkpoints(run_folder, column)
     out = []
@@ -438,7 +439,42 @@ def validation(
         )
         done = tuple(k for k, _, _ in pairs)
         out.append((name, Progress(done, total, len(done) == total), rows))
+    if not out and not in_table:
+        return _untuned(run_folder, run, total, score, key)
     return out
+
+
+def _untuned(
+    run_folder: Path, run: str, total: int, score: Scorer, key: str
+) -> list[tuple[str, Progress, list[dict[str, Any]]]]:
+    """Return a run's zero-shot's validation rows, with no checkpoint's.
+
+    Over the shards that its zero-shot (`key`) and the random walk nowcast
+    have both finished, with the random walk's rows. None without a key,
+    as only that tells the run's size's zero-shot from another's.
+    """
+    if not key:
+        return []
+    folder = run_folder.parent.parent / ZERO_SHOT_DIR / f"zero-shot-{key}"
+    pairs = []
+    for k in range(total):
+        zs = folder / "shards" / f"{k}.csv.gz"
+        if not zs.is_file():
+            continue
+        walk = zero_shot_shard(run_folder, zs, prefix=runs.BASELINE_PREFIX)
+        if walk is not None:
+            pairs.append((k, zs, walk))
+    if not pairs:
+        return []
+    rows = _validation_rows(
+        [],
+        [score(z) for _, z, _ in pairs],
+        run,
+        "n0",
+        [score(w) for _, _, w in pairs],
+    )
+    done = tuple(k for k, _, _ in pairs)
+    return [("zero-shot", Progress(done, total, len(done) == total), rows)]
 
 
 def _validation_rows(
@@ -454,7 +490,7 @@ def _validation_rows(
     from paperpipe.validation import validation_rows
 
     rows = validation_rows(
-        pd.concat(list(tuned), ignore_index=True),
+        pd.concat(list(tuned) or [base[0].iloc[:0]], ignore_index=True),
         pd.concat(list(base), ignore_index=True),
         run,
         name,
@@ -580,8 +616,8 @@ def german(
     """Return a run's German rows from its finished units.
 
     For a run whose own table is not written: each checkpoint whose unit
-    is done (`n<N>.done`), and the reference models at the run's `size`,
-    relative to the random walk nowcast on the cells they all have. A
+    is done (`n<N>.done`), if any, and the reference models at the run's
+    `size`, relative to the random walk nowcast on the cells they all have. A
     reference model still being forecast, on fewer dates than the random
     walk, is left out. None before the random walk's dates are there.
     `on_disk` is the folder the units' scores are kept in.
@@ -592,8 +628,6 @@ def german(
         for d in checkpoint_folders(units)
         if (units / f"{d.name}.done").exists()
     ]
-    if not done:
-        return []
     import pandas as pd
 
     from nowcastgermany import checkpoint as ck
