@@ -191,7 +191,12 @@ def test_places_share_one_block(fake: _FakePipeline) -> None:
 
 def test_low_memory_groups_the_lags(fake: _FakePipeline) -> None:
     tri = _triangle(12, 6)
-    for option, lags in ((None, 5), ("widening", 3), ("tail", 3)):
+    for option, lags in (
+        (None, 5),
+        ("widening", 3),
+        ("tail", 4),
+        ("tail:0.25", 3),
+    ):
         chronos_ft.forecast_triangle(tri, model=None, low_memory=option)
         (group,) = fake.calls[-1]["inputs"]
         assert len(group["past_covariates"]) == lags

@@ -1922,28 +1922,47 @@ LOW_MEMORY: Final = ("widening", "equal", "tail")
 of some of its blocks by them (`finetune.chronos.draw_lag_pattern`)."""
 
 
+TAIL_SHARE: Final = 0.5
+"""The share of lags the `tail` option keeps a series each by default."""
+
+
 def low_memory_pattern(option: str, lags: int) -> LagPattern:
     """Return the groups a low memory option makes of `lags` lags.
 
     `widening` doubles each group's width (1, 2, 4, ...), so short lags
     keep the most detail. `equal` has groups of one width, about the square
-    root of the lags: a week at 43 daily lags. `tail` keeps the first
-    quarter of the lags a series each and groups the rest as one. At
-    43 lags they give 6, 7 and 12 series.
+    root of the lags: a week at 43 daily lags. `tail` keeps the first half
+    of the lags a series each and groups the rest as one; `tail:0.25`
+    keeps the first quarter, and so on for any share between 0 and 1. At
+    43 lags the three give 6, 7 and 23 series. Training draws the share
+    `tail` keeps (`lag_patterns` in the release layer).
 
     Raises
     ------
     ValueError
-        For any other option.
+        For any other option or share.
     """
+    name, given, share = option.partition(":")
+    if given and name == "tail":
+        try:
+            kept_share = float(share)
+        except ValueError:
+            kept_share = 0.0
+        if not 0 < kept_share < 1:
+            raise ValueError(
+                f"low_memory option {option!r}: the share of lags kept must "
+                "be between 0 and 1"
+            )
+    else:
+        kept_share = TAIL_SHARE
     if option == "widening":
         starts = [2**k - 1 for k in range(lags.bit_length())]
         if lags == 2:
             starts = [0]
     elif option == "equal":
         starts = list(range(0, lags, max(min(2, lags), round(lags**0.5))))
-    elif option == "tail":
-        kept = max(0, min(math.ceil(lags / 4), lags - 2))
+    elif name == "tail":
+        kept = max(0, min(math.ceil(lags * kept_share), lags - 2))
         starts = list(range(kept + 1))
     else:
         raise ValueError(
@@ -2865,7 +2884,8 @@ class FoundationModel:
         stored fits of models without it keep their keys.
     low_memory : str, LagPattern or None
         Give each place fewer lag series, to use less memory: one of
-        `LOW_MEMORY` (`low_memory_pattern`) or groups of lags. The lag
+        `LOW_MEMORY` (`low_memory_pattern`), `tail` with the share of
+        lags it keeps (`tail:0.25`), or groups of lags. The lag
         count and the last complete step do not depend on it. None (the
         default) gives every lag, and is then not in the repr, so the
         stored fits of models without it keep their keys.
