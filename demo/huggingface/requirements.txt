@@ -15,6 +15,6 @@ numpy==2.5.5
 pandas==3.1.1
 scipy==1.18.1
 plotly==7.2.0
-nowcastutils @ https://github.com/seabbs/bdbv-hub-modelling/archive/4f889f8a27f0a7a2c62634c621dc3f94e019c6db.zip#subdirectory=packages/nowcastutils
-nowcastbaselines @ https://github.com/seabbs/bdbv-hub-modelling/archive/4f889f8a27f0a7a2c62634c621dc3f94e019c6db.zip#subdirectory=packages/nowcastbaselines
-nowcastfoundation @ https://github.com/seabbs/bdbv-hub-modelling/archive/4f889f8a27f0a7a2c62634c621dc3f94e019c6db.zip#subdirectory=packages/nowcastfoundation
+nowcastutils @ https://github.com/seabbs/bdbv-hub-modelling/archive/5a7dea13dd41bd475eb131af79a1a462876faedc.zip#subdirectory=packages/nowcastutils
+nowcastbaselines @ https://github.com/seabbs/bdbv-hub-modelling/archive/5a7dea13dd41bd475eb131af79a1a462876faedc.zip#subdirectory=packages/nowcastbaselines
+nowcastfoundation @ https://github.com/seabbs/bdbv-hub-modelling/archive/5a7dea13dd41bd475eb131af79a1a462876faedc.zip#subdirectory=packages/nowcastfoundation
