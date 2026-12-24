@@ -402,18 +402,17 @@ def _job_priorities(stdout):
     return found
 
 
-def test_jobs_rank_trainer_evaluation_scoring_references_then_batches(
+def test_jobs_rank_trainer_references_evaluation_scoring_then_batches(
     tmp_path,
 ):
     # Freed cores must not go to batches for later segments while the
     # German reference, checkpoint scoring or the trainer's batch copies
     # wait, or the GPU idles. One order (flowlib.compute):
     # the trainer, the quick hand-offs (its batches' copies, a
-    # checkpoint's release for its BDBV check), each checkpoint's scoring
-    # (newest first), the references, then simulation batches. The
-    # validation-loss evaluation goes right after the hand-offs and the batches
-    # the next segment reads, so the dashboard's validation loss never
-    # waits hours behind the CPU jobs.
+    # checkpoint's release for its BDBV check), the batches the next
+    # segment reads, the references every relative score and loss needs,
+    # the validation-loss evaluation, each checkpoint's scoring (newest
+    # first), then the other simulation batches.
     _hub(tmp_path)
     seg = tmp_path / "runs" / "finetuned" / "train" / "n250"
     seg.mkdir(parents=True)
@@ -468,10 +467,10 @@ def test_jobs_rank_trainer_evaluation_scoring_references_then_batches(
     assert {"hub_data", "ft_check_page"} <= seen
     assert min(tiers["train"]) > max(tiers["fetch"])
     # Every batch a segment still to train reads goes before the side jobs.
-    assert min(tiers["batch"]) > max(tiers["evaluate"])
+    assert min(tiers["batch"]) > max(tiers["reference"])
     assert min(tiers["fetch"]) > max(tiers["batch"])
     assert min(tiers["evaluate"]) > max(tiers["checkpoint"])
-    assert min(tiers["checkpoint"]) > max(tiers["reference"])
+    assert min(tiers["reference"]) > max(tiers["evaluate"])
     assert newest[500] > newest[250]
 
 
@@ -1533,9 +1532,9 @@ def test_score_workers_are_a_machine_setting(tmp_path):
         assert mem >= 3 * scoring.WORKER_MB + scoring.COORDINATOR_MB
 
 
-def test_newer_checkpoints_then_the_reference_are_scored_first(tmp_path):
-    # The reference every checkpoint is compared with never goes ahead of
-    # a checkpoint's scoring.
+def test_the_reference_then_newer_checkpoints_are_scored_first(tmp_path):
+    # The reference every checkpoint is compared with goes ahead of every
+    # checkpoint's scoring.
     config = {"score": {"labels": ["aaa", "bbb"]}}
     blocks = score_jobs(tmp_path, config)
     got = {}
@@ -1544,7 +1543,7 @@ def test_newer_checkpoints_then_the_reference_are_scored_first(tmp_path):
         if rule:
             label = re.search(r"wildcards: label=(\S+)", block)[1]
             got[label] = float(re.search(r"priority: ([\d.]+)", block)[1])
-    assert got["bbb"] > got["aaa"] > got["reference"]
+    assert got["reference"] > got["bbb"] > got["aaa"]
 
 
 def test_one_unit_runs_before_the_release_list_exists(tmp_path):
