@@ -1567,12 +1567,9 @@ There are three options:
 At 43 lags these give 6, 7 and 12 lagged series per place.
 
 **Training.**
-We group the lags in 10% of training blocks, daily, 3-day and weekly, so the model can handle each option.
-A block's groups are drawn at random, so the model does not learn one layout:
-
-- The first lags keep a series each, their share of the lags drawn uniformly from 0 to 0.5.
-- The rest are grouped in one of four ways, each as likely: groups of one width, groups that widen with the lag, groups of random widths, or a single group.
-
+We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely.
+The model therefore trains on the layouts it is given in low memory mode.
+The number of lags differs between blocks, so the groups do too.
 We set these shares in advance and did not tune them.
 
 **Comparison.**

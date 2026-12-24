@@ -33,7 +33,11 @@ from nowcastfoundation.finetune import (
     truth_delay_days,
     truth_delay_defined,
 )
-from nowcastfoundation.forecaster import LagPattern
+from nowcastfoundation.forecaster import (
+    LOW_MEMORY,
+    LagPattern,
+    low_memory_pattern,
+)
 from nowcastutils.base import NATIONAL
 
 CONTEXT = 364
@@ -172,12 +176,6 @@ share of blocks with fewer lag series (`lag_patterns`), and
 the release cadences of each step width (`draw_cadence`). None leaves each
 block's releases as the block design draws them."""
 
-LAG_PATTERN_KINDS: Final = ("equal", "widening", "uneven", "tail")
-"""How the release layer groups the lags after the ones it keeps
-(`draw_lag_pattern`): groups of one width, each wider than the last, of
-random widths, or one group of them all. Forecasts take the kinds of
-`forecaster.LOW_MEMORY`."""
-
 NAMED_PARAMETERS: Final = {
     "uniform": ("lower", "upper"),
     "beta": ("a", "b"),
@@ -195,26 +193,15 @@ def read_release_layer(path: Path | str) -> dict[str, Any]:
     return layer
 
 
-def _check_share_drawn(spec: dict[str, Any], part: str) -> None:
-    """Raise unless `spec` is a named distribution within 0 to 1."""
-    needs = NAMED_PARAMETERS.get(spec.get("dist", ""))
-    if needs is None or any(k not in spec for k in needs):
-        raise ValueError(f"release layer: {part} {spec!r}")
-    # A lognormal has no upper limit, so it is no share.
-    lower, upper = spec.get("lower", 0), spec.get("upper", 1)
-    if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
-        raise ValueError(f"release layer: {part} {spec!r}")
-
-
 def check_release_layer(layer: dict[str, Any]) -> None:
     """Raise unless every part of the release layer can be drawn.
 
     `start` needs a `share` from 0 to 1 and a named `age_share`
     distribution within 0 to 1; `no_lags` a `share` from 0 to 1;
     `lag_jitter` a `share` from 0 to 1 and a positive `sd`;
-    `lag_patterns` a `share` from 0 to 1, a named `dense` distribution
-    within 0 to 1 and a `mix` of `LAG_PATTERN_KINDS` summing to one. Each
-    step width of `cadences` (`NATIVE_CADENCE`) needs shares of that width's
+    `lag_patterns` a `share` from 0 to 1 and a `mix` of `LOW_MEMORY`
+    options summing to one. Each step width of `cadences`
+    (`NATIVE_CADENCE`) needs shares of that width's
     cadences (`CADENCES`) summing to one.
 
     Raises
@@ -236,7 +223,14 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         share = start.get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
             raise ValueError(f"release layer: start share {share!r}")
-        _check_share_drawn(start.get("age_share", {}), "start age_share")
+        spec = start.get("age_share", {})
+        needs = NAMED_PARAMETERS.get(spec.get("dist"))
+        if needs is None or any(k not in spec for k in needs):
+            raise ValueError(f"release layer: start age_share {spec!r}")
+        # A lognormal has no upper limit, so it is no share of the age.
+        lower, upper = spec.get("lower", 0), spec.get("upper", 1)
+        if spec["dist"] == "lognormal" or not 0 <= lower <= upper <= 1:
+            raise ValueError(f"release layer: start age_share {spec!r}")
     if "no_lags" in layer:
         share = layer["no_lags"].get("share")
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
@@ -253,13 +247,12 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         share, mix = spec.get("share"), spec.get("mix") or {}
         if not isinstance(share, (int, float)) or not 0 <= share <= 1:
             raise ValueError(f"release layer: lag_patterns share {share!r}")
-        if set(spec) != {"share", "dense", "mix"}:
+        if set(spec) != {"share", "mix"}:
             raise ValueError(f"release layer: lag_patterns {sorted(spec)}")
-        _check_share_drawn(spec["dense"], "lag_patterns dense")
         shares = list(mix.values())
         if (
             not mix
-            or set(mix) - set(LAG_PATTERN_KINDS)
+            or set(mix) - set(LOW_MEMORY)
             or min(shares) < 0
             or abs(sum(shares) - 1) > 1e-9
         ):
@@ -280,39 +273,17 @@ def check_release_layer(layer: dict[str, Any]) -> None:
 def draw_lag_pattern(
     spec: dict[str, Any], lags: int, rng: np.random.Generator
 ) -> tuple[str, LagPattern | None]:
-    """Return a kind and lag pattern drawn for a block of `lags` lags.
+    """Return a low memory option drawn for a block, and its groups of lags.
 
-    The first lags keep a series each, a share of `lags` drawn from
-    `spec["dense"]`. The rest are grouped by a kind drawn from
-    `spec["mix"]` (`LAG_PATTERN_KINDS`), and each group is merged, so every
-    step keeps its latest count. At least two lags share a group; a block
-    of one lag keeps it (`all`).
+    The option is drawn from `spec["mix"]` and groups the block's `lags`
+    lags as a forecast's (`forecaster.low_memory_pattern`). A block of one
+    lag keeps it (`all`).
     """
     if lags < 2:
         return "all", None
     mix = spec["mix"]
-    kind = str(rng.choice(list(mix), p=list(mix.values())))
-    dense = min(int(draw_named(spec["dense"], rng) * lags), lags - 2)
-    rest = lags - dense
-    # The groups' first lags, from the first lag after the dense ones.
-    firsts = [0]
-    if kind == "equal":
-        # Uniform on the log scale, so short groups are as likely as long.
-        width = round(np.exp(rng.uniform(np.log(2), np.log(max(2, rest / 2)))))
-        firsts = list(range(0, rest, width))
-    elif kind == "widening":
-        ratio, width = rng.uniform(1.25, 3), 1.0
-        while firsts[-1] + round(width) < rest:
-            firsts.append(firsts[-1] + round(width))
-            width *= ratio
-    elif kind == "uneven":
-        cuts = int(rng.integers(0, max(1, rest // 2)))
-        more = rng.choice(np.arange(1, rest), size=cuts, replace=False)
-        firsts += sorted(int(d) for d in more)
-    starts = [*range(dense), *(dense + d for d in firsts)]
-    if len(starts) == lags:
-        starts.pop()
-    return kind, LagPattern(tuple(starts))
+    option = str(rng.choice(list(mix), p=list(mix.values())))
+    return option, low_memory_pattern(option, lags)
 
 
 def release_start(
@@ -1398,8 +1369,6 @@ def outbreak_blocks(
                 lag_kind, pattern = draw_lag_pattern(
                     grouping, block["n_covariates"] // len(places), layer_rng
                 )
-                if pattern is not None:
-                    lag_kind += ": " + " ".join(map(str, pattern.starts))
             block = pattern_block(block, pattern)
             whole: dict[str, Any] = {"kind": "whole"}
             views: list[

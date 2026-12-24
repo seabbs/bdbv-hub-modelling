@@ -1918,8 +1918,8 @@ class LagPattern:
 
 
 LOW_MEMORY: Final = ("widening", "equal", "tail")
-"""The low memory options (`low_memory_pattern`), each a way training
-groups the lags of some of its blocks (`finetune.chronos.draw_lag_pattern`)."""
+"""The low memory options (`low_memory_pattern`). Training groups the lags
+of some of its blocks by them (`finetune.chronos.draw_lag_pattern`)."""
 
 
 def low_memory_pattern(option: str, lags: int) -> LagPattern:

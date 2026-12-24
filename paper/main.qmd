@@ -303,7 +303,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.
   - In half of the blocks with places the national count equals the sum of the places, and in the other half it exceeds it.
   - Training blocks set the maximum delay by the same rule in 90% of blocks, and scale it by a factor drawn from Normal(1, 0.05) in the other 10%, so the model can handle it set slightly differently.
-  - 10% of blocks have their lags grouped at random into fewer lagged series, each with the latest count within its group, so the model can handle large blocks in less memory (Supporting Information, *Fewer lagged series*).
+  - 10% of blocks have their lags grouped into fewer lagged series by one of three low memory options, each series with the latest count within its group, so the model can handle large blocks in less memory (Supporting Information, *Fewer lagged series*).
 
 - **Fitting in GPU memory.**
   - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).

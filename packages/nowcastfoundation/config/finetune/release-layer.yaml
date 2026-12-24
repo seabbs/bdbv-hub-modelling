@@ -25,18 +25,14 @@ no_lags:
 lag_jitter:
   share: 0.1
   sd: 0.05
-# lag_patterns: the share of blocks, of any step width, given fewer lag
-# series. The first lags keep a series each: `dense` draws their share of
-# the block's lags. The rest are grouped, each group one series holding
-# each step's latest count within it, so no step loses its latest count:
-# in groups of one width (equal), each wider than the last (widening), of
-# random widths (uneven) or as one group (tail), with random widths a
-# block (finetune.chronos.draw_lag_pattern). The other blocks have every
-# lag. The shares are set in advance, not tuned.
+# lag_patterns: the share of blocks, of any step width, whose lags are
+# grouped into fewer series by a low memory option, and the options' mix
+# (nowcastfoundation.forecaster.low_memory_pattern), so the model learns
+# the layouts low memory forecasts use. The other blocks have every lag.
+# The shares are set in advance, not tuned.
 lag_patterns:
   share: 0.1
-  dense: {dist: uniform, lower: 0, upper: 0.5}
-  mix: {equal: 0.25, widening: 0.25, uneven: 0.25, tail: 0.25}
+  mix: {widening: 0.34, equal: 0.33, tail: 0.33}
 # cadences: the release cadences of each step width and their shares, in
 # place of the block design's (finetune.chronos.BLOCK_DESIGN). Daily-step
 # blocks are 60% of all blocks; a third of them released weekly

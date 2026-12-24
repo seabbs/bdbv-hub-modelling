@@ -71,7 +71,7 @@ Chronos-3 forecasts every target series in a block jointly, from one shared last
   At 43 lags they give 6, 7 and 12 lag series.
   $D$ and $t^*$ stay the same.
   Every lag is the default.
-  In training, 10% of blocks have their lags grouped at random, in layouts that cover these options (`lag_patterns` in the release layer).
+  In training, 10% of blocks have their lags grouped by one of these options, each as likely (`lag_patterns` in the release layer).
   The lag series run past $t^*$ as known future values, which is how recent counts reach the nowcast.
   A place with no cases has no lag series, as they would be all zero.
   So the daily block, where 75 of 546 places have cases, fits in memory.
