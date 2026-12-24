@@ -17,7 +17,7 @@ dynamic = ["dependencies"]
 nowcast-demo = "app:local"
 
 [tool.setuptools]
-py-modules = ["app", "baseline", "chart", "model", "score", "triangle"]
+py-modules = ["app", "baseline", "chart", "model", "panel", "score", "triangle"]
 packages = ["examples"]
 package-data = { examples = ["*.csv"] }
 

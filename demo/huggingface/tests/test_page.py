@@ -19,6 +19,8 @@ import pandas as pd
 import pytest
 
 import app
+import panel
+import score
 import triangle as tr
 
 pytestmark = pytest.mark.slow
@@ -27,6 +29,7 @@ MARK = "Zyxwtown upon the very long river, north bank"
 """A location's name, to look for in what the demo leaves behind."""
 
 LAPTOP = (1280, 720)
+SHORT = {name: panel.SHORT[k] for k, name in score.NAMES.items()}
 
 
 def start(folder, port):
@@ -454,7 +457,7 @@ def test_each_option_updates_the_plot(page):
 def test_the_other_models_are_shown_only_when_ticked(page):
     assert "random walk" in page.text("#results")
     assert "Random walk" not in page.text("#key")
-    assert "Chronos-3" not in page.text("#results")
+    assert "Complete data" not in page.text("#results")
     ours = page.quantiles()
     page.press("Options")
     page.page.get_by_label("Draw the random walk nowcast").check()
@@ -463,13 +466,14 @@ def test_the_other_models_are_shown_only_when_ticked(page):
     for name in (app.COMPLETE, app.TRIANGLE):
         page.page.get_by_label(name, exact=True).check()
         page.settle()
-        assert name in page.text("#results")
+        assert SHORT[name] in page.text("#results")
         assert name in page.text("#key")
     assert page.quantiles() == ours
     for name in (app.COMPLETE, app.TRIANGLE):
         page.page.get_by_label(name, exact=True).uncheck()
     page.settle()
-    assert "Chronos-3" not in page.text("#results") + page.text("#key")
+    assert "Complete data" not in page.text("#results")
+    assert "Chronos-3" not in page.text("#key")
 
 
 @pytest.mark.parametrize(
@@ -485,8 +489,8 @@ def test_each_other_model_can_be_shown_alone(page, name, called):
     page.page.get_by_label(app.OURS, exact=True).uncheck()
     page.settle()
     results = page.text("#results")
-    assert name in results
-    assert app.OURS not in results
+    assert SHORT[name] in results
+    assert SHORT[app.OURS] not in results
     assert "random walk" in results
     assert name in page.text("#key")
     assert page.quantiles(called)
@@ -558,7 +562,7 @@ def test_an_upload_of_new_counts_or_totals_is_read_and_run(page, files):
     assert page.chosen("#dates") == ["30 Jun 2026"]
     assert "not in the data" in page.text("#results")
     page.pick("#dates", "20 Apr 2026")
-    assert "In 90% interval" in page.text("#results")
+    assert "In interval" in page.text("#results")
     new = page.quantiles()
     assert {r["location"] for r in new} == {MARK, "Other"}
     # A long name is cut in its box, not by the page.

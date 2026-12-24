@@ -64,7 +64,7 @@ def test_the_time_is_for_a_slow_reader():
 
 
 def test_every_caption_has_its_time(film):
-    assert len(film.shown) == 14
+    assert len(film.shown) == 16
     for shown in film.shown:
         words = len(shown.text.split())
         assert shown.seconds >= 1.5 + 0.5 * words + 2.5 * shown.look - 0.05

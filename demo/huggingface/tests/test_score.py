@@ -77,7 +77,9 @@ def test_the_wis_is_the_repository_s_own():
     y = rng.poisson(40, 50).astype(float)
     levels = np.array(model.LEVELS)
     want = scope["wis_quantile"](np.log1p(y), np.log1p(q), levels)["wis"]
-    np.testing.assert_allclose(score.log_wis(y, q), want, rtol=1e-12)
+    np.testing.assert_allclose(
+        score.wis_parts(y, q).sum(axis=1), want, rtol=1e-12
+    )
 
 
 def test_coverage_is_counted_over_every_date_and_place():
@@ -117,31 +119,31 @@ def test_a_share_is_given_only_with_enough_counts():
     assert score.share(4, 5) == "4 of 5"
 
 
-def test_the_strip_names_the_other_model_only_when_it_ran():
-    final = [10.0] * 30
-    ours = [score.pair(triangle(final), quantiles(centre=12))]
-    text = score.strip(ours)
-    assert "Nowcast" in text
-    assert "Forecast" in text
-    assert "random walk" not in text
-    assert "Chronos-3" not in text
-    text = score.strip(ours, simple=ours)
-    assert "random walk" in text
-    assert "1.00" in text
-    assert "Chronos-3" not in text
-    both = score.strip(ours, simple=ours, base=ours, complete=ours)
-    # Each model has rows of its own, with its own score.
-    for name in score.NAMES.values():
-        assert both.count(name) == 2
-    assert both.count("1.00") == 6
-    assert both.count('<th scope="col">') == 4
+def test_the_score_s_parts_add_up_and_say_which_way_it_missed():
+    levels = np.array([[2.0, 4.0, 6.0, 10.0, 15.0, 20.0, 25.0]] * 3)
+    final = np.array([10.0, 60.0, 0.0])
+    low, width, high = score.wis_parts(final, levels).T
+    y, q = np.log1p(final)[:, None], np.log1p(levels)
+    loss = (((y < q) - score.LEVELS) * (q - y)).sum(axis=1) / 3.5
+    assert low + width + high == pytest.approx(loss)
+    assert (low[0], high[0]) == (0, 0)
+    assert low[1] > 0 == high[1]
+    assert high[2] > 0 == low[2]
 
 
-def test_a_model_that_could_not_run_is_said_to():
+def test_the_parts_are_over_the_counts_every_model_has():
     final = [10.0] * 30
-    ours = [score.pair(triangle(final), quantiles(centre=12))]
-    text = score.strip(ours, simple=ours, complete=[None])
-    assert text.count("could not run") == 2
+    dates = ("2026-03-10", "2026-03-20")
+    near, far = (
+        [score.pair(triangle(final, d), quantiles(d, c)) for d in dates]
+        for c in (12, 40)
+    )
+    got = score.breakdown({"ours": far, "base": [near[0], None]})
+    for kind in score.KINDS:
+        one = far[0][far[0]["type"] == kind]
+        assert sum(got[kind]["ours"].values()) == pytest.approx(
+            one["wis"].mean()
+        )
 
 
 @pytest.mark.parametrize(

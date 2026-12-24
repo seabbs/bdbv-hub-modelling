@@ -577,6 +577,11 @@ def _use(settings: Mapping[str, Any]) -> list[str]:
         "It runs on the CPU unless `device` or the environment variable "
         "`DEVICE` names `cuda` or `mps`.",
         f"The [project's site]({SITE}) describes the triangle and the output.",
+        "",
+        "To host it on Hugging Face Inference Endpoints, choose Deploy. "
+        "`handler.py` loads the model with our package and says what to "
+        "send.",
+        "It has run on our own computer, but not yet on an endpoint.",
     ]
 
 

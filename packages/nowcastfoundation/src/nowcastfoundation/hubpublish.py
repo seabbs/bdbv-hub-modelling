@@ -80,6 +80,11 @@ ADAPTER_CONFIG: Final = "adapter_config.json"
 """PEFT's settings of an adapter, one of `ADAPTER_FILES`."""
 
 
+ENDPOINT_FILES: Final = ("handler.py", "requirements.txt")
+"""What Hugging Face Inference Endpoints needs to serve a model, from
+`endpoint/`."""
+
+
 def _json(path: Path) -> dict[str, Any]:
     """Return a JSON file's object, or an empty one if it is not there."""
     return json.loads(path.read_text()) if path.is_file() else {}
@@ -200,6 +205,8 @@ def build_folder(
         shutil.copy2(adapter / name, out / name)
     _drop_empty_task(out / ADAPTER_CONFIG)
     shutil.copy2(checkpoint / "settings.json", out / "settings.json")
+    for name in ENDPOINT_FILES:
+        shutil.copy2(Path(__file__).parent / "endpoint" / name, out / name)
     sums = tuple(
         (name, hashlib.sha256((out / name).read_bytes()).hexdigest())
         for name in (*ADAPTER_FILES, "settings.json")

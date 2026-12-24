@@ -1,0 +1,7 @@
+# What handler.py needs on Hugging Face Inference Endpoints (Python 3.12 or
+# later). Our packages install from GitHub at one commit.
+chronos-forecasting==3.0.0
+peft==0.22.0
+nowcastutils @ https://github.com/seabbs/bdbv-hub-modelling/archive/43501c0347b5261105bf107c7f7ceeeac02af1e5.zip#subdirectory=packages/nowcastutils
+nowcastbaselines @ https://github.com/seabbs/bdbv-hub-modelling/archive/43501c0347b5261105bf107c7f7ceeeac02af1e5.zip#subdirectory=packages/nowcastbaselines
+nowcastfoundation @ https://github.com/seabbs/bdbv-hub-modelling/archive/43501c0347b5261105bf107c7f7ceeeac02af1e5.zip#subdirectory=packages/nowcastfoundation

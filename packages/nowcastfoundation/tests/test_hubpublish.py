@@ -58,6 +58,7 @@ def test_the_folder_reads_back_as_the_checkpoint(
         "settings.json",
         fc.SUMS_FILE,
         CARD_FILE,
+        *hp.ENDPOINT_FILES,
     }
     # The Hub reader takes it as the checkpoint the folder came from.
     monkeypatch.setattr(

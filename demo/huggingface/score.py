@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,8 +20,11 @@ Pairs = Sequence["pd.DataFrame | None"]
 """One table of `pair` for each nowcast date, None where a model has none."""
 
 
-def log_wis(final: np.ndarray, quantiles: np.ndarray) -> np.ndarray:
-    """Return the weighted interval score of log(1 + count).
+PARTS = ("low", "width", "high")
+
+
+def wis_parts(final: np.ndarray, quantiles: np.ndarray) -> np.ndarray:
+    """Return the weighted interval score of log(1 + count), in its parts.
 
     Parameters
     ----------
@@ -29,11 +32,25 @@ def log_wis(final: np.ndarray, quantiles: np.ndarray) -> np.ndarray:
         The final counts, `[N]`.
     quantiles : numpy.ndarray
         The quantiles at `LEVELS`, `[N, 7]`.
+
+    Returns
+    -------
+    numpy.ndarray
+        `[N, 3]`, in the order of `PARTS`: what is added for forecasts too
+        low, for the width of the intervals and for forecasts too high.
+        They sum to the score.
     """
     y = np.log1p(np.maximum(final, 0))[:, None]
     q = np.log1p(np.maximum(quantiles, 0))
-    loss = ((y < q) - LEVELS) * (q - y)
-    return loss.sum(axis=1) / (len(LEVELS) // 2 + 0.5)
+    half = len(LEVELS) // 2
+    lower, middle = q[:, :half], q[:, half : half + 1]
+    upper = q[:, :half:-1]
+    low = np.maximum(y - upper, 0).sum(axis=1)
+    high = np.maximum(lower - y, 0).sum(axis=1)
+    low += 0.5 * np.maximum(y - middle, 0)[:, 0]
+    high += 0.5 * np.maximum(middle - y, 0)[:, 0]
+    width = ((upper - lower) * LEVELS[:half]).sum(axis=1)
+    return np.stack([low, width, high], axis=1) / (half + 0.5)
 
 
 def pair(tri: Triangle, table: pd.DataFrame | None) -> pd.DataFrame | None:
@@ -59,7 +76,9 @@ def pair(tri: Triangle, table: pd.DataFrame | None) -> pd.DataFrame | None:
     wide.columns.name = None
     wide["nowcast_date"] = tri.cutoff
     if tri.final is None or tri.settles is None:
-        return wide.iloc[:0].assign(final=0.0, reported=0.0, wis=0.0)
+        return wide.iloc[:0].assign(
+            final=0.0, reported=0.0, wis=0.0, **dict.fromkeys(PARTS, 0.0)
+        )
     at = pd.MultiIndex.from_frame(wide[["location", "reference_date"]])
     wide["final"] = tri.final.unstack().reindex(at).to_numpy(dtype=float)
     counts = pd.DataFrame(tri.reported.T, tri.dates, tri.places)
@@ -67,9 +86,9 @@ def pair(tri: Triangle, table: pd.DataFrame | None) -> pd.DataFrame | None:
     settled = wide["reference_date"] + pd.Timedelta(days=tri.settles)
     wide = wide[(settled > tri.cutoff) & wide["final"].notna()]
     wide = wide.reset_index(drop=True)
-    return wide.assign(
-        wis=log_wis(wide["final"].to_numpy(), wide[list(LEVELS)].to_numpy())
-    )
+    parts = wis_parts(wide["final"].to_numpy(), wide[list(LEVELS)].to_numpy())
+    wide[list(PARTS)] = parts
+    return wide.assign(wis=parts.sum(axis=1))
 
 
 @dataclass(frozen=True)
@@ -146,6 +165,28 @@ def relative(ours: Pairs, other: Pairs) -> dict[str, Relative]:
     return out
 
 
+def breakdown(models: Mapping[str, Pairs]) -> dict[str, dict]:
+    """Return each model's mean score in its `PARTS`, by kind.
+
+    They are over the counts that every model given has forecast.
+    """
+    made = {
+        name: pd.concat([p for p in pairs if p is not None]).set_index(KEY)
+        for name, pairs in models.items()
+    }
+    shared = None
+    for rows in made.values():
+        shared = (
+            rows.index if shared is None else shared.intersection(rows.index)
+        )
+    out: dict[str, dict] = {kind: {} for kind in KINDS}
+    for name, rows in made.items():
+        same = rows.loc[rows.index.isin(shared), list(PARTS)]
+        for kind, mean in same.groupby(level="type").mean().iterrows():
+            out[str(kind)][name] = {p: float(mean[p]) for p in PARTS}
+    return out
+
+
 def share(held: int, n: int) -> str:
     """Return a share of the counts, as a percentage if there are enough."""
     if n < ENOUGH:
@@ -161,8 +202,6 @@ NAMES = {
 }
 """Each model's name by its input, in the order they are shown."""
 
-BETTER = " (below 1 is better)"
-
 
 def scored(tris: Sequence[Triangle], tables: Pairs) -> int:
     """Return how many forecasts have a final count to check against."""
@@ -171,56 +210,6 @@ def scored(tris: Sequence[Triangle], tables: Pairs) -> int:
         for tri, table in zip(tris, tables, strict=True)
         if table is not None
     )
-
-
-def strip(
-    ours: Pairs,
-    simple: Pairs | None = None,
-    base: Pairs | None = None,
-    complete: Pairs | None = None,
-    waiting: bool = False,
-    main: str = "ours",
-) -> str:
-    """Return the small table of results by the plot, as HTML.
-
-    Each model has rows of its own, in the order of `NAMES`. `waiting`
-    leaves room for the simple model's score, still running, and `main` says
-    whose results `ours` is, a key of `NAMES`.
-    """
-    head = ["", "In 90% interval", "In 50% interval"]
-    if simple is not None or waiting:
-        head.append(f"Score relative to {SIMPLE}{BETTER}")
-    given = {"complete": complete, "base": base, main: ours}
-    shown = {k: given[k] for k in NAMES if given.get(k) is not None}
-    rows = []
-    for model, pairs in shown.items():
-        # Our model needs no name when it is alone.
-        name = "" if list(shown) == ["ours"] else f"{NAMES[model]}, "
-        got = results(pairs)
-        against = None if simple is None else relative(pairs, simple)
-        for kind in KINDS:
-            r = got[kind]
-            cells = [f"{name}{kind}".capitalize()]
-            if r.n:
-                cells += [share(r.in90, r.n), share(r.in50, r.n)]
-            elif all(p is None for p in pairs):
-                cells += ["could not run", ""]
-            else:
-                cells += ["not in the data", ""]
-            if against is not None:
-                value = against[kind].value
-                cells.append("" if value is None else f"{value:.2f}")
-            elif waiting:
-                cells.append("&hellip;" if r.n else "")
-            rows.append(cells)
-    top = "".join(f'<th scope="col">{c}</th>' for c in head)
-    body = "".join(
-        f'<tr><th scope="row">{c[0]}</th>'
-        + "".join(f"<td>{x}</td>" for x in c[1:])
-        + "</tr>"
-        for c in rows
-    )
-    return f"<table><thead><tr>{top}</tr></thead><tbody>{body}</tbody></table>"
 
 
 def unknown(tris: Sequence[Triangle]) -> str:
@@ -336,6 +325,10 @@ def details(
         "cases are reported in these data and the count our model was "
         "trained to forecast. Dates that have not settled, or had by the "
         "nowcast date, are left out.",
+        "\n\n**Score.** The mean weighted interval score on the log scale, "
+        "over the counts every model shown has forecast. It adds up the width "
+        "of the intervals and how far final counts fall above them (forecasts "
+        "too low) or below them (too high).",
         "\n\n**Is that good?** About 90% and 50% of final counts should be "
         "in the two intervals. A few dates from one outbreak are a small "
         "check, not an overall measure of the model.",
