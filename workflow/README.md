@@ -492,7 +492,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   For reporting only. The test round is never read.
   - Zero-shot Chronos-3 is the same for every run scored on the same validation simulations, so it runs once for them all, in `<ROOT>/validation-synthetic/zero-shot-<key>/`, keyed by the scored seeds, outbreaks, draws and model, and by the run's Chronos-3 size when it is not base, at which it forecasts (`CHRONOS_SIZE`).
     It reads the simulations of the first trained run scored on them.
-  - The random walk nowcast, which the dashboard's overview scales to, runs once for every size in `<ROOT>/validation-synthetic/randomwalk-nowcast-<key>/`, on the CPU (`validation_synthetic_baseline_shard`). `rel_wis_walk` is each model's WIS relative to it on the forecasts they share.
+  - The random walk nowcast, which the dashboard's overview scales to, runs once for every size in `<ROOT>/validation-synthetic/randomwalk-nowcast-<key>/`, on the CPU (`validation_synthetic_baseline_shard`). `rel_wis_walk` is each model's WIS relative to it on the forecasts they share, `rel_log_wis_walk` the same on the log scale.
   - Zero-shot on the random walk nowcast is a further reference row, made the same way in its own folder, `<ROOT>/validation-synthetic/baselinenowcast-zero-shot-<key>/` (`validation_synthetic_reference_shard`, `validation_synthetic_reference`).
   - Each checkpoint's forecasts and zero-shot's run as `score.validation.shards` jobs (`validation_synthetic_shard`, `validation_synthetic_base_shard`; `VALIDATION_SHARDS` overrides it), each forecasting every `shards`-th outbreak on a forecasting job's threads (`forecast.threads`).
     One cheap job joins them (`validation_synthetic`, `validation_synthetic_base`, `paper/scripts/gather_synthetic.py`) into what one job would give, row for row.
@@ -754,14 +754,17 @@ The Site workflow checks the copy again before it serves it.
 
 The fine-tuning page has sections for status, workflow, overview, loss, attention bias, LoRA update, performance on real data, nowcasts, recent activity and tables.
 The overview (`flowlib.dashboard.overview`) is one bar chart of each model's relative skill against the random walk nowcast, which is 1, on a log axis.
-Its groups are the synthetic validation set, Germany national, by age and by state, and Ebola national and by province.
-Germany's values are the relative WIS on the log scale from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
-Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
+Its top row has the synthetic validation set and the means, each the geometric mean of the relative scores with equal weights: Germany, Ebola, and overall those two with the synthetic validation set.
+Its bottom row has Germany national, by age and by state, and Ebola national and by province.
+Its scores are on the log scale or absolute, by a switch above the chart.
+Germany's values are the relative WIS from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
+Ebola's are the pairwise relative CRPS from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
 The synthetic validation set's are the relative WIS over every horizon and level from each run's validation table (`<run>/reports/validation-scores.csv`), or from the shards finished so far.
 Until a run's own table is written, its German values are scored from the units finished so far (`flowlib.dashboard.partial.german`).
 Ebola's health zones are not scored.
 "Show runs" has a button for each set of runs in `dashboard.run_presets`; every run and reference has its own in the fold beside them, closed until opened.
-The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
+The runs follow the page's selector, each at the checkpoints picked with the buttons above the chart, its latest scored one by default.
+The references and the runs' variant models have their own buttons there.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
 The LoRA update panels cover time attention, group attention, the output layer and, for a run with `lora_feed_forward`, the feed-forward layers.
 The Workflow section shows the newest Snakemake run of the checkout, from its log in `.snakemake/log/` (`flowlib.dashboard.progress`).

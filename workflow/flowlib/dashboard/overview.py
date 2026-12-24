@@ -1,20 +1,21 @@
 """One overview of relative skill across the validation set, Germany and Ebola.
 
-Each model's pairwise relative WIS on the log scale (sample CRPS for
-Ebola), scaled to the random walk nowcast (`REFERENCE_MODEL`), by group:
-the synthetic validation set, Germany's levels and Ebola's levels
-(`GROUPS`). Read from the score tables the workflow writes; until a
-table is written, from the units finished so far (`partial`):
+Each model's relative WIS (sample CRPS for Ebola), on the log and the
+absolute scale, scaled to the random walk nowcast (`REFERENCE_MODEL`), by
+group: the synthetic validation set, Germany's levels and Ebola's levels
+(`GROUPS`), and their means (`MEANS`). Read from the score tables the
+workflow writes; until a table is written, from the units finished so far
+(`partial`):
 
 - Germany: the scoring cache's score table (`scores.read`) and each
-  run's own (`RUN_TABLE`), `rel_log_wis` on the cells every model in
-  the table shares (`nowcastgermany.checkpoint.germany_rows`).
+  run's own (`RUN_TABLE`), `rel_log_wis` and `rel_wis` on the cells
+  every model in the table shares (`nowcastgermany.checkpoint.germany_rows`).
 - Ebola: the reference models' skill tables in the scoring cache and
-  each run's checkpoints' (`EBOLA_SKILL`), `rel_log_crps` from
+  each run's checkpoints' (`EBOLA_SKILL`), `rel_log_crps` and `rel_crps` from
   `nowcasteval.scoring.pairwise_skill` on the forecasts the models
   share (`bdbvhub.devunit.skill_rows`).
-- The validation set: its rows (`page.validation_rows`), `rel_wis_walk`
-  over every horizon and level.
+- The validation set: its rows (`page.validation_rows`),
+  `rel_log_wis_walk` and `rel_wis_walk`, over every horizon and level.
 
 A checkpoint is `<run>#<simulations>`, a run's variant model's (such as
 fine-tuned on baselinenowcast) `<its selector entry>#<simulations>`
@@ -28,6 +29,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -43,19 +45,35 @@ REFERENCE_MODEL = "randomwalknowcast"
 """The model every value is scaled to: every dataset has it."""
 
 GROUPS: dict[str, str] = {
+    "overall": "Overall mean",
     "validation": "Synthetic validation",
+    "germany": "Germany mean",
+    "ebola": "Ebola mean",
     "germany:national": "Germany national",
     "germany:age": "Germany by age",
     "germany:states": "Germany by state",
     "ebola:national": "Ebola national",
     "ebola:provinces": "Ebola provinces",
 }
-"""The groups, in page order: the levels the score tables have."""
+"""The groups, in page order: the means, then the score tables' levels."""
+
+MEANS: dict[str, tuple[str, ...]] = {
+    "germany": ("germany:national", "germany:age", "germany:states"),
+    "ebola": ("ebola:national", "ebola:provinces"),
+    "overall": ("validation", "germany", "ebola"),
+}
+"""The groups each mean is over, equally weighted, in the order made."""
+
+ROWS = ("overall", "validation", "germany", "ebola")
+"""The groups of the chart's first row; the others are its second."""
+
+VALIDATION_VALUE = "rel_log_wis_walk"
+"""The validation table's column of the log-scale values."""
 
 SCORES = {
     "validation": "relative WIS",
-    "germany": "relative WIS, log scale",
-    "ebola": "pairwise relative CRPS, log scale",
+    "germany": "relative WIS",
+    "ebola": "pairwise relative CRPS",
 }
 """What a dataset's values are, for a bar's tooltip."""
 
@@ -132,18 +150,45 @@ def _reference(
 
 
 class _Values:
-    """Values by group and series: the first one given is kept."""
+    """Values by group and series: the first one given is kept.
+
+    `by` are of the scores on the log scale, `natural` of the absolute
+    scores.
+    """
 
     def __init__(self) -> None:
         self.by: dict[str, dict[str, list[float | int]]] = {
             g: {} for g in GROUPS
         }
+        self.natural: dict[str, dict[str, list[float | int]]] = {
+            g: {} for g in GROUPS
+        }
 
-    def add(self, group: str, series: str | None, value: Any, n: Any) -> None:
-        v = _num(value)
-        if group not in self.by or series is None or v is None:
+    def add(
+        self, group: str, series: str | None, log: Any, natural: Any, n: Any
+    ) -> None:
+        if group not in GROUPS or group in MEANS or series is None:
             return
-        self.by[group].setdefault(series, [round(v, 4), _count(n)])
+        for by, value in ((self.by, log), (self.natural, natural)):
+            v = _num(value)
+            if v is not None:
+                by[group].setdefault(series, [round(v, 4), _count(n)])
+
+    def means(self) -> None:
+        """Add each mean group's values (`MEANS`).
+
+        The geometric mean of a series' relative scores, each group the
+        same weight. Only a series with a value in every group has one,
+        so means are over the same groups.
+        """
+        for by in (self.by, self.natural):
+            for mean, parts in MEANS.items():
+                for s in by[parts[0]]:
+                    got = [by[g][s] for g in parts if s in by[g]]
+                    if len(got) == len(parts):
+                        v = statistics.geometric_mean([x for x, _ in got])
+                        n = sum(int(k) for _, k in got)
+                        by[mean][s] = [round(v, 4), n]
 
 
 def checkpoint(run: str, n: Any, model: str = nowcasts.RUN_MODEL) -> str | None:
@@ -204,6 +249,7 @@ def german(
                 f"germany:{row.get('level')}",
                 series,
                 row.get("rel_log_wis"),
+                row.get("rel_wis"),
                 row.get("n"),
             )
     which = Classifier(run_list, references)
@@ -222,6 +268,7 @@ def german(
             f"germany:{row.get('level')}",
             series,
             row.get("rel_log_wis"),
+            row.get("rel_wis"),
             row.get("n"),
         )
 
@@ -251,7 +298,7 @@ def validation(
     """Add the synthetic validation's values, over every horizon and level.
 
     `rows` are each run's validation score rows, by its key. Rows scored
-    without the random walk nowcast (no `rel_wis_walk`) have no value.
+    without the random walk nowcast (no `rel_log_wis_walk`) have no value.
     """
     for r in run_list:
         for row in rows.get(r.key, ()):
@@ -263,7 +310,11 @@ def validation(
             else:
                 series = checkpoint(r.key, row.get("outbreaks"))
             values.add(
-                "validation", series, row.get("rel_wis_walk"), row.get("n")
+                "validation",
+                series,
+                row.get(VALIDATION_VALUE),
+                row.get("rel_wis_walk"),
+                row.get("n"),
             )
 
 
@@ -282,6 +333,7 @@ def ebola(
                 f"ebola:{row.get('level')}",
                 _reference(row.get("model", ""), size, references),
                 row.get("rel_log_crps"),
+                row.get("rel_crps"),
                 row.get("n"),
             )
     for r in run_list:
@@ -304,6 +356,7 @@ def ebola(
                     f"ebola:{row.get('level')}",
                     series,
                     row.get("rel_log_crps"),
+                    row.get("rel_crps"),
                     row.get("n"),
                 )
 
@@ -379,9 +432,10 @@ def payload(
 ) -> dict[str, Any]:
     """Return the overview's data.
 
-    `groups`: each group's key, label, score (`SCORES`) and why it is
-    missing (empty when it has values); `values`: by group, each series'
-    [value, forecasts scored]; `runs`: each run's key, label and colour;
+    `groups`: each group's key, label, chart row, score (`SCORES`) and
+    why it is missing (empty when it has values); `values`: by group, each
+    series' [value, forecasts scored] on the log scale, `natural` those
+    of the absolute scores; `runs`: each run's key, label and colour;
     `variants`: their variant models (`_variants`); `series`: each
     reference series' label and colour; `reference`: the random walk's
     series.
@@ -390,18 +444,26 @@ def payload(
     validation(values, run_list, references, validation_rows or {})
     german(values, run_list, references, score_rows, rule, cache, on_disk)
     ebola(values, run_list, references, cache)
+    values.means()
     by = values.by
     return {
         "groups": [
             {
                 "key": g,
                 "label": label,
-                "score": SCORES.get(g.split(":")[0], ""),
+                "row": 0 if g in ROWS else 1,
+                "score": (
+                    "geometric mean of "
+                    + ", ".join(GROUPS[p] for p in MEANS[g])
+                    if g in MEANS
+                    else SCORES[g.split(":")[0]]
+                ),
                 "missing": "" if by[g] else MISSING.get(g, NO_TABLE),
             }
             for g, label in GROUPS.items()
         ],
         "values": {g: v for g, v in by.items() if v},
+        "natural": {g: v for g, v in values.natural.items() if v},
         "runs": [
             {"key": r.key, "label": r.label, "color": r.colour}
             for r in run_list
@@ -441,10 +503,11 @@ def section(
         separators=(",", ":"),
     ).replace("</", "<\\/")
     return (
-        "<p class=mut>Relative WIS (the synthetic validation and, on the "
-        "log scale, Germany) or CRPS (Ebola, on the log scale) against the "
-        "random walk nowcast, on the forecasts each "
+        "<p class=mut>Relative WIS (the synthetic validation and Germany) or "
+        "CRPS (Ebola) against the random walk nowcast, on the forecasts each "
         f"model shares with the others; below 1 beats it.{tip}</p>"
+        "<div id=ovck class=gck></div><div id=ovref class=gck></div>"
+        "<div id=ovscale class=gck></div>"
         "<div class=card><div id=ovplot></div>"
         "<div id=ovleg class=leg></div></div>"
         f'<script type="application/json" id=ovdata>{data}</script>'

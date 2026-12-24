@@ -267,9 +267,13 @@ def test_each_model_is_also_relative_to_the_random_walk() -> None:
     assert got["foundation"] == pytest.approx(0.25)
     assert got["foundation_zeroshot"] == pytest.approx(0.5)
     assert got["randomwalknowcast"] == pytest.approx(1.0)
+    log = one.set_index("model")["rel_log_wis_walk"]
+    assert log["randomwalknowcast"] == pytest.approx(1.0)
+    assert log.notna().all()
     # The score against zero-shot is the same with it as without.
     alone = validation_rows(tuned, base, "finetuned", "n1600", 1600)
     assert alone["rel_wis_walk"].isna().all()
+    assert alone["rel_log_wis_walk"].isna().all()
     keys = ["horizons", "level", "model"]
     both = out.merge(alone, on=keys, suffixes=("", "_alone"))
     assert (both["rel_wis"] == both["rel_wis_alone"]).all()

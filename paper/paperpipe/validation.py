@@ -74,11 +74,13 @@ COLUMNS: Final = (
     "wis",
     "rel_wis",
     "rel_wis_walk",
+    "rel_log_wis_walk",
     "coverage_50",
     "coverage_90",
 )
 """The validation score table's columns. `rel_wis` is relative to `BASE`,
-`rel_wis_walk` to `WALK`, each on the forecasts a model shares with it."""
+`rel_wis_walk` and, on the log scale, `rel_log_wis_walk` to `WALK`, each on
+the forecasts a model shares with it."""
 
 
 def synthetic_level(location: str) -> str:
@@ -134,11 +136,13 @@ def _summary(scores: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     )
     out = out.rename(columns={"rel_score": "rel_wis"})
     if not (scores["model"] == WALK).any():
-        return out.assign(rel_wis_walk=float("nan"))
+        nan = float("nan")
+        return out.assign(rel_wis_walk=nan, rel_log_wis_walk=nan)
     walk = relative_scores(scores, by=by, baseline=WALK)
-    walk = walk.rename(columns={"rel_score": "rel_wis_walk"})
+    names = {"rel_score": "rel_wis_walk", "rel_log_score": "rel_log_wis_walk"}
+    walk = walk.rename(columns=names)
     return out.merge(
-        walk[["model", *by, "rel_wis_walk"]], on=["model", *by], how="left"
+        walk[["model", *by, *names.values()]], on=["model", *by], how="left"
     )
 
 
