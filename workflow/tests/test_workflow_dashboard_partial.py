@@ -217,6 +217,44 @@ def test_partial_validation_is_relative_to_zero_shot_on_its_shards(tmp_path):
     assert all(r["checkpoint"] == "n200" for r in rows)
 
 
+def test_zero_shot_is_scored_before_a_run_s_first_checkpoint(tmp_path):
+    root = tmp_path / "root"
+    run = root / "runs" / "r"
+    (run / "train" / "n100").mkdir(parents=True)
+    where = root / "validation-synthetic"
+    zs = _shard_files(where / "zero-shot-abc" / "shards", 0, "obs 0")
+    other = _shard_files(where / "zero-shot-def" / "shards", 0, "obs 0")
+    wis = {
+        str(zs): _scores("foundation_zeroshot", 3.0, 0),
+        str(other): _scores("foundation_zeroshot", 9.0, 0),
+    }
+
+    def rows(key="abc"):
+        return partial.validation(
+            run, "r", 1, score=lambda p: wis[str(p)], key=key
+        )
+
+    # Nothing to compare with until the random walk nowcast is there.
+    assert rows() == []
+    walk = _shard_files(where / "randomwalk-nowcast-x" / "shards", 0, "obs 0")
+    wis[str(walk)] = _scores("randomwalknowcast", 2.0, 0)
+    [(name, progress, got)] = rows()
+    assert name == "zero-shot"
+    assert progress.gathered
+    assert {r["checkpoint"] for r in got} == {"zero-shot"}
+    by = {
+        r["model"]: r["rel_wis_walk"]
+        for r in got
+        if r["horizons"] == "all" and r["level"] == "all"
+    }
+    assert by == {
+        "foundation_zeroshot": pytest.approx(1.5),
+        "randomwalknowcast": pytest.approx(1.0),
+    }
+    # A run whose own zero-shot is not known has none.
+    assert rows(key="") == []
+
+
 def test_a_checkpoint_in_the_joined_table_is_not_partial(tmp_path):
     root = tmp_path / "root"
     run = root / "runs" / "r"
@@ -400,6 +438,13 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
     assert by["foundation_zeroshot", "n400"]["rel_log_wis"] == 0.5
     assert by["foundation_zeroshot", "n400"]["outbreaks"] == 400
     assert {r["n"] for r in rows} == {2}
+    # Before the first checkpoint is scored, the reference models alone.
+    for n in (100, 400):
+        (units / f"n{n}.done").unlink()
+    alone = partial.german(run, cache, "mini")
+    assert {(r["model"], r["checkpoint"]) for r in alone} == {
+        (ck.BASELINE, "zero-shot")
+    }
     # Nothing to compare with yet.
     got["reference-mini"] = None
     assert partial.german(run, cache, "mini") == []
