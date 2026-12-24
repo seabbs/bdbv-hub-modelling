@@ -59,6 +59,9 @@ def _latest(rows: np.ndarray) -> np.ndarray:
         (MERGE, 16, [(0, 6), (7, 13), (14, 15)]),
         (LagPattern(step=3, dense=2), 7, [(0, 0), (1, 1), (2, 4), (5, 6)]),
         (DENSE, 4, [(0, 0), (1, 1), (2, 2), (3, 3)]),
+        (LagPattern(starts=(0, 1, 3)), 7, [(0, 0), (1, 2), (3, 6)]),
+        # Groups past the last lag are left out.
+        (LagPattern(starts=(0, 2, 9)), 5, [(0, 1), (2, 4)]),
     ],
 )
 def test_the_groups_cover_every_lag_once(pattern, lags, bands) -> None:
@@ -110,7 +113,17 @@ def test_a_pattern_moves_no_context() -> None:
         assert block["target"].shape[1] == tri.n_context
 
 
-@pytest.mark.parametrize("bad", [{"step": 0}, {"dense": -1}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"step": 0},
+        {"dense": -1},
+        {"starts": ()},
+        {"starts": (1, 2)},
+        {"starts": (0, 3, 3)},
+        {"starts": (0, 3), "step": 7},
+    ],
+)
 def test_a_bad_pattern_is_refused(bad) -> None:
     with pytest.raises(ValueError, match="lag pattern"):
         LagPattern(**bad)

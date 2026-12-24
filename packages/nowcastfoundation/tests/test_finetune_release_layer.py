@@ -355,17 +355,31 @@ def test_the_recipe_s_layer_jitters_a_tenth_of_lag_counts():
 
 
 def _patterned(**mix):
-    return {"lag_patterns": {"share": 1.0, "step": 7, "dense": 7, "mix": mix}}
+    dense = {"dist": "uniform", "lower": 0, "upper": 0.5}
+    return {"lag_patterns": {"share": 1.0, "dense": dense, "mix": mix}}
+
+
+EVEN = dict.fromkeys(ft.LAG_PATTERN_KINDS, 0.25)
 
 
 def _per_place(block):
-    return block["n_covariates"] // block["n_targets"]
+    return block["n_covariates"] // len(block["places"])
 
 
-def test_a_patterned_daily_block_has_fewer_lag_series_and_the_same_targets():
+def _latest(block):
+    """Return each place's latest count of each step, over its lags."""
+    x = block["context"][block["n_targets"] :]
+    lags = x.reshape(len(block["places"]), _per_place(block), -1)
+    seen = np.isfinite(lags)
+    last = seen.shape[1] - 1 - seen[:, ::-1].argmax(axis=1)
+    return np.take_along_axis(lags, last[:, None], axis=1)[:, 0]
+
+
+@pytest.mark.parametrize("kind", ft.LAG_PATTERN_KINDS)
+def test_a_patterned_block_keeps_every_step_s_latest_count(kind):
     off = {(b["source"], b["cut"]): b for b in _blocks(None)}
-    on = _blocks(_patterned(merge=1.0))
-    fewer = 0
+    on = _blocks(_patterned(**{kind: 1.0}))
+    widths = set()
     for b in on:
         a = off[(b["source"], b["cut"])]
         n = a["n_targets"]
@@ -373,19 +387,52 @@ def test_a_patterned_daily_block_has_fewer_lag_series_and_the_same_targets():
         assert b["context"].shape[0] == n + b["n_covariates"]
         assert b["n_future_covariates"] == b["n_covariates"]
         assert stream.nowcast_steps(b) == stream.nowcast_steps(a)
-        if ft.DAYS_PER_STEP[b["source"]] == 1:
-            assert _per_place(b) == -(-_per_place(a) // 7)
-            fewer += b["n_covariates"] < a["n_covariates"]
-        else:
-            # A pattern is in days, so only daily steps take one.
+        if _per_place(a) < 2:
             assert b["lag_pattern"] == "all"
-            np.testing.assert_array_equal(a["context"], b["context"])
-    assert fewer
+            continue
+        assert _per_place(b) < _per_place(a)
+        np.testing.assert_array_equal(_latest(a), _latest(b))
+        assert b["lag_pattern"].split(":")[0] == kind
+        starts = b["lag_pattern"].split(": ")[1].split()
+        assert len(starts) == _per_place(b)
+        widths.add(ft.DAYS_PER_STEP[b["source"]])
+    # Every step width takes a pattern, not daily steps alone.
+    assert widths == {1, 3, 7}
+
+
+@pytest.mark.parametrize("kind", ft.LAG_PATTERN_KINDS)
+@pytest.mark.parametrize("lags", [2, 3, 7, 15, 43, 112])
+def test_a_drawn_pattern_groups_every_lag_once(kind, lags):
+    spec = _patterned(**{kind: 1.0})["lag_patterns"]
+    rng = np.random.default_rng(1)
+    seen = set()
+    for _ in range(200):
+        name, pattern = ft.draw_lag_pattern(spec, lags, rng)
+        assert name == kind
+        assert pattern.merge
+        bands = pattern.bands(lags)
+        flat = [d for a, b in bands for d in range(a, b + 1)]
+        assert flat == list(range(lags))
+        assert 1 <= len(bands) < lags
+        widths = [b - a + 1 for a, b in bands]
+        # The last group holds what is left of the lags.
+        if kind == "widening":
+            assert widths[:-1] == sorted(widths[:-1])
+        if kind == "tail":
+            assert set(widths[:-1]) <= {1}
+        seen.add(tuple(bands))
+    assert len(seen) > min(lags // 4, 10)
+
+
+def test_one_lag_takes_no_pattern():
+    spec = _patterned(**EVEN)["lag_patterns"]
+    rng = np.random.default_rng(1)
+    assert ft.draw_lag_pattern(spec, 1, rng) == ("all", LagPattern())
 
 
 def test_a_training_block_s_lag_series_are_a_forecast_s():
     block = ft.training_block(_counts(), "daily", ("P01", "P02"), DAYS[:40])
-    pattern = LagPattern(step=2, dense=1, merge=True)
+    pattern = LagPattern(starts=(0, 1, 3), merge=True)
     lags = _per_place(block)
     thin = ft.pattern_block(block, pattern)
     for place in range(2):
@@ -400,25 +447,19 @@ def test_a_training_block_s_lag_series_are_a_forecast_s():
     )
 
 
-def test_weekly_releases_are_merged_never_skipped():
-    layer = {
-        **_patterned(skip=0.5, dense_skip=0.5),
-        "cadences": {"daily": {"weekly": 1.0}},
-    }
-    kinds = {
-        b["lag_pattern"]
-        for b in _blocks(layer)
-        if ft.DAYS_PER_STEP[b["source"]] == 1
-    }
-    assert kinds
-    assert kinds <= {"merge", "dense_merge"}
-
-
 def test_no_share_of_patterns_leaves_every_lag():
-    layer = _patterned(merge=1.0)
+    layer = _patterned(**EVEN)
     layer["lag_patterns"]["share"] = 0.0
     for a, b in zip(_blocks(None), _blocks(layer), strict=True):
         np.testing.assert_array_equal(a["context"], b["context"])
+        assert b["lag_pattern"] == "all"
+
+
+def test_a_block_with_no_lag_series_records_no_pattern():
+    on = _blocks({"no_lags": {"share": 1.0}, **_patterned(**EVEN)})
+    assert on
+    for b in on:
+        assert b["n_covariates"] == 0
         assert b["lag_pattern"] == "all"
 
 
@@ -426,22 +467,22 @@ def test_no_share_of_patterns_leaves_every_lag():
     "bad",
     [
         {"share": 1.2},
-        {"step": 0},
-        {"dense": -1},
+        {"dense": {"dist": "uniform", "lower": 0, "upper": 1.5}},
+        {"dense": {"dist": "other"}},
         {"mix": {"other": 1.0}},
-        {"mix": {"merge": 0.5}},
+        {"mix": {"tail": 0.5}},
         {"mix": {}},
+        {"step": 7},
     ],
 )
 def test_lag_patterns_that_cannot_be_drawn_are_refused(bad):
-    layer = _patterned(merge=1.0)
+    layer = _patterned(**EVEN)
     layer["lag_patterns"] |= bad
     with pytest.raises(ValueError, match="release layer"):
         ft.check_release_layer(layer)
 
 
-def test_the_recipe_trains_a_fifth_of_daily_blocks_with_patterns():
+def test_the_recipe_trains_a_tenth_of_blocks_with_patterns():
     patterns = _recipe()["lag_patterns"]
-    assert patterns["share"] == 0.2
-    assert (patterns["step"], patterns["dense"]) == (7, 7)
-    assert set(patterns["mix"]) == set(ft.LAG_PATTERN_KINDS)
+    assert patterns["share"] == 0.1
+    assert patterns["mix"] == EVEN
