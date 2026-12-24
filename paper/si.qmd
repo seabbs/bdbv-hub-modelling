@@ -1563,14 +1563,16 @@ There are three options:
 
 - **Widening:** groups of 1, 2, 4 and so on lags, so short lags keep the most detail.
 - **Equal:** groups of one width, about the square root of the number of lags.
-- **Tail:** the first quarter of the lags kept as a series each, and the rest as one group.
+- **Tail:** the first half of the lags kept as a series each, and the rest as one group.
+  The share kept can be set.
 
-At 43 lags these give 6, 7 and 12 lagged series per place.
+At 43 lags these give 6, 7 and 23 lagged series per place.
 
 **Training.**
 We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely.
 The model therefore trains on the layouts it is given in low memory mode.
 The number of lags differs between blocks, so the groups do too.
+For the tail option we also draw the share of lags kept, uniformly from 0.25 to 0.75, so the model can handle the share being set differently.
 Of the other systems too large for the training GPU, we keep a third whole by grouping their lags, with an option drawn from those that fit.
 Every place then stays in one block, at the cost of detail in the lags.
 We cut the rest into views, as we do where no option fits, so the model also trains on large systems with every lag (*Fitting in GPU memory*).

@@ -50,7 +50,7 @@ LABELS: Final = {
     "all": "Every lag",
     "widening": "Widening groups",
     "equal": "Equal groups",
-    "tail": "First quarter of lags kept, the rest one group",
+    "tail": "First half of lags kept, the rest one group",
 }
 
 STUDIES: Final = {
