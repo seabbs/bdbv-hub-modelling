@@ -89,6 +89,14 @@ The output has one row per place, reference time and quantile level:
 
 A dict of triangles, one per place with the same rows and delays, is forecast as one group, so Chronos-3 sees every place at once.
 A place named with another's name, a dash and its own (`N-1` in `N`) is read as part of it.
+With many places or delays, `low_memory` groups the delays into fewer covariates, each holding the latest count within its group:
+
+- `"widening"`: groups of 1, 2, 4 and so on delays, so short delays keep the most detail.
+- `"equal"`: groups of one width, about the square root of the number of delays.
+- `"tail"`: the first quarter of the delays on their own, and the rest as one group.
+
+Checkpoints released before this option were trained only with every delay on its own, so their low memory forecasts can be worse.
+
 `model=None` uses the pretrained Chronos-3, for a comparison with the fine-tuned one.
 
 ## Example

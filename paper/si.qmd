@@ -1554,61 +1554,41 @@ TODO: build this table in the pipeline from the runs' timings and scores.
 ### Fewer lagged series
 
 With daily counts, a place has a lagged series for every day up to the maximum delay $D$, 43 for the Ebola hub, and these set most of a block's memory.
-We compared giving the synthetic reporting model every lag with four patterns that give it fewer:
+The model has a low memory mode, which groups the lags and gives each group as one series, holding each reference date's latest count within the group.
+No reference date loses its latest count.
+What is lost is how the count built up within a group.
+$D$ and the last complete date do not change.
+There are three options:
 
-- **Every seventh lag:** lags 0, 7, 14 and so on, skipping the six between.
-- **Every lag to 6 days, then every seventh.**
-- **Weeks of lags merged:** one series for lags 0 to 6, one for 7 to 13 and so on, each holding a reference date's latest count within that week of lags.
-- **Every lag to 6 days, then weeks merged.**
+- **Widening:** groups of 1, 2, 4 and so on lags, so short lags keep the most detail.
+- **Equal:** groups of one width, about the square root of the number of lags.
+- **Tail:** the first quarter of the lags kept as a series each, and the rest as one group.
 
-$D$ and the last complete date are the same for every pattern.
-What a pattern keeps depends on the releases.
-With weekly releases, a reference date is seen only at lags seven days apart, and which lags depends on its weekday, so skipping drops every report of most reference dates and merging drops none.
-With daily releases, skipping leaves a date's latest count up to six days old, while a merged series holds counts at different lags for the most recent dates.
+At 43 lags these give 6, 7 and 12 lagged series per place.
 
-We forecast with one checkpoint of the synthetic reporting model, from part way through its training and trained on every lag only, on development data.
-These were 16 outbreaks of the validation simulations with at most five places, at two nowcast dates each, released weekly and released daily; five Ebola hub rounds before 5 December 2026, for the country and its provinces; and five nowcast dates of the German development period, for the country and its states.
-We scored WIS relative to the same model given every lag, with 90% intervals from resampling outbreaks, rounds or nowcast dates.
-Five rounds or dates give only a rough interval.
-
-@tbl-lag-patterns gives the scores.
-The best pattern depended on the releases.
-With weekly releases, merging scored close to every lag with 18% of the series on the simulations, and somewhat worse on the Ebola hub, where the interval includes no difference on the log scale but not on the natural scale.
-Skipping scored worse in both.
-With daily releases the order reversed, and merging scored worst.
-Skipping scored as every lag did on the simulations, though with a wide interval, and on the German data scored worse on the log scale and similarly on the natural scale.
-A merged series then mixes lags for recent dates, which the model had not seen in training.
-Keeping every lag to 6 days did not improve clearly on skipping alone with daily releases, or on merging alone with weekly ones, for about twice the series.
-
-These scores are a baseline from before any training on fewer lags.
-They show how the model handles a layout it has not seen, not how good each pattern is once trained on.
-
-**Training on fewer lagged series.**
-We now group the lags in 10% of training blocks, daily, 3-day and weekly.
-We always merge, as skipping drops reports.
-Each reference date therefore keeps its latest count, and what is lost is how the count built up within a group.
+**Training.**
+We group the lags in 10% of training blocks, daily, 3-day and weekly, so the model can handle each option.
 A block's groups are drawn at random, so the model does not learn one layout:
 
 - The first lags keep a series each, their share of the lags drawn uniformly from 0 to 0.5.
 - The rest are grouped in one of four ways, each as likely: groups of one width, groups that widen with the lag, groups of random widths, or a single group.
 
-At 43 lags a grouped block has a median of 16 lagged series per place.
 We set these shares in advance and did not tune them.
 
-::: {#tbl-lag-patterns}
-| Lag series | Simulated, weekly releases (n = 880) | Ebola, weekly releases (n = 621) | Simulated, daily releases (n = 880) | Germany, daily releases (n = 425) |
-|---|---|---|---|---|
-| Every lag | 1.00 / 1.00 / 100% | 1.00 / 1.00 / 100% | 1.00 / 1.00 / 100% | 1.00 / 1.00 / 100% |
-| Every seventh lag | 1.89 (1.60 to 2.20) / 1.14 / 18% | 1.40 (1.26 to 1.85) / 1.29 / 18% | 1.00 (0.84 to 1.18) / 0.85 / 18% | 1.21 (1.06 to 1.35) / 1.04 / 17% |
-| Every lag to 6 days, then every seventh | 1.59 (1.36 to 1.77) / 1.47 / 33% | 1.43 (1.22 to 1.86) / 1.43 / 32% | 1.13 (1.07 to 1.18) / 1.16 / 34% | 1.13 (1.02 to 1.24) / 1.20 / 31% |
-| Weeks of lags merged | 0.94 (0.84 to 1.04) / 1.11 / 18% | 1.16 (0.97 to 1.23) / 1.39 / 18% | 1.82 (1.41 to 2.28) / 2.02 / 18% | 2.00 (1.81 to 2.25) / 2.57 / 17% |
-| Every lag to 6 days, then weeks merged | 1.03 (0.93 to 1.13) / 1.05 / 33% | 1.14 (0.98 to 1.23) / 1.26 / 32% | 1.13 (1.05 to 1.22) / 1.20 / 34% | 1.29 (1.11 to 1.44) / 1.58 / 31% |
+**Comparison.**
+We score the synthetic reporting model with each option relative to the same model given every lag (@tbl-lag-patterns), on simulated outbreaks released weekly and daily, the Ebola hub, with weekly releases, and the German hub, with daily releases.
 
-The synthetic reporting model given fewer lagged series, relative to the same model given every lag, by study: WIS on the log scale with its 90% interval / WIS on the natural scale / series in a block as a share of those with every lag.
+::: {#tbl-lag-patterns}
+| Lagged series | Simulated, weekly releases | Ebola, weekly releases | Simulated, daily releases | Germany, daily releases |
+|---|---|---|---|---|
+| Every lag | 1.00 | 1.00 | 1.00 | 1.00 |
+| Widening | @placeholder | @placeholder | @placeholder | @placeholder |
+| Equal | @placeholder | @placeholder | @placeholder | @placeholder |
+| Tail | @placeholder | @placeholder | @placeholder | @placeholder |
+
+WIS on the log scale of the synthetic reporting model with each low memory option, relative to the same model given every lag.
 Below 1 is better than every lag.
-n is the number of forecasts.
-Development data only.
-TODO: score the retrained model on the held-out data in the pipeline (`paper/scripts/lag_patterns.py`).
+TODO: fill from the model trained with grouped lags, in the pipeline (`paper/scripts/lag_patterns.py`).
 :::
 
 ### Comparison with Mantis 2

@@ -15,8 +15,8 @@ Scores are the WIS over the hub's quantile levels, relative to every lag.
 Run from the repository root:
 
     export PYTHONPATH=paper RUN=paper/scripts/lag_patterns.py
-    python $RUN forecast ebola --pattern merge --before DATE --out DIR
-    python $RUN forecast weekly --pattern merge --sims SIM_DIR --out DIR
+    python $RUN forecast ebola --pattern widening --before DATE --out DIR
+    python $RUN forecast weekly --pattern widening --sims SIM_DIR --out DIR
     python $RUN score DIR/*.csv.gz --out CSV --table MD
 
 Only development data are read: the validation simulations, the Ebola
@@ -38,30 +38,19 @@ import numpy as np
 import pandas as pd
 from nowcasteval.marginals import forecast_quantiles
 from nowcasteval.scoring import QUANTILE_LEVELS, score_quantiles
-from nowcastfoundation.forecaster import FoundationModel, LagPattern
+from nowcastfoundation.forecaster import LOW_MEMORY, FoundationModel
 from nowcastutils.base import ForecastTask
 
 ROOT: Final = Path(__file__).resolve().parents[2]
 
-PATTERNS: Final = {
-    "all": LagPattern(),
-    "skip": LagPattern(step=7),
-    "dense-skip": LagPattern(step=7, dense=7),
-    "merge": LagPattern(step=7, merge=True),
-    "dense-merge": LagPattern(step=7, dense=7, merge=True),
-    "tail": LagPattern(starts=tuple(range(15)), merge=True),
-    "widening": LagPattern(starts=(0, 1, 2, 4, 8, 16, 32, 64), merge=True),
-}
-"""The lag series compared, every lag first."""
+PATTERNS: Final = {"all": None, **{option: option for option in LOW_MEMORY}}
+"""The low memory options compared, every lag first."""
 
 LABELS: Final = {
     "all": "Every lag",
-    "skip": "Every seventh lag",
-    "dense-skip": "Every lag to 6 days, then every seventh",
-    "merge": "Weeks of lags merged",
-    "dense-merge": "Every lag to 6 days, then weeks merged",
-    "tail": "Every lag to 13 days, then the rest merged",
-    "widening": "Merged in widening groups of lags",
+    "widening": "Widening groups",
+    "equal": "Equal groups",
+    "tail": "First quarter of lags kept, the rest one group",
 }
 
 STUDIES: Final = {
@@ -96,7 +85,7 @@ def build(pattern: str, size: str, checkpoint: str) -> FoundationModel:
     return dataclasses.replace(
         _zeroshot(pattern, checkpoint=weights),
         coupling=False,
-        lag_pattern=PATTERNS[pattern],
+        low_memory=PATTERNS[pattern],
     )
 
 

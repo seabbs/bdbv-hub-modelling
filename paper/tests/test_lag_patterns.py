@@ -43,20 +43,20 @@ def _scores(pattern: str, wis: list[float], series: int) -> pd.DataFrame:
 
 def test_scores_are_relative_to_every_lag_on_shared_forecasts(script):
     scores = pd.concat(
-        [_scores("all", [2.0, 4.0, 90.0], 44), _scores("merge", [1.0, 8.0], 8)]
+        [_scores("all", [2.0, 4.0, 90.0], 44), _scores("equal", [1.0, 8.0], 8)]
     )
     out = script.table(scores).set_index(["level", "pattern"])
-    # The third date has no merged forecast, so no pattern's counts.
-    assert out.loc[("all", "merge"), "n"] == 2
-    assert out.loc[("all", "merge"), "rel_wis"] == 9 / 6
+    # The third date has no grouped forecast, so no pattern's counts.
+    assert out.loc[("all", "equal"), "n"] == 2
+    assert out.loc[("all", "equal"), "rel_wis"] == 9 / 6
     assert out.loc[("all", "all"), "rel_wis_low"] == 1
-    assert out.loc[("all", "merge"), "rel_wis_low"] == 0.5
-    assert out.loc[("all", "merge"), "rel_wis_high"] == 2
+    assert out.loc[("all", "equal"), "rel_wis_low"] == 0.5
+    assert out.loc[("all", "equal"), "rel_wis_high"] == 2
 
 
 def test_the_table_gives_each_patterns_share_of_the_series(script):
     scores = pd.concat(
-        [_scores("all", [2.0, 4.0], 44), _scores("merge", [1.0, 8.0], 11)]
+        [_scores("all", [2.0, 4.0], 44), _scores("equal", [1.0, 8.0], 11)]
     )
     lines = script.markdown(script.table(scores)).splitlines()
     # A pattern no study ran has no row.
