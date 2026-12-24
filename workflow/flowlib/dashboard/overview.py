@@ -11,9 +11,9 @@ workflow writes; until a table is written, from the units finished so far
   run's own (`RUN_TABLE`), `rel_log_wis` and `rel_wis` on the cells
   every model in the table shares (`nowcastgermany.checkpoint.germany_rows`).
 - Ebola: the reference models' skill tables in the scoring cache and
-  each run's checkpoints' (`EBOLA_SKILL`), `rel_log_crps` and `rel_crps` from
-  `nowcasteval.scoring.pairwise_skill` on the forecasts the models
-  share (`bdbvhub.devunit.skill_rows`).
+  each run's checkpoints' (`partial.ebola_skill`), `rel_log_crps` and
+  `rel_crps` from `nowcasteval.scoring.pairwise_skill` on the forecasts
+  the models share (`bdbvhub.devunit.skill_rows`).
 - The validation set: its rows (`page.validation_rows`),
   `rel_log_wis_walk` and `rel_wis_walk`, over every horizon and level.
 
@@ -87,10 +87,6 @@ NO_TABLE = "no score table yet"
 
 RUN_TABLE = "reports/checkpoint-scores.csv"
 """A run's own German table (workflow rule run_table)."""
-
-EBOLA_SKILL = "ebola-skill"
-"""The Ebola skill tables' folder: the reference models' in the scoring
-cache, each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
 
 GERMAN_TARGET = "7day"
 """The German view scored: the hub's 7-day sums."""
@@ -323,9 +319,14 @@ def ebola(
     run_list: Sequence[Run],
     references: Sequence[Reference],
     cache: Path,
+    on_disk: Path | None = None,
 ) -> None:
-    """Add Ebola's values: the reference models', then each checkpoint's."""
-    folder = Path(cache) / EBOLA_SKILL
+    """Add Ebola's values: the reference models', then each checkpoint's.
+
+    A checkpoint with no table yet has its finished forecasts'
+    (`partial.ebola_skill`), kept in `on_disk`.
+    """
+    folder = Path(cache) / partial.EBOLA_SKILL
     for path in sorted(folder.glob(f"{nowcasts.REFERENCE}*.csv")):
         size = nowcasts.folder_size(path.stem)
         for row in _rows(path):
@@ -340,13 +341,12 @@ def ebola(
         if r.folder is None:
             continue
         sizes = _sizes(r)
-        for path in sorted(
-            Path(r.folder, "scores", EBOLA_SKILL).glob("n*.csv")
-        ):
-            n = sizes.get(path.stem) or _count(path.stem[1:])
-            for row in _rows(path):
+        skill = partial.ebola_skill(Path(r.folder), cache, r.size, on_disk)
+        for name, rows in skill.items():
+            n = sizes.get(name) or _count(name[1:])
+            for row in rows:
                 model = row.get("model", "")
-                if model == path.stem:
+                if model == name:
                     series = checkpoint(r.key, n)
                 elif model == REFERENCE_MODEL:
                     series = _reference(model, r.size, references)
@@ -443,7 +443,7 @@ def payload(
     values = _Values()
     validation(values, run_list, references, validation_rows or {})
     german(values, run_list, references, score_rows, rule, cache, on_disk)
-    ebola(values, run_list, references, cache)
+    ebola(values, run_list, references, cache, on_disk)
     values.means()
     by = values.by
     return {

@@ -37,6 +37,7 @@ import gzip
 import hashlib
 import importlib.util
 import io
+import logging
 import os
 import pickle
 import sys
@@ -48,6 +49,8 @@ from typing import Any
 from flowlib import runs
 
 from . import stamped
+
+LOG = logging.getLogger(__name__)
 
 SIDECAR = "held-out.json"
 """A checkpoint's joined validation losses (`nowcastfoundation.sidecar`)."""
@@ -656,6 +659,80 @@ def german(
     return [
         {str(k): v for k, v in r.items()} for r in rows[keep].to_dict("records")
     ]
+
+
+EBOLA_SKILL = "ebola-skill"
+"""The Ebola skill tables' folder: the reference models' in the scoring
+cache, each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
+
+EBOLA_REFERENCE = "randomwalknowcast"
+"""The model Ebola skill is scaled to (config `ebola_dev.reference`)."""
+
+EBOLA_CODE = (
+    "bdbvhub.devskill",
+    "bdbvhub.devunit",
+    "bdbvhub.ftcheck",
+    "nowcasteval.nowcast",
+    "nowcasteval.scoring",
+)
+"""The modules that score a checkpoint's Ebola forecasts."""
+
+_EBOLA: dict[str, tuple[Any, Any]] = {}
+"""Each checkpoint's Ebola skill, by its forecasts' folder (`stamped`)."""
+
+
+def ebola_skill(
+    run_folder: Path, cache: Path, size: str, on_disk: Path | None = None
+) -> dict[str, list[dict[str, str]]]:
+    """Return a run's checkpoints' Ebola skill rows, by checkpoint.
+
+    A checkpoint's own table's; before it is written, scored here as rule
+    `ebola_run_skill` does, once its forecasts are joined and the
+    reference models at the run's `size` are scored. `on_disk` is the
+    folder those scores are kept in.
+    """
+    scores = Path(run_folder) / "scores"
+    out = {}
+    for path in (scores / EBOLA_SKILL).glob("n*.csv"):
+        with path.open() as f:
+            out[path.stem] = list(csv.DictReader(f))
+    label = "reference"
+    if size and size != runs.SIZE:
+        label = f"{label}-{size}"
+    stored = Path(cache) / "ebola-scores" / f"{label}.csv.gz"
+    target = Path(cache).parent / "hub" / "data" / "target.csv"
+    if stored.is_file() and target.is_file():
+        folder = scores / FORECASTS["ebola-hub"]
+        for where in checkpoint_folders(folder):
+            joined = folder / f"{where.name}.done"
+            if where.name in out or not joined.is_file():
+                continue
+            try:
+                table = _ebola_scores(where, joined, stored, target, on_disk)
+            except Exception:
+                LOG.exception("the finished Ebola scores of %s", where)
+                continue
+            out[where.name] = list(
+                csv.DictReader(io.StringIO(table.to_csv(index=False)))
+            )
+    return dict(sorted(out.items(), key=lambda kv: int(kv[0][1:] or 0)))
+
+
+def _ebola_scores(
+    where: Path, joined: Path, stored: Path, target: Path, on_disk: Path | None
+) -> Any:
+    """Return a checkpoint's skill table, scored again if a file changes."""
+    stamp = tuple(p.stat().st_mtime_ns for p in (joined, stored, target))
+
+    def score() -> Any:
+        from bdbvhub import devskill
+
+        return devskill.skill(
+            stored, {where.name: where}, target.parent, EBOLA_REFERENCE
+        ).round(4)
+
+    kept = _kept_at(on_disk, EBOLA_CODE, str(where), stamp)
+    return stamped.get(_EBOLA, str(where), stamp, lambda: _kept(kept, score))
 
 
 def read_gz(path: Path) -> Iterator[dict[str, str]]:
