@@ -536,7 +536,7 @@ def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
 
 
 def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
-    """Return a German unit's log-scale nowcast scores, by model and cell.
+    """Return a German unit's nowcast scores, absolute and log, by cell.
 
     As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day sums
     on the hub's horizons, before the split date. Kept under `on_disk`,
@@ -558,13 +558,15 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
             return None
         keep = ck.HORIZON_PARTS["nowcast"](fc["horizon"])
         fc = fc.loc[(fc["origin"] < config.split_date) & keep]
-        fc = fc.assign(
+        logged = fc.assign(
             value=np.log1p(fc["value"].clip(lower=0)),
             truth=np.log1p(fc["truth"]),
         )
-        got = de.score_germany(fc, config.truth_delay)
-        got = got.rename(columns={"pool": "level"})
-        got = ck.tag(got.assign(log_wis=got["wis"]), label)
+        cell = ["model", *ck.GERMANY_CELL]
+        log = de.score_germany(logged, config.truth_delay)
+        log = log[[*cell, "wis"]].rename(columns={"wis": "log_wis"})
+        got = de.score_germany(fc, config.truth_delay).merge(log, on=cell)
+        got = ck.tag(got.rename(columns={"pool": "level"}), label)
         keys = ["level", *ck.GERMANY_CELL, "model", "checkpoint"]
         return got[[*keys, "wis", "log_wis"]]
 
