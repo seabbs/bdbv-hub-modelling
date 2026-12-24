@@ -359,7 +359,7 @@ def test_the_recipe_s_layer_jitters_a_tenth_of_lag_counts():
 
 
 def _patterned(**mix):
-    return {"lag_patterns": {"share": 1.0, "mix": mix}}
+    return {"lag_patterns": {"share": 1.0, "oversize_share": 0.0, "mix": mix}}
 
 
 EVEN = {"widening": 0.4, "equal": 0.3, "tail": 0.3}
@@ -447,6 +447,7 @@ def test_a_block_with_no_lag_series_records_no_pattern():
     "bad",
     [
         {"share": 1.2},
+        {"oversize_share": -0.1},
         {"mix": {"other": 1.0}},
         {"mix": {"tail": 0.5}},
         {"mix": {}},
@@ -463,5 +464,61 @@ def test_lag_patterns_that_cannot_be_drawn_are_refused(bad):
 def test_the_recipe_trains_a_tenth_of_blocks_with_patterns():
     patterns = _recipe()["lag_patterns"]
     assert patterns["share"] == 0.1
+    assert patterns["oversize_share"] == pytest.approx(1 / 3, abs=0.001)
     assert set(patterns["mix"]) == set(LOW_MEMORY)
     assert max(patterns["mix"].values()) - min(patterns["mix"].values()) < 0.02
+
+
+def _oversize(monkeypatch, limit, share=1.0, **mix):
+    """Return blocks of two places whose oversized ones may be grouped."""
+    layer = _patterned(**(mix or EVEN))
+    layer["lag_patterns"] |= {"share": 0.0, "oversize_share": share}
+    monkeypatch.setattr(ft, "BLOCK_LIMIT", limit)
+    return _blocks(layer)
+
+
+def _whole(blocks):
+    return {
+        (b["source"], b["cut"]): b
+        for b in blocks
+        if b["view"]["kind"] == "whole"
+    }
+
+
+def test_an_oversized_system_is_kept_whole_with_its_lags_grouped(monkeypatch):
+    full = _whole(_blocks(None))
+    limit = 30
+    big = {k for k, b in full.items() if b["context"].shape[0] > limit}
+    assert big
+    assert big < set(full)
+    on = _oversize(monkeypatch, limit)
+    assert set(_whole(on)) == set(full)
+    for key, b in _whole(on).items():
+        assert b["context"].shape[0] <= limit
+        assert (b["lag_pattern"] != "all") == (key in big)
+        assert b["places"] == full[key]["places"]
+        np.testing.assert_array_equal(_latest(full[key]), _latest(b))
+
+
+def test_an_oversized_system_takes_only_an_option_that_fits(monkeypatch):
+    # At 43 lags `tail` keeps 12 series a place and `widening` 6.
+    on = _oversize(monkeypatch, 16, tail=0.9, widening=0.1)
+    kinds = {b["lag_pattern"] for b in on if b["view"]["kind"] == "whole"}
+    assert "widening" in kinds
+    assert all(b["context"].shape[0] <= 16 for b in on if len(b["places"]) > 1)
+
+
+def test_an_oversized_system_no_option_fits_is_cut(monkeypatch):
+    on = _oversize(monkeypatch, 4)
+    off = _oversize(monkeypatch, 4, share=0.0)
+    cut = [b for b in on if b["view"]["kind"] != "whole"]
+    assert cut
+    assert len(on) == len(off)
+    for a, b in zip(off, on, strict=True):
+        np.testing.assert_array_equal(a["context"], b["context"])
+
+
+def test_the_rest_of_the_oversized_systems_are_cut_as_before(monkeypatch):
+    on = _oversize(monkeypatch, 30, share=0.0)
+    assert {b["lag_pattern"] for b in on} == {"all"}
+    assert any(b["view"]["kind"] != "whole" for b in on)
