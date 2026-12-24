@@ -121,6 +121,7 @@ from flowlib import (  # noqa: E402
     machine,
     markers,
     paperstage,
+    scorestatus,
 )
 from flowlib.dashboard import publish, serve, site  # noqa: E402
 
@@ -168,11 +169,6 @@ the checkpoints the paper loads among them."""
 
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
 """The workflow config, whose `runs` name the runs a task starts."""
-
-SCORED = "germany-days"
-"""The scoring unit a run's checkpoint is scored by once its German unit
-is done (`flowlib.scoring.GERMANY_UNIT`; this script runs under the login
-node's own Python, without the workflow's packages)."""
 
 LINES = 40
 """The lines `logs` shows of each log."""
@@ -1833,6 +1829,14 @@ FAMILY_SED = r"sed -E 's/simulate_part_[0-9]+/simulate_part/'"
 """Names the jobs of every `PART_RULE` `simulate_part`, to count them."""
 
 
+JOB_SED = (
+    f"{FAMILY_SED} | sed -E 's/^rule_//; s/^(gpu-[^_ ]*)_[^ ]*/\\1/; "
+    "s/(_wildcards_[^ ]*)_[0-9]+ /\\1 /; s/_wildcards_/ /'"
+)
+"""Names a job by its comment, to count its shards together: its rule and
+what it is of, or the GPU group it is (`compute.GPU_SCORE_GROUPS`)."""
+
+
 def stage_shell() -> str:
     """Return the shell saying which stage the run is at, or failed in."""
     script = "\n".join(
@@ -1861,7 +1865,7 @@ def status_command() -> str:
         f'grep "^{JOB_PREFIX}-controller"; '
         "printf '%s\\n' \"$jobs\" | "
         f'awk \'$1 == "ours" && $3 !~ /^{JOB_PREFIX}-controller/ '
-        f"{{print $3, $4}}' | {FAMILY_SED} | sort | uniq -c; "
+        f"{{print $5 ? $5 : $3, $4}}' | {JOB_SED} | sort | uniq -c; "
         f"{SAY_UNKNOWN}; "
         f"{stage_shell()}; "
         "python3 workflow/scripts/hpc.py runs"
@@ -1944,8 +1948,7 @@ def runs_summary(root: Path | str) -> str:
     """Return each run under ROOT: variant, commit, newest checkpoint.
 
     Then, where they are known, its trainer's stage, step and simulations
-    (`trainer_state`), its speed (`trainer_speed`) and how many of its
-    saved checkpoints are scored (`SCORED`).
+    (`trainer_state`) and its speed (`trainer_speed`).
     """
     lines = []
     for run in sorted(Path(root).expanduser().glob("runs/*/")):
@@ -1960,12 +1963,7 @@ def runs_summary(root: Path | str) -> str:
         ]
         newest = f"n{max(saved)}" if saved else "none"
         commit = (found.get("commit") or "-")[:12]
-        scored = len(list((run / "scores" / SCORED).glob("n*.done")))
-        more = [
-            trainer_state(run / "train"),
-            trainer_speed(run / "train"),
-            f"scored {scored}/{len(saved)}" if saved else "",
-        ]
+        more = [trainer_state(run / "train"), trainer_speed(run / "train")]
         line = f"{run.name}  {found.get('variant') or '-'}  {commit}  {newest}"
         extra = "; ".join(m for m in more if m)
         lines.append(f"{line}  {extra}" if extra else line)
@@ -2229,7 +2227,9 @@ def main(argv: list[str] | None = None) -> int:
             wait_for_others(me)
         return recorded(target)
     if what == "runs":
-        print(runs_summary(localconfig.read()["ROOT"]))
+        root = localconfig.read()["ROOT"]
+        parts = (runs_summary(root), scorestatus.summary(root))
+        print("\n\n".join(p for p in parts if p))
         return 0
     commands = {
         "setup": lambda _o: setup(),

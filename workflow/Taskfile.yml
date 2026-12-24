@@ -410,7 +410,7 @@ tasks:
 
   status:
     dir: ..
-    desc: "The run where it lives: its controllers and jobs on Slurm, and each run's newest checkpoint, trainer stage, step and speed, and checkpoints scored"
+    desc: "The run where it lives: its controllers and jobs on Slurm, each run's newest checkpoint, trainer stage, step and speed, the steps done, waiting and failed, and which checkpoints and zero-shot models each score is in for"
     cmds:
       - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py status --root "{{.ROOT}}"'
 

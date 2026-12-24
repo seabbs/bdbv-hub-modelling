@@ -923,7 +923,7 @@ On a cluster, the same options go to `task workflow:<run>` and `task workflow:tr
 
 ```sh
 task workflow:finetuned REF=my-branch VARIANT=half-lr
-task workflow:status            # controllers by variant, each run's variant, commit, newest checkpoint, step and speed
+task workflow:status            # the jobs running, each run's newest checkpoint, step and speed, and the scores in
 task workflow:stop VARIANT=half-lr
 ```
 
@@ -975,7 +975,7 @@ Each task reads that checkout's own `config/local.env`, so its `ROOT` and `COMPU
 |---|---|---|
 | `task workflow:setup` | On another host, its checkout to this pushed commit first. Then `uv sync`, the data and Chronos-3, the doctor. | The same. |
 | `task workflow:train`, `task workflow:<run>` | On another host, its checkout to this pushed commit, then the controller of `TARGET` submitted as a Slurm job. On the login node, the submit. | On another host, its checkout to this pushed commit, then its coordinator (`task workflow:run TARGET=`) started detached. Here, `TARGET`'s task. |
-| `task workflow:status` | The controllers and jobs, then each run's checkpoint, step, speed and scoring. | Each run's checkpoint, step, speed and scoring. |
+| `task workflow:status` | The controllers and jobs by what they do, each run's checkpoint, step and speed, the steps done, waiting and failed, and which scores are in. | Each run's checkpoint, step and speed, and which scores are in. |
 | `task workflow:logs` | The newest controller log and the run's newest trainer log. | The same: the coordinator's log is its controller log. |
 | `task workflow:stop` | The controller and its scoring jobs; sims and trainers finish. | The coordinator, after its running tick. |
 | `task workflow:results`, `task workflow:release-checkpoint` | From another host, the run brought home first. | The same. |

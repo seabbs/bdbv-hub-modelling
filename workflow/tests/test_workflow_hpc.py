@@ -628,7 +628,7 @@ def test_train_starts_one_run_by_name(monkeypatch, tmp_path):
     assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
 
 
-def test_status_shows_each_run_s_step_speed_and_scoring(tmp_path):
+def test_status_shows_each_run_s_step_and_speed(tmp_path):
     import json
 
     train = tmp_path / "runs" / "tiny-finetuned" / "train"
@@ -651,15 +651,11 @@ def test_status_shows_each_run_s_step_speed_and_scoring(tmp_path):
             }
         )
     )
-    scores = tmp_path / "runs" / "tiny-finetuned" / "scores" / "germany-days"
-    scores.mkdir(parents=True)
-    (scores / "n10.done").write_text("")
     got = hpc.runs_summary(tmp_path)
     assert "tiny-finetuned  -  -  n20" in got
     assert "training, step 79, 20/8000 simulations" in got
     # 20 simulations and 80 steps in 120 s.
     assert "600 simulations/h, 40.0 steps/min" in got
-    assert "scored 1/2" in got
 
 
 def test_logs_tail_the_controller_and_the_run_s_trainer():
@@ -668,12 +664,6 @@ def test_logs_tail_the_controller_and_the_run_s_trainer():
     assert "/r/runs/tiny-finetuned/train/*.log" in got
     assert "tail -n 40" in got
     assert "/r/runs/*/train/*.log" in hpc.logs_command("/r", "", 40)
-
-
-def test_status_counts_the_unit_the_scoring_writes():
-    from flowlib import scoring
-
-    assert scoring.GERMANY_UNIT == hpc.SCORED
 
 
 def test_an_unknown_run_name_is_an_error(monkeypatch, tmp_path, capsys):
