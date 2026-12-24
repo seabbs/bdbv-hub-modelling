@@ -497,9 +497,10 @@ Blocks share a step only while together they hold at most the batch's series, so
 We fine-tune and forecast only with blocks that fit in the memory of our available GPUs, and make several approximations to do so.
 
 - A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin.
-- Memory alone sets it, so a system is cut into views only where it does not fit whole.
-- A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
-- In 40% of such systems the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
+- Memory alone sets it, so a system is cut down only where it does not fit whole.
+- A third of systems with more series are kept whole with their lags grouped, where a low memory option fits (*Fewer lagged series*).
+- The other systems with more series are cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
+- For 40% of the systems cut into views, the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
 - In 5% of the systems with regions or places above their leaves that fit, the block is laid out as the Ebola forecast is too: one joint view of the country, every region or place and the leaves the forecasts take as active, then each region or place with all its leaves.
 - Places in different views then inform each other only through the aggregated totals.
 - Each view keeps the whole block's releases, steps and lag count.
@@ -1570,6 +1571,9 @@ At 43 lags these give 6, 7 and 12 lagged series per place.
 We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely.
 The model therefore trains on the layouts it is given in low memory mode.
 The number of lags differs between blocks, so the groups do too.
+Of the other systems too large for the training GPU, we keep a third whole by grouping their lags, with an option drawn from those that fit.
+Every place then stays in one block, at the cost of detail in the lags.
+We cut the rest into views, as we do where no option fits, so the model also trains on large systems with every lag (*Fitting in GPU memory*).
 We set these shares in advance and did not tune them.
 
 **Comparison.**
