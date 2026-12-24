@@ -162,10 +162,15 @@ def _payload(tmp_path, cache=None):
     return overview.payload(rs, refs, cache or got, [], "R")
 
 
-def test_the_groups_are_the_tables_levels_in_order(tmp_path):
+def test_the_groups_are_the_means_then_the_tables_levels(tmp_path):
     got = _payload(tmp_path)
-    assert [g["key"] for g in got["groups"]] == [
+    assert [g["key"] for g in got["groups"] if g["row"] == 0] == [
+        "overall",
         "validation",
+        "germany",
+        "ebola",
+    ]
+    assert [g["key"] for g in got["groups"] if g["row"] == 1] == [
         "germany:national",
         "germany:age",
         "germany:states",
@@ -305,7 +310,7 @@ def test_the_selector_and_checkpoint_picks_change_the_bars(tmp_path):
     # Each run at its latest scored checkpoint, then the references on.
     got = _node("overviewBars", data, ["a", "b", "rw"], {})
     assert _ids(got) == ["a#400", "b#200", "rw"]
-    # The nowcasts' checkpoint picker chooses a run's checkpoints.
+    # Its buttons choose a run's checkpoints.
     got = _node("overviewBars", data, ["a", "rw"], {"a": [200, 400]})
     assert _ids(got) == ["a#200", "a#400", "rw"]
     got = _node("overviewBars", data, ["b", "zero"], {})
@@ -408,14 +413,55 @@ def test_each_group_names_its_score(tmp_path):
     by = {g["key"]: g["score"] for g in _payload(tmp_path)["groups"]}
     assert "WIS" in by["germany:age"]
     assert "CRPS" in by["ebola:national"]
-    assert "log" in by["germany:age"]
-    assert "log" in by["ebola:national"]
+    assert "Germany by age" in by["germany"]
+    assert "geometric mean" in by["overall"]
+
+
+def test_a_mean_is_the_geometric_mean_of_every_part(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    table = tmp_path / "a" / "scores" / "ebola-skill" / "n400.csv"
+    parts = (("national", 0.5), ("provinces", 0.8))
+    _csv(table, EBOLA_COLUMNS, [_ebola(lv, "n400", v) for lv, v in parts])
+    rows = {"a": [_validation("foundation", "n400", 400, 0.9)]}
+    data = overview.payload(rs, refs, cache, [], "R", rows)
+    got = data["values"]
+    assert got["ebola"]["a#400"] == [round(0.4**0.5, 4), 42]
+    assert got["germany"]["a#400"] == [0.8, 90]
+    want = (0.9 * 0.8 * 0.4**0.5) ** (1 / 3)
+    assert math.isclose(got["overall"]["a#400"][0], want, abs_tol=1e-3)
+    # Run b has no German scores, and a#200 no Ebola ones: no mean.
+    assert "b#200" not in got["germany"]
+    assert "a#200" not in got["ebola"]
+    assert list(got["overall"]) == ["a#400"]
+
+
+def test_the_absolute_scores_have_their_own_values(tmp_path):
+    got = _payload(tmp_path)
+    # The fixture's absolute relative scores are twice its log-scale ones.
+    assert got["natural"]["germany:national"]["a#400"] == [1.6, 30]
+    assert got["natural"]["ebola:provinces"]["b#200"] == [2.6, 21]
+    assert got["natural"]["germany"]["a#400"] == [1.6, 90]
+
+
+@needs_node
+def test_the_scale_switch_picks_the_values(tmp_path):
+    data = _payload(tmp_path)
+    key = "germany:national"
+    assert _node("overviewView", data, "log")["values"][key]["a#400"][0] == 0.8
+    assert _node("overviewView", data, "abs")["values"][key]["a#400"][0] == 1.6
+
+
+@needs_node
+def test_every_reference_but_the_walk_has_a_button_and_starts_on(tmp_path):
+    got = _node("overviewRefs", _payload(tmp_path))
+    assert [(r["key"], r["on"]) for r in got] == [("zero", True)]
 
 
 def _validation(model, checkpoint, n, walk):
     return {"level": "all", "horizons": "all", "model": model,
             "checkpoint": checkpoint, "outbreaks": n, "rel_wis": 5.0,
-            "rel_wis_walk": walk, "n": 12}  # fmt: skip
+            "rel_wis_walk": walk * 2, "rel_log_wis_walk": walk,
+            "n": 12}  # fmt: skip
 
 
 def test_the_validation_set_is_scaled_to_the_random_walk(tmp_path):
@@ -452,3 +498,28 @@ def test_a_run_with_no_table_shows_its_finished_units(tmp_path, monkeypatch):
     assert got["germany:national"]["b#200"][0] == 0.6
     # A run with its own table reads that alone.
     assert seen == ["b"]
+
+
+@needs_node
+def test_a_run_s_buttons_are_its_scored_checkpoints(tmp_path):
+    data = _payload(tmp_path)
+    assert _node("overviewChecks", data, "a") == [200, 400]
+    assert _node("overviewChecks", data, "b") == [200]
+    # One scored in a single group so far has its button too.
+    data["values"]["validation"] = {"b#800": [0.8, 5]}
+    assert _node("overviewChecks", data, "b") == [200, 800]
+    assert _node("overviewChecks", data, "none") == []
+
+
+@needs_node
+def test_a_run_shows_its_latest_checkpoint_until_one_is_picked(tmp_path):
+    data = _payload(tmp_path)
+    assert _node("overviewChosen", data, "a", {}) == [400]
+    assert _node("overviewChosen", data, "a", {"a": [400, 200]}) == [200, 400]
+    # A pick kept from another run's page, not scored here, is dropped.
+    assert _node("overviewChosen", data, "a", {"a": [9]}) == [400]
+
+
+def test_the_section_has_a_place_for_the_buttons(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    assert "id=ovck" in overview.section(rs, refs, cache, [], "R")

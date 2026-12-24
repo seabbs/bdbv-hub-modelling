@@ -1357,8 +1357,20 @@ VALIDATION_PARTS = {"all": "All horizons", **labels.HORIZON_PARTS}
 """The validation table's horizon switch: every horizon, then its parts."""
 
 
+def score_cache(ctx: Context) -> Path | None:
+    """Return where finished units' scores are kept across builds.
+
+    Beside the nowcasts' digests; None where those stay in memory.
+    """
+    if ctx.nowcast_cache is None:
+        return None
+    return ctx.nowcast_cache.with_name("scores")
+
+
 def validation_rows(
-    run_list: Sequence[Run], shards: Mapping[str, int] | None = None
+    run_list: Sequence[Run],
+    shards: Mapping[str, int] | None = None,
+    on_disk: Path | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Return each run's validation rows, by its key, for the overview.
 
@@ -1373,21 +1385,28 @@ def validation_rows(
         rows: list[dict[str, Any]] = [
             dict(row) for row in _skill_rows(r.folder / VALIDATION_SCORES)
         ]
-        for _, _, got in _partial_rows(r, total):
+        for _, _, got in _partial_rows(
+            r, total, on_disk, overview.VALIDATION_VALUE
+        ):
             rows += got
         out[r.key] = rows
     return out
 
 
 def _partial_rows(
-    run: Run, total: int
+    run: Run, total: int, on_disk: Path | None = None, column: str = ""
 ) -> list[tuple[str, partial.Progress, list[dict[str, Any]]]]:
     """Return `partial.validation` of a run; none if it cannot be scored."""
     if run.folder is None or not total:
         return []
     try:
         return partial.validation(
-            Path(run.folder), run.key, total, key=run.zero_shot
+            Path(run.folder),
+            run.key,
+            total,
+            functools.partial(partial.score_shard, on_disk=on_disk),
+            key=run.zero_shot,
+            column=column,
         )
     except Exception:
         # A shard the paper's scoring cannot read yet is not shown.
@@ -1396,7 +1415,7 @@ def _partial_rows(
 
 
 def partial_validation(
-    run: Run, total: int
+    run: Run, total: int, on_disk: Path | None = None
 ) -> list[tuple[str, dict[str, Any]]]:
     """Return a run's checkpoints' validation rows from finished shards.
 
@@ -1405,7 +1424,7 @@ def partial_validation(
     """
     return [
         (p.label() or "all shards", row)
-        for _, p, rows in _partial_rows(run, total)
+        for _, p, rows in _partial_rows(run, total, on_disk)
         for row in rows
         if row["level"] == "all" and row["checkpoint"] != "zero-shot"
     ]
@@ -1446,7 +1465,9 @@ absolute, or relative to each run's own size's zero-shot."""
 
 
 def validation_table(
-    run_list: Sequence[Run], shards: Mapping[str, int] | None = None
+    run_list: Sequence[Run],
+    shards: Mapping[str, int] | None = None,
+    on_disk: Path | None = None,
 ) -> str:
     """Return each run's checkpoints' WIS on its validation simulations.
 
@@ -1473,7 +1494,7 @@ def validation_table(
         found += [
             (r, row, done)
             for done, row in partial_validation(
-                r, (shards or {}).get("validation", 0)
+                r, (shards or {}).get("validation", 0), on_disk
             )
         ]
     if not found:
@@ -1689,7 +1710,7 @@ def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
         for m in MODES
     ]
     out.append("</div>")
-    out.append(validation_table(ctx.runs, ctx.shards))
+    out.append(validation_table(ctx.runs, ctx.shards, score_cache(ctx)))
     out.append(ebola_table(ctx.runs, ctx.source.cache, ctx.shards))
     return "".join(out)
 
@@ -1910,12 +1931,8 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         ctx.rule,
         tip=tip("overview"),
         script=_asset("overview.js"),
-        validation_rows=validation_rows(ctx.runs, ctx.shards),
-        on_disk=(
-            None
-            if ctx.nowcast_cache is None
-            else ctx.nowcast_cache.with_name("german-scores")
-        ),
+        validation_rows=validation_rows(ctx.runs, ctx.shards, score_cache(ctx)),
+        on_disk=score_cache(ctx),
     )
     parts = [
         ("status", "Status", block, True),

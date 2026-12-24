@@ -425,3 +425,28 @@ def test_a_german_unit_s_scores_are_kept_across_builds(tmp_path):
     # A unit with no scores yet is asked again next time.
     assert partial._kept(tmp_path / "none.pkl", lambda: None) is None
     assert not (tmp_path / "none.pkl").exists()
+
+
+def test_a_german_unit_is_scored_on_both_scales(tmp_path, monkeypatch):
+    # `wis` is of the counts and `log_wis` of log(x + 1), each by cell.
+    import numpy as np
+    import pandas as pd
+
+    from nowcastgermany import checkpoint as ck
+    from nowcastgermany import evaluation as de
+
+    cell = {c: "x" for c in ck.GERMANY_CELL if c != "origin"}
+    row = {**cell, "origin": "2021-12-01", "horizon": 0, "model": "m"}
+    fc = pd.DataFrame([{**row, "value": 20.0, "truth": 10.0}])
+
+    def score(frame, _):
+        wis = (frame["value"] - frame["truth"]).abs()
+        return frame.assign(wis=wis, pool="national")
+
+    monkeypatch.setattr(ck, "unit_cached", lambda *_: fc)
+    monkeypatch.setattr(ck, "tag", lambda f, lb: f.assign(checkpoint=lb))
+    monkeypatch.setattr(ck, "HORIZON_PARTS", {"nowcast": lambda h: h <= 0})
+    monkeypatch.setattr(de, "score_germany", score)
+    got = partial._german_scores(tmp_path, "n1", None)
+    assert got["wis"].iloc[0] == 10.0
+    assert np.isclose(got["log_wis"].iloc[0], np.log(21 / 11))

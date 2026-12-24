@@ -32,8 +32,10 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import functools
 import gzip
 import hashlib
+import importlib.util
 import io
 import os
 import pickle
@@ -344,7 +346,7 @@ def _paper() -> None:
         sys.path.insert(0, str(paper))
 
 
-def score_shard(path: Path) -> Any:
+def score_shard(path: Path, on_disk: Path | None = None) -> Any:
     """Return the scores of a runner's forecasts file, as the table's.
 
     `paperpipe.validation.score_file` on every seed the file holds (the
@@ -352,6 +354,7 @@ def score_shard(path: Path) -> Any:
     again only when the file changes.
     """
     st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size)
 
     def score() -> Any:
         import pandas as pd
@@ -364,14 +367,20 @@ def score_shard(path: Path) -> Any:
         seeds = sorted({int(seed_of(x)) for x in locs.unique()})
         return score_file(path, seeds)
 
-    return stamped.get(_SCORED, str(path), (st.st_mtime_ns, st.st_size), score)
+    kept = _kept_at(on_disk, VALIDATION_CODE, str(path), stamp)
+    return stamped.get(_SCORED, str(path), stamp, lambda: _kept(kept, score))
 
 
-def _table_checkpoints(run_folder: Path) -> set[str]:
+def _table_checkpoints(run_folder: Path, column: str = "") -> set[str]:
+    """Return the checkpoints in a run's table, with a `column` value."""
     path = run_folder / VALIDATION_SCORES
     try:
         with path.open() as f:
-            return {r["checkpoint"] for r in csv.DictReader(f)}
+            return {
+                r["checkpoint"]
+                for r in csv.DictReader(f)
+                if not column or r.get(column)
+            }
     except (OSError, KeyError):
         return set()
 
@@ -382,6 +391,7 @@ def validation(
     total: int,
     score: Scorer = score_shard,
     key: str = "",
+    column: str = "",
 ) -> list[tuple[str, Progress, list[dict[str, Any]]]]:
     """Return the validation rows of checkpoints not in the joined table.
 
@@ -393,8 +403,10 @@ def validation(
     `key` is the run's zero-shot's (`zero_shot_shard`), so it is of the
     run's own size. Where the random walk nowcast has finished the same
     shards, its rows and zero-shot's follow, as checkpoint `zero-shot`.
+    With `column`, a checkpoint whose table rows have no value of it is
+    scored from its shards too.
     """
-    in_table = _table_checkpoints(run_folder)
+    in_table = _table_checkpoints(run_folder, column)
     out = []
     train = run_folder / "train"
     for where in checkpoint_folders(train):
@@ -457,11 +469,48 @@ def _validation_rows(
 GERMANY = "germany-days"
 """The German units' folder (`nowcastgermany.checkpoint.GERMANY_UNIT`)."""
 
-CODE = hashlib.sha1(Path(__file__).read_bytes()).digest()
-"""This code's digest: scores kept by other code are not used."""
-
 _GERMAN: dict[str, tuple[Any, Any]] = {}
 """Each German unit's scores, by its folder (`stamped`)."""
+
+
+GERMAN_CODE = (
+    "nowcastgermany.checkpoint",
+    "nowcastgermany.evaluation",
+    "nowcasteval.scoring",
+)
+"""The modules that score a German unit."""
+
+VALIDATION_CODE = (
+    "paperpipe.validation",
+    "paperpipe.studies",
+    "paperfigs.scores",
+    "paperfigs.truth",
+    "nowcasteval.scoring",
+)
+"""The modules that score a validation shard."""
+
+
+@functools.cache
+def _digest(modules: tuple[str, ...]) -> str:
+    """Return the digest of this code and `modules`', which are not run."""
+    _paper()
+    h = hashlib.sha1(Path(__file__).read_bytes())
+    for name in modules:
+        found = importlib.util.find_spec(name)
+        assert found is not None, name
+        assert found.origin is not None, name
+        h.update(Path(found.origin).read_bytes())
+    return h.hexdigest()
+
+
+def _kept_at(
+    on_disk: Path | None, modules: tuple[str, ...], *key: Any
+) -> Path | None:
+    """Return where scores are kept, named by their files and code."""
+    if on_disk is None:
+        return None
+    name = repr((_digest(modules), *key)).encode()
+    return on_disk / f"{hashlib.sha1(name).hexdigest()}.pkl"
 
 
 def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
@@ -487,7 +536,7 @@ def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
 
 
 def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
-    """Return a German unit's log-scale nowcast scores, by model and cell.
+    """Return a German unit's nowcast scores, absolute and log, by cell.
 
     As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day sums
     on the hub's horizons, before the split date. Kept under `on_disk`,
@@ -509,18 +558,19 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
             return None
         keep = ck.HORIZON_PARTS["nowcast"](fc["horizon"])
         fc = fc.loc[(fc["origin"] < config.split_date) & keep]
-        fc = fc.assign(
+        logged = fc.assign(
             value=np.log1p(fc["value"].clip(lower=0)),
             truth=np.log1p(fc["truth"]),
         )
-        got = de.score_germany(fc, config.truth_delay)
-        got = got.rename(columns={"pool": "level"})
-        got = ck.tag(got.assign(log_wis=got["wis"]), label)
+        cell = ["model", *ck.GERMANY_CELL]
+        log = de.score_germany(logged, config.truth_delay)
+        log = log[[*cell, "wis"]].rename(columns={"wis": "log_wis"})
+        got = de.score_germany(fc, config.truth_delay).merge(log, on=cell)
+        got = ck.tag(got.rename(columns={"pool": "level"}), label)
         keys = ["level", *ck.GERMANY_CELL, "model", "checkpoint"]
         return got[[*keys, "wis", "log_wis"]]
 
-    name = repr((str(folder), label, stamp)).encode() + CODE
-    kept = on_disk and on_disk / f"{hashlib.sha1(name).hexdigest()}.pkl"
+    kept = _kept_at(on_disk, GERMAN_CODE, str(folder), label, stamp)
     return stamped.get(_GERMAN, str(folder), stamp, lambda: _kept(kept, score))
 
 
@@ -568,7 +618,7 @@ def german(
         rows.loc[tuned, "checkpoint"].str.removeprefix("n").astype(int)
     )
     keep = ["study", "rule", "target", "level", "model", "checkpoint"]
-    keep += ["outbreaks", "rel_log_wis", "n"]
+    keep += ["outbreaks", "rel_wis", "rel_log_wis", "n"]
     return [
         {str(k): v for k, v in r.items()} for r in rows[keep].to_dict("records")
     ]
