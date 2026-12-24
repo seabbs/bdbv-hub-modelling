@@ -1935,12 +1935,22 @@ def test_each_checkpoint_is_scored_on_the_validation_simulations(tmp_path):
     assert len(_jobs_of(out, "validation_synthetic_base")) == 1
     # Zero-shot on the random walk nowcast, a further reference row.
     assert len(_jobs_of(out, "validation_synthetic_reference_shard")) == 3
-    assert len(_jobs_of(out, "validation_synthetic_reference")) == 1
+    # The random walk nowcast itself, on the CPU.
+    baseline = _jobs_of(out, "validation_synthetic_baseline_shard")
+    assert len(baseline) == 3
+    assert all(
+        "--models randomwalknowcast " in j["shell"]
+        and "DEVICE=cpu " in j["shell"]
+        and "gpu=1" not in j["resources"]
+        for j in baseline
+    )
+    assert len(_jobs_of(out, "validation_synthetic_reference")) == 2
     (scores,) = _jobs_of(out, "validation_scores")
     assert "--held-out-seeds" in scores["shell"]
     assert "--checkpoint n500=500=" in scores["shell"]
-    (walk,) = re.findall(r"--reference (\S+)", scores["shell"])
-    assert "/validation-synthetic/baselinenowcast-zero-shot-" in walk
+    further, walk = re.findall(r"--reference (\S+)", scores["shell"])
+    assert "/validation-synthetic/baselinenowcast-zero-shot-" in further
+    assert "/validation-synthetic/randomwalk-nowcast-" in walk
     shards = _jobs_of(out, "validation_synthetic_shard")
     shells = [j["shell"] for j in shards]
     assert all("BDBV_CHRONOS_FT=" in s for s in shells)
@@ -1981,7 +1991,7 @@ def test_zero_shot_is_run_once_for_every_run_on_the_same_simulations(
     assert out.returncode == 0, out.stderr + out.stdout
     assert len(_jobs_of(out, "validation_synthetic_base")) == 1
     assert len(_jobs_of(out, "validation_synthetic_base_shard")) == 2
-    assert len(_jobs_of(out, "validation_synthetic_reference")) == 1
+    assert len(_jobs_of(out, "validation_synthetic_reference")) == 2
     assert len(_jobs_of(out, "validation_synthetic_shard")) == 2 * 2 * 2
     bases = {
         re.search(r"--base (\S+)", j["shell"])[1]

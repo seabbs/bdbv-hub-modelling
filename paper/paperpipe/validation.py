@@ -46,6 +46,9 @@ BASE: Final = "foundation_zeroshot"
 TUNED: Final = "foundation"
 """The fine-tuned model, loading the checkpoint scored."""
 
+WALK: Final = "randomwalknowcast"
+"""The random walk nowcast, the baseline of the case studies' scores."""
+
 TARGET: Final = DEFAULT_TARGETS["synthetic"]
 """The target scored: the weekly totals, as the paper's main results."""
 
@@ -70,10 +73,12 @@ COLUMNS: Final = (
     "n",
     "wis",
     "rel_wis",
+    "rel_wis_walk",
     "coverage_50",
     "coverage_90",
 )
-"""The validation score table's columns."""
+"""The validation score table's columns. `rel_wis` is relative to `BASE`,
+`rel_wis_walk` to `WALK`, each on the forecasts a model shares with it."""
 
 
 def synthetic_level(location: str) -> str:
@@ -127,7 +132,14 @@ def _summary(scores: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     out = out.merge(
         rel[["model", *by, "rel_score"]], on=["model", *by], how="left"
     )
-    return out.rename(columns={"rel_score": "rel_wis"})
+    out = out.rename(columns={"rel_score": "rel_wis"})
+    if not (scores["model"] == WALK).any():
+        return out.assign(rel_wis_walk=float("nan"))
+    walk = relative_scores(scores, by=by, baseline=WALK)
+    walk = walk.rename(columns={"rel_score": "rel_wis_walk"})
+    return out.merge(
+        walk[["model", *by, "rel_wis_walk"]], on=["model", *by], how="left"
+    )
 
 
 def validation_rows(

@@ -200,6 +200,12 @@ def _check_real(run: Run, found: Mapping[str, Run]) -> None:
 ZERO_SHOT_MODEL = "foundation_zeroshot"
 """Zero-shot Chronos-3, every run's validation reference."""
 
+BASELINE_MODEL = "randomwalknowcast"
+"""The random walk nowcast, which every relative score is scaled to."""
+
+BASELINE_PREFIX = "randomwalk-nowcast"
+"""Its validation forecasts' folder, `<prefix>-<key>` (`zero_shot_key`)."""
+
 
 def scored_validation_seeds(run: Run, config: Mapping[str, Any]) -> list[int]:
     """Return the validation seeds whose batches hold the scored outbreaks.
@@ -223,7 +229,7 @@ def zero_shot_key(
     A hash of the scored seeds, outbreaks, draws and model, and the run's
     Chronos-3 size where it is not the default: the folder
     `validation-synthetic/zero-shot-<key>` (rules/common.smk), so each
-    size has its own.
+    size has its own. The baseline has no size, so one for every run.
     """
     val = config["score"]["validation"]
     what: dict[str, Any] = {
@@ -232,7 +238,7 @@ def zero_shot_key(
         "samples": val["samples"],
         "model": model,
     }
-    if run.size != SIZE:
+    if run.size != SIZE and model != BASELINE_MODEL:
         what["size"] = run.size
     text = json.dumps(what, sort_keys=True).encode()
     return hashlib.sha256(text).hexdigest()[:12]

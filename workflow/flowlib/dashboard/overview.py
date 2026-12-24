@@ -3,8 +3,8 @@
 Each model's pairwise relative WIS on the log scale (sample CRPS for
 Ebola), scaled to the random walk nowcast (`REFERENCE_MODEL`), by group:
 the synthetic validation set, Germany's levels and Ebola's levels
-(`GROUPS`). Read from the score tables the workflow writes, never
-rescored here:
+(`GROUPS`). Read from the score tables the workflow writes; until a
+table is written, from the units finished so far (`partial`):
 
 - Germany: the scoring cache's score table (`scores.read`) and each
   run's own (`RUN_TABLE`), `rel_log_wis` on the cells every model in
@@ -13,8 +13,8 @@ rescored here:
   each run's checkpoints' (`EBOLA_SKILL`), `rel_log_crps` from
   `nowcasteval.scoring.pairwise_skill` on the forecasts the models
   share (`bdbvhub.devunit.skill_rows`).
-- The validation set: its table (`page.VALIDATION_SCORES`) scores no
-  random walk nowcast, so the group is missing (`MISSING`).
+- The validation set: its rows (`page.validation_rows`), `rel_wis_walk`
+  over every horizon and level.
 
 A checkpoint is `<run>#<simulations>`, a run's variant model's (such as
 fine-tuned on baselinenowcast) `<its selector entry>#<simulations>`
@@ -27,14 +27,17 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from nowcasteval import labels
 
-from . import logs, nowcasts, paperstyle
+from . import logs, nowcasts, paperstyle, partial
 from .runs import Classifier, Reference, Run, split_label
+
+LOG = logging.getLogger(__name__)
 
 REFERENCE_MODEL = "randomwalknowcast"
 """The model every value is scaled to: every dataset has it."""
@@ -50,13 +53,14 @@ GROUPS: dict[str, str] = {
 """The groups, in page order: the levels the score tables have."""
 
 SCORES = {
+    "validation": "relative WIS",
     "germany": "relative WIS, log scale",
     "ebola": "pairwise relative CRPS, log scale",
 }
 """What a dataset's values are, for a bar's tooltip."""
 
 MISSING = {
-    "validation": "the validation table scores no random walk nowcast",
+    "validation": "no random walk nowcast on the validation simulations yet",
 }
 """Why a group has no values where its tables do not give them."""
 
@@ -177,12 +181,17 @@ def german(
     references: Sequence[Reference],
     score_rows: Iterable[Mapping[str, str]],
     rule: str,
+    cache: Path,
 ) -> None:
-    """Add Germany's values: each run's own table, then the cache's."""
+    """Add Germany's values: each run's own table, then the cache's.
+
+    A run with no table yet has its finished units' (`partial.german`).
+    """
     for r in run_list:
         if r.folder is None:
             continue
-        for row in _rows(Path(r.folder) / RUN_TABLE):
+        table = _rows(Path(r.folder) / RUN_TABLE)
+        for row in table or _finished(r, cache):
             if not _german_row(row, rule):
                 continue
             model = row.get("model", "")
@@ -214,6 +223,45 @@ def german(
             row.get("rel_log_wis"),
             row.get("n"),
         )
+
+
+def _finished(run: Run, cache: Path) -> list[dict[str, Any]]:
+    """Return a run's German rows from its finished units (`partial.german`).
+
+    None if they cannot be scored yet.
+    """
+    if run.folder is None:
+        return []
+    try:
+        return partial.german(Path(run.folder), Path(cache), run.size)
+    except Exception:
+        LOG.exception("the finished German scores of %s", run.key)
+        return []
+
+
+def validation(
+    values: _Values,
+    run_list: Sequence[Run],
+    references: Sequence[Reference],
+    rows: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> None:
+    """Add the synthetic validation's values, over every horizon and level.
+
+    `rows` are each run's validation score rows, by its key. Rows scored
+    without the random walk nowcast (no `rel_wis_walk`) have no value.
+    """
+    for r in run_list:
+        for row in rows.get(r.key, ()):
+            if row.get("level") != "all" or row.get("horizons") != "all":
+                continue
+            if row.get("checkpoint") == "zero-shot":
+                model = str(row.get("model", ""))
+                series = _reference(model, r.size, references)
+            else:
+                series = checkpoint(r.key, row.get("outbreaks"))
+            values.add(
+                "validation", series, row.get("rel_wis_walk"), row.get("n")
+            )
 
 
 def ebola(
@@ -323,6 +371,7 @@ def payload(
     cache: Path,
     score_rows: Iterable[Mapping[str, str]],
     rule: str,
+    validation_rows: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Return the overview's data.
 
@@ -334,7 +383,8 @@ def payload(
     series.
     """
     values = _Values()
-    german(values, run_list, references, score_rows, rule)
+    validation(values, run_list, references, validation_rows or {})
+    german(values, run_list, references, score_rows, rule, cache)
     ebola(values, run_list, references, cache)
     by = values.by
     return {
@@ -366,6 +416,7 @@ def section(
     rule: str,
     tip: str = "",
     script: str = "",
+    validation_rows: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> str:
     """Return the overview section: its note, chart, key and data.
 
@@ -373,12 +424,13 @@ def section(
     script (page/overview.js).
     """
     data = json.dumps(
-        payload(run_list, references, cache, score_rows, rule),
+        payload(run_list, references, cache, score_rows, rule, validation_rows),
         separators=(",", ":"),
     ).replace("</", "<\\/")
     return (
-        "<p class=mut>Relative WIS (Germany) or CRPS (Ebola) on the log "
-        "scale against the random walk nowcast, on the forecasts each "
+        "<p class=mut>Relative WIS (the synthetic validation and, on the "
+        "log scale, Germany) or CRPS (Ebola, on the log scale) against the "
+        "random walk nowcast, on the forecasts each "
         f"model shares with the others; below 1 beats it.{tip}</p>"
         "<div class=card><div id=ovplot></div>"
         "<div id=ovleg class=leg></div></div>"

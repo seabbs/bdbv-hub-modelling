@@ -47,17 +47,19 @@ Freed cores go to the waiting job of highest priority, in one order:
 2. the simulation batches the segments still to train read
    (`NEXT_BATCH_PRIORITY`, `Training.next_seeds`), earliest seed first,
    so the trainer never waits for them;
-3. the validation-loss evaluation (`EVALUATION_PRIORITY`): step 0, each
+3. the references every checkpoint is compared with
+   (`REFERENCE_PRIORITY`): the zero-shots and the random walk nowcast on
+   the validation simulations, the German reference units and the Ebola
+   and BDBV check's zero-shot and randomwalknowcast forecasts, each
+   size's in its run's turn: no checkpoint has a relative score, nor a
+   relative validation loss, before them;
+4. the validation-loss evaluation (`EVALUATION_PRIORITY`): step 0, each
    checkpoint's validation losses, 7-day check and validation forecasts,
    newest checkpoint first, so the dashboard's validation loss never
    waits behind the scoring;
-4. each checkpoint's scoring (`CHECKPOINT_PRIORITY`): its German unit
+5. each checkpoint's scoring (`CHECKPOINT_PRIORITY`): its German unit
    and its BDBV check forecast, newest checkpoint first (`newest_first`,
    `releases.priority`);
-5. the references every checkpoint is compared with
-   (`REFERENCE_PRIORITY`): the zero-shots on the validation simulations,
-   the German reference units and the Ebola and BDBV check's zero-shot
-   and randomwalknowcast forecasts, each size's in its run's turn;
 6. the other simulation batches (`BATCH_PRIORITY`), earliest seed first
    (`segments.batch_priority`).
 
@@ -192,25 +194,26 @@ NOWCAST_PRIORITY = 60
 """The German nowcasts' job priority (rule germany_nowcasts_shard): CPU
 fits every German unit reads, wanted from the top of the run (the
 `finetune` target's `german_nowcasts`), below the next segment's
-batches and above the validation-loss evaluation, so they are done
-before any size's zero-shot GPU job would wait on them."""
+batches and above the references, so they are done before any size's
+zero-shot GPU job would wait on them."""
 
 EVALUATION_PRIORITY = 50
 """The offloaded validation-loss evaluation (rules/evaluate.smk,
-`Scoring.evaluation_priority`): below the next segment's batches, above
-the references, scoring and other batches, so the dashboard's validation
-loss comes first among the CPU jobs. No release or check waits for it;
+`Scoring.evaluation_priority`): below the next segment's batches and the
+references, above the scoring and other batches, so the dashboard's
+validation loss comes before the scores. No release or check waits for it;
 it joins the checkpoint's staged folder when done."""
 
-REFERENCE_PRIORITY = 17
-"""The zero-shot comparisons' job priority (the references): below the
-trainer and every checkpoint's scoring, above the other batches. Each
-size's run only in its run's turn (`Training.held_sizes`). Snakemake
+REFERENCE_PRIORITY = 55
+"""The comparisons' job priority (the references): below the trainer and
+the batches it reads, above every checkpoint's scoring, whose relative
+scores and validation loss need them. Each size's run only in its run's
+turn (`Training.held_sizes`). Snakemake
 ranks a group job by its highest member, so in a size's zero-shot GPU
 job every unit takes it, step 0's too (`Scoring.base_priority`)."""
 
 CHECKPOINT_PRIORITY = 20
-"""A checkpoint's scoring: above the references, above simulation
+"""A checkpoint's scoring: below the references, above simulation
 batches, newer checkpoints a fraction higher."""
 
 BATCH_PRIORITY = 15

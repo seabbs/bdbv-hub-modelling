@@ -1357,6 +1357,44 @@ VALIDATION_PARTS = {"all": "All horizons", **labels.HORIZON_PARTS}
 """The validation table's horizon switch: every horizon, then its parts."""
 
 
+def validation_rows(
+    run_list: Sequence[Run], shards: Mapping[str, int] | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    """Return each run's validation rows, by its key, for the overview.
+
+    Its joined table's, then those of each checkpoint not in it, from its
+    finished shards (`partial.validation`).
+    """
+    out: dict[str, list[dict[str, Any]]] = {}
+    total = (shards or {}).get("validation", 0)
+    for r in run_list:
+        if r.folder is None:
+            continue
+        rows: list[dict[str, Any]] = [
+            dict(row) for row in _skill_rows(r.folder / VALIDATION_SCORES)
+        ]
+        for _, _, got in _partial_rows(r, total):
+            rows += got
+        out[r.key] = rows
+    return out
+
+
+def _partial_rows(
+    run: Run, total: int
+) -> list[tuple[str, partial.Progress, list[dict[str, Any]]]]:
+    """Return `partial.validation` of a run; none if it cannot be scored."""
+    if run.folder is None or not total:
+        return []
+    try:
+        return partial.validation(
+            Path(run.folder), run.key, total, key=run.zero_shot
+        )
+    except Exception:
+        # A shard the paper's scoring cannot read yet is not shown.
+        LOG.exception("partial validation scores of %s", run.key)
+        return []
+
+
 def partial_validation(
     run: Run, total: int
 ) -> list[tuple[str, dict[str, Any]]]:
@@ -1365,21 +1403,11 @@ def partial_validation(
     Those not in its joined table (`partial.validation`), over all
     levels, each with the share done; none if they cannot be scored.
     """
-    if run.folder is None or not total:
-        return []
-    try:
-        got = partial.validation(
-            Path(run.folder), run.key, total, key=run.zero_shot
-        )
-    except Exception:
-        # A shard the paper's scoring cannot read yet is not shown.
-        LOG.exception("partial validation scores of %s", run.key)
-        return []
     return [
         (p.label() or "all shards", row)
-        for _, p, rows in got
+        for _, p, rows in _partial_rows(run, total)
         for row in rows
-        if row["level"] == "all"
+        if row["level"] == "all" and row["checkpoint"] != "zero-shot"
     ]
 
 
@@ -1396,6 +1424,8 @@ def _validation_checkpoint(
     model = str(row.get("model") or "")
     if checkpoint != "zero-shot":
         return checkpoint
+    if model == flowruns.BASELINE_MODEL:
+        return paperstyle.model_label(model)
     what = []
     if model not in ("", "foundation_zeroshot"):
         what.append(paperstyle.model_label(model))
@@ -1880,6 +1910,7 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         ctx.rule,
         tip=tip("overview"),
         script=_asset("overview.js"),
+        validation_rows=validation_rows(ctx.runs, ctx.shards),
     )
     parts = [
         ("status", "Status", block, True),

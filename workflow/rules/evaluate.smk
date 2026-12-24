@@ -637,8 +637,56 @@ rule validation_synthetic_reference_shard:
         )
 
 
+rule validation_synthetic_baseline_shard:
+    # Shard `shard` of a baseline (`BASELINE_MODELS`) on the scored
+    # validation simulations of every run keyed `key`: the outbreaks the
+    # checkpoints' shards forecast, on the CPU, as it needs no Chronos-3.
+    input:
+        sims=lambda wc: run_validation_sims(reference_run(wc.prefix, wc.key)),
+    output:
+        **synthetic_outputs(f"{REFERENCE}/shards/{{shard}}.csv.gz"),
+    log:
+        f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}-shard-{{shard}}.log",
+    benchmark:
+        f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_baseline_shard/"
+        "{prefix}-{key}-{shard}.tsv"
+    wildcard_constraints:
+        prefix="|".join(BASELINE_MODELS),
+        key=r"[0-9a-f]{12}",
+        shard=r"\d+",
+    priority: REFERENCE_PRIORITY
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_baseline_shard/"
+            "{prefix}-{key}-{shard}.tsv",
+            VALIDATION_MEMORY,
+            like=[("prefix", "shard"), ("prefix", "key", "shard")],
+            cluster=cluster_rule("validation_synthetic_baseline_shard"),
+        ),
+    params:
+        env=nowcast_env,
+        sims=lambda wc: f"{RUNS[reference_run(wc.prefix, wc.key)].dir}/sims",
+        seeds=lambda wc: " ".join(
+            map(str, validation_scored_seeds(reference_run(wc.prefix, wc.key)))
+        ),
+        outbreaks=VALIDATION["outbreaks"],
+        samples=VALIDATION["samples"],
+        model=lambda wc: BASELINE_MODELS[wc.prefix],
+        shards=VALIDATION_SHARDS,
+    shell:
+        "env {params.env} "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+        "--seeds {params.seeds} --models {params.model} "
+        "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--shard {wildcards.shard} --shards {params.shards} "
+        "--threads {threads} > {log} 2>&1"
+
+
 rule validation_synthetic_reference:
-    # A further zero-shot model's shards joined: what every run keyed
+    # A further zero-shot model's or a baseline's shards joined: what every run keyed
     # `key` reads.
     input:
         shards=lambda wc: synthetic_shards(
@@ -649,7 +697,7 @@ rule validation_synthetic_reference:
     log:
         f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}.log",
     wildcard_constraints:
-        prefix="|".join(REFERENCE_MODELS),
+        prefix="|".join(FURTHER_REFERENCES),
         key=r"[0-9a-f]{12}",
     priority: REFERENCE_PRIORITY
     conda:

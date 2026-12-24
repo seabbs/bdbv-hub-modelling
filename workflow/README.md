@@ -492,6 +492,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   For reporting only. The test round is never read.
   - Zero-shot Chronos-3 is the same for every run scored on the same validation simulations, so it runs once for them all, in `<ROOT>/validation-synthetic/zero-shot-<key>/`, keyed by the scored seeds, outbreaks, draws and model, and by the run's Chronos-3 size when it is not base, at which it forecasts (`CHRONOS_SIZE`).
     It reads the simulations of the first trained run scored on them.
+  - The random walk nowcast, which the dashboard's overview scales to, runs once for every size in `<ROOT>/validation-synthetic/randomwalk-nowcast-<key>/`, on the CPU (`validation_synthetic_baseline_shard`). `rel_wis_walk` is each model's WIS relative to it on the forecasts they share.
   - Zero-shot on the random walk nowcast is a further reference row, made the same way in its own folder, `<ROOT>/validation-synthetic/baselinenowcast-zero-shot-<key>/` (`validation_synthetic_reference_shard`, `validation_synthetic_reference`).
   - Each checkpoint's forecasts and zero-shot's run as `score.validation.shards` jobs (`validation_synthetic_shard`, `validation_synthetic_base_shard`; `VALIDATION_SHARDS` overrides it), each forecasting every `shards`-th outbreak on a forecasting job's threads (`forecast.threads`).
     One cheap job joins them (`validation_synthetic`, `validation_synthetic_base`, `paper/scripts/gather_synthetic.py`) into what one job would give, row for row.
@@ -756,7 +757,9 @@ The overview (`flowlib.dashboard.overview`) is one bar chart of each model's rel
 Its groups are the synthetic validation set, Germany national, by age and by state, and Ebola national and by province.
 Germany's values are the relative WIS on the log scale from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
 Ebola's are the pairwise relative CRPS on the log scale from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
-The validation table scores no random walk nowcast, so that group has no bars, and Ebola's health zones are not scored.
+The synthetic validation set's are the relative WIS over every horizon and level from each run's validation table (`<run>/reports/validation-scores.csv`), or from the shards finished so far.
+Until a run's own table is written, its German values are scored from the units finished so far (`flowlib.dashboard.partial.german`).
+Ebola's health zones are not scored.
 "Show runs" has a button for each set of runs in `dashboard.run_presets`; every run and reference has its own in the fold beside them, closed until opened.
 The bars follow the run and reference selector, each run and its variant models at the checkpoints the nowcast panel's picker has chosen.
 The attention bias and LoRA update panels draw each layer of every selected run at once, each run in its own line style; a tab above each section hides one run's layers, leaving its mean as one muted line.
@@ -1079,7 +1082,7 @@ A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflo
   A wait starts once its segment's batches exist and gives up after 15 minutes with no run's trainer queued or running (`trainrun.GRACE_S`).
 - `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its units whole in turn, and every zero-shot unit of one Chronos-3 size (the run's zero-shot validation loss, the synthetic references, the German reference and the zero-shot check and Ebola forecasts) in one GPU job, so a size waits for a GPU and loads its model once (`flowlib.compute.score_group`). A run's zero-shot validation forecasts, which only the dashboard reads, are a GPU job of their own, so their failure fails no score. The baselines (randomwalknowcast's check forecasts) run on CPUs.
   So does every GPU unit's CPU-only part, first, as a CPU job of its own (`flowlib.compute.CPU_PARTS`): the German nowcasts, the German reference's randomwalknowcast and the synthetic baselinenowcast reference's nowcasts. A group job starts once they are done and only loads them.
-  Snakemake ranks a group job by its highest member, so every unit of a size's zero-shot job, step 0's included, takes the references' priority (`Scoring.base_priority`): a checkpoint's job is picked first when the scoring GPU frees. `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
+  Snakemake ranks a group job by its highest member, so every unit of a size's zero-shot job, step 0's included, takes the references' priority (`Scoring.base_priority`): it is picked before any checkpoint's job when the scoring GPU frees, as every relative score needs it. `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
   A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).
   By default (`HPC_SHARE=large`) the trainer takes one GPU and these jobs run in turn on the second (`SLURM_SCORE_GPUS`, `flowlib.compute.slurm_gpus`); `HPC_SHARE=normal` takes one GPU.
 - `PARALLEL_RUNS=<n>` queues up to n runs' trainers at once, a GPU each on any listed GPU partition, beside the scoring's GPU (`flowlib.compute.parallel_runs`).

@@ -610,24 +610,29 @@ REFERENCE = f"{ZERO_SHOT_DIR}/{{prefix}}-{{key}}"
 REFERENCE_MODELS = {
     "baselinenowcast-zero-shot": "foundation_zeroshot_baselinenowcast",
 }
+# The baselines on the same simulations, which every relative score is
+# scaled to: no Chronos-3, so forecast on the CPU
+# (validation_synthetic_baseline_shard) and one for every size.
+BASELINE_MODELS = {runs.BASELINE_PREFIX: runs.BASELINE_MODEL}
+FURTHER_REFERENCES = {**REFERENCE_MODELS, **BASELINE_MODELS}
 
 
 def reference_key(run, prefix):
     """The key of reference `prefix`'s forecasts (`zero_shot_key`)."""
-    return zero_shot_key(run, REFERENCE_MODELS[prefix])
+    return zero_shot_key(run, FURTHER_REFERENCES[prefix])
 
 
 def reference_run(prefix, key):
     """The run whose simulations reference `prefix` `key` reads."""
-    return zero_shot_run(key, REFERENCE_MODELS[prefix])
+    return zero_shot_run(key, FURTHER_REFERENCES[prefix])
 
 
 def zero_shot_references(run):
-    """The further zero-shot models' forecasts of run `run`'s validation
-    simulations."""
+    """The further zero-shot models' and the baselines' forecasts of run
+    `run`'s validation simulations."""
     return [
         f"{REFERENCE.format(prefix=p, key=reference_key(run, p))}/forecasts.csv.gz"
-        for p in REFERENCE_MODELS
+        for p in FURTHER_REFERENCES
     ]
 
 

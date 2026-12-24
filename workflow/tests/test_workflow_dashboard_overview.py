@@ -211,7 +211,7 @@ def test_a_group_with_no_table_is_missing_and_says_why(tmp_path):
     rs, refs, _ = _fixture(tmp_path)
     got = overview.payload(rs, refs, tmp_path / "none", [], "R")
     by = {g["key"]: g for g in got["groups"]}
-    # The validation table scores no random walk nowcast.
+    # No validation rows given: no random walk nowcast to scale to.
     assert "random walk" in by["validation"]["missing"]
     assert by["germany:national"]["missing"] == ""
     # The Ebola groups still have each run's skill tables.
@@ -410,3 +410,45 @@ def test_each_group_names_its_score(tmp_path):
     assert "CRPS" in by["ebola:national"]
     assert "log" in by["germany:age"]
     assert "log" in by["ebola:national"]
+
+
+def _validation(model, checkpoint, n, walk):
+    return {"level": "all", "horizons": "all", "model": model,
+            "checkpoint": checkpoint, "outbreaks": n, "rel_wis": 5.0,
+            "rel_wis_walk": walk, "n": 12}  # fmt: skip
+
+
+def test_the_validation_set_is_scaled_to_the_random_walk(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    rows = {
+        "a": [
+            _validation("foundation", "n200", 200, 0.7),
+            _validation("foundation_zeroshot", "zero-shot", 0, 0.9),
+            _validation("randomwalknowcast", "zero-shot", 0, 1.0),
+            {**_validation("foundation", "n400", 400, 9), "level": "places"},
+        ],
+        # Scored before the random walk nowcast had been.
+        "b": [_validation("foundation", "n200", 200, float("nan"))],
+    }
+    got = overview.payload(rs, refs, cache, [], "R", rows)
+    assert got["values"]["validation"] == {
+        "a#200": [0.7, 12],
+        "zero": [0.9, 12],
+        "rw": [1.0, 12],
+    }
+
+
+def test_a_run_with_no_table_shows_its_finished_units(tmp_path, monkeypatch):
+    rs, refs, cache = _fixture(tmp_path)
+    row = {**_german("national", "foundation_zeroshot", "n200", 200, 0.6)}
+    seen = []
+
+    def german(folder, *_):
+        seen.append(folder.name)
+        return [row]
+
+    monkeypatch.setattr(overview.partial, "german", german)
+    got = overview.payload(rs, refs, cache, [], "R")["values"]
+    assert got["germany:national"]["b#200"][0] == 0.6
+    # A run with its own table reads that alone.
+    assert seen == ["b"]
