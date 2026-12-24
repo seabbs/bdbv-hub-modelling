@@ -49,6 +49,8 @@ PATTERNS: Final = {
     "dense-skip": LagPattern(step=7, dense=7),
     "merge": LagPattern(step=7, merge=True),
     "dense-merge": LagPattern(step=7, dense=7, merge=True),
+    "tail": LagPattern(starts=tuple(range(15)), merge=True),
+    "widening": LagPattern(starts=(0, 1, 2, 4, 8, 16, 32, 64), merge=True),
 }
 """The lag series compared, every lag first."""
 
@@ -58,6 +60,8 @@ LABELS: Final = {
     "dense-skip": "Every lag to 6 days, then every seventh",
     "merge": "Weeks of lags merged",
     "dense-merge": "Every lag to 6 days, then weeks merged",
+    "tail": "Every lag to 13 days, then the rest merged",
+    "widening": "Merged in widening groups of lags",
 }
 
 STUDIES: Final = {
@@ -352,7 +356,10 @@ def markdown(scores: pd.DataFrame) -> str:
         "| " + " | ".join(["Lag series", *heads]) + " |",
         "|" + "---|" * (1 + len(heads)),
     ]
+    run = set(rows.index.get_level_values(1))
     for pattern, label in LABELS.items():
+        if pattern not in run:
+            continue
         cells = [label]
         for s in studies:
             if (s, pattern) not in rows.index:

@@ -59,10 +59,10 @@ def test_the_table_gives_each_patterns_share_of_the_series(script):
         [_scores("all", [2.0, 4.0], 44), _scores("merge", [1.0, 8.0], 11)]
     )
     lines = script.markdown(script.table(scores)).splitlines()
-    assert len(lines) == 2 + len(script.PATTERNS)
+    # A pattern no study ran has no row.
+    assert len(lines) == 4
     assert lines[2] == "| Every lag | 1.00 / 1.00 / 100% |"
-    assert lines[-2].endswith("/ 1.50 / 25% |")
-    assert lines[-1].endswith("|  |")
+    assert lines[3].endswith("/ 1.50 / 25% |")
 
 
 def test_dates_are_spread_over_the_whole_period(script):
