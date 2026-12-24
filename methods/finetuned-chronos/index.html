@@ -2326,7 +2326,8 @@ With many places or delays, <code>low_memory</code> groups the delays into fewer
 <ul>
 <li><code>"widening"</code>: groups of 1, 2, 4 and so on delays, so short delays keep the most detail.</li>
 <li><code>"equal"</code>: groups of one width, about the square root of the number of delays.</li>
-<li><code>"tail"</code>: the first quarter of the delays on their own, and the rest as one group.</li>
+<li><code>"tail"</code>: the first half of the delays on their own, and the rest as one group.
+  Set another share with, for example, <code>"tail:0.25"</code>; training covers shares from 0.25 to 0.75.</li>
 </ul>
 <p>Checkpoints released before this option were trained only with every delay on its own, so their low memory forecasts can be worse.</p>
 <p><code>model=None</code> uses the pretrained Chronos-3, for a comparison with the fine-tuned one.</p>

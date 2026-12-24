@@ -2513,11 +2513,13 @@ Chronos-3 forecasts every target series in a block jointly, from one shared last
   A model can fix <span class="arithmatex">\(D\)</span> instead (<code>lags</code>); the SI compares the estimate with 4 weeks or 28 days.
   With a known truth delay <span class="arithmatex">\(T\)</span> (<code>truth_delay</code>), lag series past <span class="arithmatex">\(T\)</span> repeat each step's count <span class="arithmatex">\(T\)</span> days on (<code>stop_lags</code>), as the training blocks lay them out.
   With <code>low_memory</code>, lags are grouped and each group is one series, holding each step's latest count within it, so no step loses its latest count.
-  The options are <code>widening</code> (groups of 1, 2, 4 and so on lags), <code>equal</code> (groups of one width, a week at 43 daily lags) and <code>tail</code> (the first quarter of the lags kept, the rest one group).
-  At 43 lags they give 6, 7 and 12 lag series.
+  The options are <code>widening</code> (groups of 1, 2, 4 and so on lags), <code>equal</code> (groups of one width, a week at 43 daily lags) and <code>tail</code> (the first half of the lags kept, the rest one group).
+  At 43 lags they give 6, 7 and 23 lag series.
+  <code>tail:0.25</code> keeps the first quarter instead, and so on for any share.
   <span class="arithmatex">\(D\)</span> and <span class="arithmatex">\(t^*\)</span> stay the same.
   Every lag is the default.
   In training, 10% of blocks have their lags grouped by one of these options, each as likely (<code>lag_patterns</code> in the release layer).
+  The share <code>tail</code> keeps is drawn uniformly from 0.25 to 0.75.
   A third of the other training systems over the block limit are kept whole by an option that fits, in place of being cut into views.
   The lag series run past <span class="arithmatex">\(t^*\)</span> as known future values, which is how recent counts reach the nowcast.
   A place with no cases has no lag series, as they would be all zero.

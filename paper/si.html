@@ -1345,7 +1345,7 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </tr>
 <tr class="even">
 <td><code>lag_patterns</code></td>
-<td>10% of blocks, and 33% of other systems over the block limit, by a low memory option: <code>widening</code> (34%), <code>equal</code> (33%), <code>tail</code> (33%)</td>
+<td>10% of blocks, and 33% of other systems over the block limit, by a low memory option: <code>widening</code> (34%), <code>equal</code> (33%), <code>tail</code> (33%); <code>tail</code> keeps Uniform(0.25, 0.75) of the lags</td>
 <td>lags grouped into fewer series, so large blocks need less memory</td>
 </tr>
 <tr class="odd">
@@ -11530,10 +11530,10 @@ Table&nbsp;31: Chronos-3 by size: parameters and layers <span class="citation" d
 <ul>
 <li><strong>Widening:</strong> groups of 1, 2, 4 and so on lags, so short lags keep the most detail.</li>
 <li><strong>Equal:</strong> groups of one width, about the square root of the number of lags.</li>
-<li><strong>Tail:</strong> the first quarter of the lags kept as a series each, and the rest as one group.</li>
+<li><strong>Tail:</strong> the first half of the lags kept as a series each, and the rest as one group. The share kept can be set.</li>
 </ul>
-<p>At 43 lags these give 6, 7 and 12 lagged series per place.</p>
-<p><strong>Training.</strong> We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely. The model therefore trains on the layouts it is given in low memory mode. The number of lags differs between blocks, so the groups do too. Of the other systems too large for the training GPU, we keep a third whole by grouping their lags, with an option drawn from those that fit. Every place then stays in one block, at the cost of detail in the lags. We cut the rest into views, as we do where no option fits, so the model also trains on large systems with every lag (<em>Fitting in GPU memory</em>). We set these shares in advance and did not tune them.</p>
+<p>At 43 lags these give 6, 7 and 23 lagged series per place.</p>
+<p><strong>Training.</strong> We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely. The model therefore trains on the layouts it is given in low memory mode. The number of lags differs between blocks, so the groups do too. For the tail option we also draw the share of lags kept, uniformly from 0.25 to 0.75, so the model can handle the share being set differently. Of the other systems too large for the training GPU, we keep a third whole by grouping their lags, with an option drawn from those that fit. Every place then stays in one block, at the cost of detail in the lags. We cut the rest into views, as we do where no option fits, so the model also trains on large systems with every lag (<em>Fitting in GPU memory</em>). We set these shares in advance and did not tune them.</p>
 <p><strong>Comparison.</strong> We score the synthetic reporting model with each option relative to the same model given every lag (<a href="#tbl-lag-patterns" class="quarto-xref">Table&nbsp;32</a>), on simulated outbreaks released weekly and daily, the Ebola hub, with weekly releases, and the German hub, with daily releases.</p>
 <div id="tbl-lag-patterns" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
