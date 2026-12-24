@@ -91,6 +91,7 @@ __all__ = [
     "LAG_GUARD",
     "LAG_QUANTILE",
     "LAYOUTS",
+    "LOW_MEMORY",
     "MAX_LAG",
     "QUANTILE_CACHE_ENV",
     "REALDATA_ENV",
@@ -126,6 +127,7 @@ __all__ = [
     "latest_spec",
     "layout_block",
     "local_checkpoint",
+    "low_memory_pattern",
     "main_run",
     "native_sampler",
     "nowcast_key",
@@ -1875,47 +1877,22 @@ def chronos_sampler(
 
 @dataclass(frozen=True)
 class LagPattern:
-    """Which lag series the ragged layout gives each place.
+    """Groups of lags, each given to Chronos-3 as one series.
 
-    The first `dense` lags are a series each, and the rest are taken in
-    groups of `step`, or the groups are any, by their `starts`. A group is
-    one series: its first lag alone, the others skipped, or with `merge`
-    each step's latest count within the group. Merging keeps every step's
-    latest count whatever days the
-    releases fall on. Skipping drops the steps whose releases fall on
-    skipped lags: with weekly releases of daily counts and a `step` of 7,
-    six onset days in seven.
+    A group's series is each step's latest count within the group, so
+    every step keeps its latest count whatever days the releases fall on.
 
     Attributes
     ----------
-    step : int
-        Lags a group, in the source's steps. 1 (the default) gives every
-        lag its own series.
-    dense : int
-        Leading lags given a series each.
-    merge : bool
-        Whether a group's series is each step's latest count within it.
-    starts : tuple of int, optional
-        The first lag of each group, from 0 and increasing, in place of
-        `step` and `dense`. The last group runs to the last lag.
+    starts : tuple of int
+        The first lag of each group, from 0 and increasing. The last group
+        runs to the last lag.
     """
 
-    step: int = 1
-    dense: int = 0
-    merge: bool = False
-    starts: tuple[int, ...] | None = None
+    starts: tuple[int, ...]
 
     def __post_init__(self) -> None:
         """Check the groups."""
-        if self.step < 1 or self.dense < 0:
-            raise ValueError(
-                f"lag pattern of step {self.step} and dense {self.dense}: "
-                "step must be at least 1 and dense at least 0"
-            )
-        if self.starts is None:
-            return
-        if (self.step, self.dense) != (1, 0):
-            raise ValueError("lag pattern: starts replace step and dense")
         if self.starts[:1] != (0,) or any(
             b <= a for a, b in pairwise(self.starts)
         ):
@@ -1925,29 +1902,63 @@ class LagPattern:
 
     def bands(self, lags: int) -> list[tuple[int, int]]:
         """Return each series' first and last lag, of `lags` lags."""
-        if self.starts is not None:
-            starts = [d for d in self.starts if d < lags]
-            return [(a, b - 1) for a, b in pairwise([*starts, lags])]
-        dense = min(self.dense, lags)
-        return [
-            *((d, d) for d in range(dense)),
-            *(
-                (d, min(d + self.step, lags) - 1)
-                for d in range(dense, lags, self.step)
-            ),
-        ]
+        starts = [d for d in self.starts if d < lags]
+        return [(a, b - 1) for a, b in pairwise([*starts, lags])]
 
     def series(self, partial: np.ndarray) -> np.ndarray:
         """Return the series of lags `[L, T, D]`, `[L, T, bands]`."""
         out = []
         for first, last in self.bands(partial.shape[2]):
             row = partial[:, :, first]
-            if self.merge:
-                for d in range(first + 1, last + 1):
-                    cell = partial[:, :, d]
-                    row = np.where(np.isnan(cell), row, cell)
+            for d in range(first + 1, last + 1):
+                cell = partial[:, :, d]
+                row = np.where(np.isnan(cell), row, cell)
             out.append(row)
         return np.stack(out, axis=2)
+
+
+LOW_MEMORY: Final = ("widening", "equal", "tail")
+"""The low memory options (`low_memory_pattern`), each a way training
+groups the lags of some of its blocks (`finetune.chronos.draw_lag_pattern`)."""
+
+
+def low_memory_pattern(option: str, lags: int) -> LagPattern:
+    """Return the groups a low memory option makes of `lags` lags.
+
+    `widening` doubles each group's width (1, 2, 4, ...), so short lags
+    keep the most detail. `equal` has groups of one width, about the square
+    root of the lags: a week at 43 daily lags. `tail` keeps the first
+    quarter of the lags a series each and groups the rest as one. At
+    43 lags they give 6, 7 and 12 series.
+
+    Raises
+    ------
+    ValueError
+        For any other option.
+    """
+    if option == "widening":
+        starts = [2**k - 1 for k in range(lags.bit_length())]
+        if lags == 2:
+            starts = [0]
+    elif option == "equal":
+        starts = list(range(0, lags, max(min(2, lags), round(lags**0.5))))
+    elif option == "tail":
+        kept = max(0, min(math.ceil(lags / 4), lags - 2))
+        starts = list(range(kept + 1))
+    else:
+        raise ValueError(
+            f"no low_memory option {option!r}: {', '.join(LOW_MEMORY)}"
+        )
+    return LagPattern(tuple(d for d in starts if d < lags))
+
+
+def _pattern(
+    low_memory: str | LagPattern | None, lags: int
+) -> LagPattern | None:
+    """Return the groups `low_memory` makes of `lags` lags, None for none."""
+    if isinstance(low_memory, str):
+        return low_memory_pattern(low_memory, lags)
+    return low_memory
 
 
 def layout_block(
@@ -1955,7 +1966,7 @@ def layout_block(
     layout: str,
     places: Sequence[str],
     start: int,
-    pattern: LagPattern | None = None,
+    low_memory: str | LagPattern | None = None,
 ) -> Series:
     """Return the one block of every place's series, split at `start`.
 
@@ -1969,9 +1980,10 @@ def layout_block(
         Places, in the order of `tri`.
     start : int
         Steps of context, the first `start` steps of `tri`.
-    pattern : LagPattern, optional
-        The lag series of the ragged layout, every lag by default. Each
-        is named by its group's first lag.
+    low_memory : str or LagPattern, optional
+        One of `LOW_MEMORY`, or groups of lags, for fewer lag series in the
+        ragged layout; every lag by default. Each series is named by its
+        group's first lag.
 
     Returns
     -------
@@ -1988,10 +2000,15 @@ def layout_block(
             "places": list(places),
             "target_places": target_places,
         }
-    pattern = pattern or LagPattern()
-    lags = [first for first, _ in pattern.bands(tri.partial.shape[2])]
+    n_lags = tri.partial.shape[2]
+    pattern = _pattern(low_memory, n_lags)
+    lags = (
+        list(range(n_lags))
+        if pattern is None
+        else [first for first, _ in pattern.bands(n_lags)]
+    )
     names = [f"{p}_lag_{d}" for p in places for d in lags]
-    cells = pattern.series(tri.partial)
+    cells = tri.partial if pattern is None else pattern.series(tri.partial)
     cells = cells.transpose(0, 2, 1).reshape(len(names), -1)
     return {
         "target": target,
@@ -2846,11 +2863,12 @@ class FoundationModel:
         $T$ days on (`stop_lags`), as the training blocks lay them out.
         None (the default) keeps every lag. Not in the repr, so the
         stored fits of models without it keep their keys.
-    lag_pattern : LagPattern
-        The lag series each place is given, one per lag by default. The
-        lag count and the last complete step do not depend on it. Not in
-        the repr, as `truth_delay`, so a model with another pattern needs
-        another `name`.
+    low_memory : str, LagPattern or None
+        Give each place fewer lag series, to use less memory: one of
+        `LOW_MEMORY` (`low_memory_pattern`) or groups of lags. The lag
+        count and the last complete step do not depend on it. None (the
+        default) gives every lag, and is then not in the repr, so the
+        stored fits of models without it keep their keys.
     """
 
     name: str
@@ -2880,11 +2898,12 @@ class FoundationModel:
     window_days: int = 7
     size: str = field(default_factory=backend3.size_setting)
     truth_delay: int | None = field(default=None, repr=False)
-    lag_pattern: LagPattern = field(default=LagPattern(), repr=False)
+    low_memory: str | LagPattern | None = field(default=None, repr=False)
     reads_zones: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
         """Check the settings; read the block limit from the environment."""
+        _pattern(self.low_memory, 1)
         if self.baselinenowcast and (
             self.layout != "complete" or self.source not in ("daily", FROM_DATA)
         ):
@@ -2898,6 +2917,14 @@ class FoundationModel:
                 f"window_days of {self.window_days} needs the daily source, "
                 "without baselinenowcast"
             )
+
+    def __repr__(self) -> str:
+        """Return the dataclass's repr, with `low_memory` when it is set."""
+        given = [f.name for f in fields(self) if f.repr]
+        if self.low_memory is not None:
+            given.append("low_memory")
+        told = ", ".join(f"{name}={getattr(self, name)!r}" for name in given)
+        return f"{type(self).__qualname__}({told})"
 
     def series_limit(self) -> int | None:
         """Return the most series in one block this model predicts.
@@ -3134,7 +3161,7 @@ class FoundationModel:
                     self.layout,
                     view,
                     start,
-                    self.lag_pattern,
+                    self.low_memory,
                 )
                 for view, _ in views
             ]
@@ -3362,7 +3389,9 @@ class FoundationModel:
         """Return the lag series each place is given."""
         if self.layout != "ragged":
             return 0
-        return len(self.lag_pattern.bands(int(tri.partial.shape[2])))
+        lags = int(tri.partial.shape[2])
+        pattern = _pattern(self.low_memory, lags)
+        return lags if pattern is None else len(pattern.bands(lags))
 
     def resolved_block_limit(self) -> int | None:
         """Return the block limit the model forecasts with, None for none.
@@ -3477,7 +3506,7 @@ class FoundationModel:
                     self.layout,
                     view,
                     first,
-                    self.lag_pattern,
+                    self.low_memory,
                 )
                 for view, _ in views
             ]

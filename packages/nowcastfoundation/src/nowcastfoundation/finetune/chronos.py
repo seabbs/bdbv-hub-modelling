@@ -175,7 +175,8 @@ block's releases as the block design draws them."""
 LAG_PATTERN_KINDS: Final = ("equal", "widening", "uneven", "tail")
 """How the release layer groups the lags after the ones it keeps
 (`draw_lag_pattern`): groups of one width, each wider than the last, of
-random widths, or one group of them all."""
+random widths, or one group of them all. Forecasts take the kinds of
+`forecaster.LOW_MEMORY`."""
 
 NAMED_PARAMETERS: Final = {
     "uniform": ("lower", "upper"),
@@ -278,7 +279,7 @@ def check_release_layer(layer: dict[str, Any]) -> None:
 
 def draw_lag_pattern(
     spec: dict[str, Any], lags: int, rng: np.random.Generator
-) -> tuple[str, LagPattern]:
+) -> tuple[str, LagPattern | None]:
     """Return a kind and lag pattern drawn for a block of `lags` lags.
 
     The first lags keep a series each, a share of `lags` drawn from
@@ -288,7 +289,7 @@ def draw_lag_pattern(
     of one lag keeps it (`all`).
     """
     if lags < 2:
-        return "all", LagPattern()
+        return "all", None
     mix = spec["mix"]
     kind = str(rng.choice(list(mix), p=list(mix.values())))
     dense = min(int(draw_named(spec["dense"], rng) * lags), lags - 2)
@@ -311,7 +312,7 @@ def draw_lag_pattern(
     starts = [*range(dense), *(dense + d for d in firsts)]
     if len(starts) == lags:
         starts.pop()
-    return kind, LagPattern(starts=tuple(starts), merge=True)
+    return kind, LagPattern(tuple(starts))
 
 
 def release_start(
@@ -510,12 +511,16 @@ def complete_block(block: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def pattern_block(block: dict[str, Any], pattern: LagPattern) -> dict[str, Any]:
+def pattern_block(
+    block: dict[str, Any], pattern: LagPattern | None
+) -> dict[str, Any]:
     """Return a block with the lag series of `pattern`, as forecasts give.
 
     The targets, the last complete step and the nowcast steps are as
     before. `block` is `finetune.training_block`'s, with every lag.
     """
+    if pattern is None:
+        return block
     x, t, n = block["context"], block["n_targets"], len(block["places"])
     lags = x[t:].reshape(n, block["n_covariates"] // n, x.shape[1])
     kept = pattern.series(lags.transpose(0, 2, 1)).transpose(0, 2, 1)
@@ -1336,7 +1341,8 @@ def outbreak_blocks(
             # generator, so the other draws are as without it.
             start_days, no_lags, lag_scale = 0, False, 1.0
             grouping: dict[str, Any] | None = None
-            lag_kind, pattern = "all", LagPattern()
+            lag_kind = "all"
+            pattern: LagPattern | None = None
             if RELEASE_LAYER is not None:
                 layer_rng = option_rng.spawn(1)[0]
                 if "start" in RELEASE_LAYER:
@@ -1392,7 +1398,7 @@ def outbreak_blocks(
                 lag_kind, pattern = draw_lag_pattern(
                     grouping, block["n_covariates"] // len(places), layer_rng
                 )
-                if pattern.starts is not None:
+                if pattern is not None:
                     lag_kind += ": " + " ".join(map(str, pattern.starts))
             block = pattern_block(block, pattern)
             whole: dict[str, Any] = {"kind": "whole"}
