@@ -469,9 +469,9 @@ def test_the_recipe_trains_a_tenth_of_blocks_with_patterns():
     assert max(patterns["mix"].values()) - min(patterns["mix"].values()) < 0.02
 
 
-def _oversize(monkeypatch, limit, share=1.0, **mix):
-    """Return blocks of two places whose oversized ones may be grouped."""
-    layer = _patterned(**(mix or EVEN))
+def _oversize(monkeypatch, limit, share=1.0):
+    """Return blocks whose oversized systems may be grouped."""
+    layer = _patterned(**EVEN)
     layer["lag_patterns"] |= {"share": 0.0, "oversize_share": share}
     monkeypatch.setattr(ft, "BLOCK_LIMIT", limit)
     return _blocks(layer)
@@ -487,7 +487,7 @@ def _whole(blocks):
 
 def test_an_oversized_system_is_kept_whole_with_its_lags_grouped(monkeypatch):
     full = _whole(_blocks(None))
-    limit = 30
+    limit = 20
     big = {k for k, b in full.items() if b["context"].shape[0] > limit}
     assert big
     assert big < set(full)
@@ -500,17 +500,28 @@ def test_an_oversized_system_is_kept_whole_with_its_lags_grouped(monkeypatch):
         np.testing.assert_array_equal(_latest(full[key]), _latest(b))
 
 
-def test_an_oversized_system_takes_only_an_option_that_fits(monkeypatch):
-    # At 43 lags `tail` keeps 12 series a place and `widening` 6.
-    on = _oversize(monkeypatch, 16, tail=0.9, widening=0.1)
-    kinds = {b["lag_pattern"] for b in on if b["view"]["kind"] == "whole"}
-    assert "widening" in kinds
-    assert all(b["context"].shape[0] <= 16 for b in on if len(b["places"]) > 1)
+@pytest.mark.parametrize(
+    ("limit", "options"),
+    [
+        # At 43 lags, ten places have 70, 80 and 130 series.
+        (130, {"widening": 0.4, "equal": 0.3, "tail": 0.3}),
+        (80, {"widening": 4 / 7, "equal": 3 / 7}),
+        (79, {"widening": 1.0}),
+        (69, None),
+    ],
+)
+def test_an_oversized_system_takes_only_an_option_that_fits(
+    monkeypatch, limit, options
+):
+    monkeypatch.setattr(ft, "BLOCK_LIMIT", limit)
+    spec = _patterned(**EVEN)["lag_patterns"]
+    got = ft.fitting_options(spec, 43, 10, 10)
+    assert (got and got["mix"]) == (options and pytest.approx(options))
 
 
 def test_an_oversized_system_no_option_fits_is_cut(monkeypatch):
-    on = _oversize(monkeypatch, 4)
-    off = _oversize(monkeypatch, 4, share=0.0)
+    on = _oversize(monkeypatch, 2)
+    off = _oversize(monkeypatch, 2, share=0.0)
     cut = [b for b in on if b["view"]["kind"] != "whole"]
     assert cut
     assert len(on) == len(off)
@@ -519,6 +530,6 @@ def test_an_oversized_system_no_option_fits_is_cut(monkeypatch):
 
 
 def test_the_rest_of_the_oversized_systems_are_cut_as_before(monkeypatch):
-    on = _oversize(monkeypatch, 30, share=0.0)
+    on = _oversize(monkeypatch, 20, share=0.0)
     assert {b["lag_pattern"] for b in on} == {"all"}
     assert any(b["view"]["kind"] != "whole" for b in on)
