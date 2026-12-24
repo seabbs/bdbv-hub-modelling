@@ -1,6 +1,7 @@
 """The panels show partial scores, marked so, until the join writes them."""
 
 import json
+import os
 import pickle
 
 import numpy as np
@@ -229,6 +230,8 @@ def test_finished_ebola_forecasts_are_scored_before_their_table(
     calls = []
 
     def skill(scores, checkpoints, data, reference):
+        # Its places are read from the hub data there.
+        assert os.environ["BDBV_DATA_DIR"] == str(data)
         calls.append((scores, dict(checkpoints), data))
         [name] = checkpoints
         return pd.DataFrame(

@@ -718,6 +718,20 @@ def ebola_skill(
     return dict(sorted(out.items(), key=lambda kv: int(kv[0][1:] or 0)))
 
 
+@contextlib.contextmanager
+def _data_dir(data: Path) -> Iterator[None]:
+    """Read the hub data in `data` (`$BDBV_DATA_DIR`), as the rule does."""
+    before = os.environ.get("BDBV_DATA_DIR")
+    os.environ["BDBV_DATA_DIR"] = str(data)
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ["BDBV_DATA_DIR"]
+        else:
+            os.environ["BDBV_DATA_DIR"] = before
+
+
 def _ebola_scores(
     where: Path, joined: Path, stored: Path, target: Path, on_disk: Path | None
 ) -> Any:
@@ -727,9 +741,10 @@ def _ebola_scores(
     def score() -> Any:
         from bdbvhub import devskill
 
-        return devskill.skill(
-            stored, {where.name: where}, target.parent, EBOLA_REFERENCE
-        ).round(4)
+        with _data_dir(target.parent):
+            return devskill.skill(
+                stored, {where.name: where}, target.parent, EBOLA_REFERENCE
+            ).round(4)
 
     kept = _kept_at(on_disk, EBOLA_CODE, str(where), stamp)
     return stamped.get(_EBOLA, str(where), stamp, lambda: _kept(kept, score))
