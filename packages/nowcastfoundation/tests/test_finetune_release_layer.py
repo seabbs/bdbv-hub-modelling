@@ -359,11 +359,10 @@ def test_the_recipe_s_layer_jitters_a_tenth_of_lag_counts():
 
 
 def _patterned(**mix):
-    dense = {"dist": "uniform", "lower": 0, "upper": 0.5}
-    return {"lag_patterns": {"share": 1.0, "dense": dense, "mix": mix}}
+    return {"lag_patterns": {"share": 1.0, "mix": mix}}
 
 
-EVEN = dict.fromkeys(ft.LAG_PATTERN_KINDS, 0.25)
+EVEN = {"widening": 0.4, "equal": 0.3, "tail": 0.3}
 
 
 def _per_place(block):
@@ -379,7 +378,7 @@ def _latest(block):
     return np.take_along_axis(lags, last[:, None], axis=1)[:, 0]
 
 
-@pytest.mark.parametrize("kind", ft.LAG_PATTERN_KINDS)
+@pytest.mark.parametrize("kind", LOW_MEMORY)
 def test_a_patterned_block_keeps_every_step_s_latest_count(kind):
     off = {(b["source"], b["cut"]): b for b in _blocks(None)}
     on = _blocks(_patterned(**{kind: 1.0}))
@@ -396,35 +395,13 @@ def test_a_patterned_block_keeps_every_step_s_latest_count(kind):
             continue
         assert _per_place(b) < _per_place(a)
         np.testing.assert_array_equal(_latest(a), _latest(b))
-        assert b["lag_pattern"].split(":")[0] == kind
-        starts = b["lag_pattern"].split(": ")[1].split()
-        assert len(starts) == _per_place(b)
+        assert b["lag_pattern"] == kind
+        # The groups are the ones a forecast with the option makes.
+        groups = low_memory_pattern(kind, _per_place(a)).starts
+        assert _per_place(b) == len(groups)
         widths.add(ft.DAYS_PER_STEP[b["source"]])
     # Every step width takes a pattern, not daily steps alone.
     assert widths == {1, 3, 7}
-
-
-@pytest.mark.parametrize("kind", ft.LAG_PATTERN_KINDS)
-@pytest.mark.parametrize("lags", [2, 3, 7, 15, 43, 112])
-def test_a_drawn_pattern_groups_every_lag_once(kind, lags):
-    spec = _patterned(**{kind: 1.0})["lag_patterns"]
-    rng = np.random.default_rng(1)
-    seen = set()
-    for _ in range(200):
-        name, pattern = ft.draw_lag_pattern(spec, lags, rng)
-        assert name == kind
-        bands = pattern.bands(lags)
-        flat = [d for a, b in bands for d in range(a, b + 1)]
-        assert flat == list(range(lags))
-        assert 1 <= len(bands) < lags
-        widths = [b - a + 1 for a, b in bands]
-        # The last group holds what is left of the lags.
-        if kind == "widening":
-            assert widths[:-1] == sorted(widths[:-1])
-        if kind == "tail":
-            assert set(widths[:-1]) <= {1}
-        seen.add(tuple(bands))
-    assert len(seen) > min(lags // 4, 10)
 
 
 def test_one_lag_takes_no_pattern():
@@ -470,8 +447,6 @@ def test_a_block_with_no_lag_series_records_no_pattern():
     "bad",
     [
         {"share": 1.2},
-        {"dense": {"dist": "uniform", "lower": 0, "upper": 1.5}},
-        {"dense": {"dist": "other"}},
         {"mix": {"other": 1.0}},
         {"mix": {"tail": 0.5}},
         {"mix": {}},
@@ -488,18 +463,5 @@ def test_lag_patterns_that_cannot_be_drawn_are_refused(bad):
 def test_the_recipe_trains_a_tenth_of_blocks_with_patterns():
     patterns = _recipe()["lag_patterns"]
     assert patterns["share"] == 0.1
-    assert patterns["mix"] == EVEN
-
-
-@pytest.mark.parametrize("option", LOW_MEMORY)
-@pytest.mark.parametrize("lags", [7, 15, 43])
-def test_training_draws_layouts_like_each_low_memory_option(option, lags):
-    # Each option is a kind training draws, with no more lags kept alone.
-    assert option in ft.LAG_PATTERN_KINDS
-    spec = _patterned(**{option: 1.0})["lag_patterns"]
-    rng = np.random.default_rng(1)
-    want = len(low_memory_pattern(option, lags).starts)
-    drawn = [
-        len(ft.draw_lag_pattern(spec, lags, rng)[1].starts) for _ in range(500)
-    ]
-    assert min(drawn) <= want <= max(drawn)
+    assert set(patterns["mix"]) == set(LOW_MEMORY)
+    assert max(patterns["mix"].values()) - min(patterns["mix"].values()) < 0.02
