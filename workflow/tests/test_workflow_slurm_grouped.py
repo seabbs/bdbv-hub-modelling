@@ -984,12 +984,12 @@ def _config() -> dict:
     return yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
 
 
-def test_a_checkpoint_s_gpu_job_outranks_every_zero_shot_job(plans):
+def test_every_zero_shot_job_outranks_a_checkpoint_s_gpu_job(plans):
     # Snakemake ranks a group job by its highest member's priority, so
-    # when the scoring GPU frees, every checkpoint's job (its run's
-    # checkpoint, a released checkpoint's German unit, its BDBV check)
-    # is picked before any size's zero-shot job: no member of a zero-shot
-    # group is above the references' priority.
+    # when the scoring GPU frees, a size's zero-shot job, which every
+    # relative score needs, is picked before any checkpoint's job (its
+    # run's checkpoint, a released checkpoint's German unit, its BDBV
+    # check).
     groups: dict[str, list[float]] = {}
     for job in plans["gpu"]:
         if (job["group"] or "").startswith("gpu-"):
@@ -1001,9 +1001,8 @@ def test_a_checkpoint_s_gpu_job_outranks_every_zero_shot_job(plans):
     }
     assert zero
     assert rest
-    assert max(zero.values()) == compute.REFERENCE_PRIORITY
-    assert min(rest.values()) >= compute.CHECKPOINT_PRIORITY
-    assert compute.REFERENCE_PRIORITY < compute.CHECKPOINT_PRIORITY
+    assert set(zero.values()) == {compute.REFERENCE_PRIORITY}
+    assert max(rest.values()) < compute.REFERENCE_PRIORITY
     # One GPU job a shard: step 0 keeps its place among the evaluations.
     base = [
         j

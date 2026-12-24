@@ -4,7 +4,7 @@ Each checkpoint's scores are made in shard jobs, then joined by one job
 (workflow rules/score.smk, ebola.smk, evaluate.smk). The panels show the
 joined result once it exists; until then, what the finished shards have
 written, marked partial with the shards done (`Progress`). Only files
-the shard jobs already write are read; nothing is written.
+the shard jobs already write are read, and nothing is written among them.
 
 - German nowcast dates: one file a date in the unit's folder as it goes
   (`nowcastgermany.checkpoint.germany_unit`); a shard's stamp in
@@ -18,6 +18,8 @@ the shard jobs already write are read; nothing is written.
   (`validation_loss`).
 - Validation WIS: a shard's forecasts of every S-th validation outbreak,
   scored here against zero-shot's same shard (`validation`).
+- Germany's relative scores: the finished units, scored here against the
+  random walk nowcast's dates (`german`).
 
 A partial score is over the shards done, not every date, release, block
 or outbreak, so it is compared only on the same part: the nowcast
@@ -28,15 +30,20 @@ partial validation WIS is relative to zero-shot on the same outbreaks.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import gzip
+import hashlib
 import io
+import os
 import pickle
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from flowlib import runs
 
 from . import stamped
 
@@ -297,7 +304,10 @@ def _same(a: Path, b: Path) -> bool:
 
 
 def zero_shot_shard(
-    run_folder: Path, shard: Path, key: str = ""
+    run_folder: Path,
+    shard: Path,
+    key: str = "",
+    prefix: str = "zero-shot",
 ) -> Path | None:
     """Return zero-shot's shard of the same outbreaks as `shard`, if any.
 
@@ -306,10 +316,11 @@ def zero_shot_shard(
     the run's own zero-shot, `zero-shot-<key>` (`flowlib.runs.
     zero_shot_key`): every size forecasts the same outbreaks, so only the
     key tells a run's size's zero-shot from another's. With no key, the
-    one folder whose shard matches, and none if several do.
+    one folder whose shard matches, and none if several do. `prefix` is
+    the folder's, another reference's for its shard.
     """
     root = run_folder.parent.parent / ZERO_SHOT_DIR
-    pattern = f"zero-shot-{key}/shards" if key else "zero-shot-*/shards"
+    pattern = f"{prefix}-{key or '*'}/shards"
     found = [
         candidate
         for folder in sorted(root.glob(pattern))
@@ -380,7 +391,8 @@ def validation(
     columns) over the shards that zero-shot has finished too, relative
     to zero-shot on the same outbreaks, with the shards they cover.
     `key` is the run's zero-shot's (`zero_shot_shard`), so it is of the
-    run's own size.
+    run's own size. Where the random walk nowcast has finished the same
+    shards, its rows and zero-shot's follow, as checkpoint `zero-shot`.
     """
     in_table = _table_checkpoints(run_folder)
     out = []
@@ -400,11 +412,17 @@ def validation(
                 pairs.append((k, mine, zs))
         if not pairs:
             continue
+        found = [
+            zero_shot_shard(run_folder, p, prefix=runs.BASELINE_PREFIX)
+            for _, p, _ in pairs
+        ]
+        walk = [score(w) if w is not None else None for w in found]
         rows = _validation_rows(
             [score(p) for _, p, _ in pairs],
             [score(z) for _, _, z in pairs],
             run,
             name,
+            walk if all(w is not None for w in walk) else (),
         )
         done = tuple(k for k, _, _ in pairs)
         out.append((name, Progress(done, total, len(done) == total), rows))
@@ -412,7 +430,11 @@ def validation(
 
 
 def _validation_rows(
-    tuned: Sequence[Any], base: Sequence[Any], run: str, name: str
+    tuned: Sequence[Any],
+    base: Sequence[Any],
+    run: str,
+    name: str,
+    walk: Sequence[Any] = (),
 ) -> list[dict[str, Any]]:
     import pandas as pd
 
@@ -425,9 +447,131 @@ def _validation_rows(
         run,
         name,
         int(name[1:]),
+        [pd.concat(list(walk), ignore_index=True)] if walk else [],
     )
-    rows = rows.loc[rows["checkpoint"] == name]
+    if not walk:
+        rows = rows.loc[rows["checkpoint"] == name]
     return [{str(k): v for k, v in r.items()} for r in rows.to_dict("records")]
+
+
+GERMANY = "germany-days"
+"""The German units' folder (`nowcastgermany.checkpoint.GERMANY_UNIT`)."""
+
+CODE = hashlib.sha1(Path(__file__).read_bytes()).digest()
+"""This code's digest: scores kept by other code are not used."""
+
+_GERMAN: dict[str, tuple[Any, Any]] = {}
+"""Each German unit's scores, by its folder (`stamped`)."""
+
+
+def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
+    """Return the table kept at `kept`, else `score`'s, then kept there.
+
+    So a new process scores only the units new or changed since a build.
+    A table that cannot be read is made again.
+    """
+    if kept is None:
+        return score()
+    import pandas as pd
+
+    with contextlib.suppress(Exception):
+        return pd.read_pickle(kept)
+    got = score()
+    if got is not None:
+        tmp = kept.with_name(f"{kept.name}.{os.getpid()}.tmp")
+        with contextlib.suppress(OSError):
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            got.to_pickle(tmp)
+            tmp.replace(kept)
+    return got
+
+
+def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
+    """Return a German unit's log-scale nowcast scores, by model and cell.
+
+    As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day sums
+    on the hub's horizons, before the split date. Kept under `on_disk`,
+    named by the unit's files and this code (`_kept`).
+    """
+    files = sorted(folder.glob("20*.csv.gz"))
+    stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files)
+
+    def score() -> Any:
+        import numpy as np
+
+        from nowcastgermany import checkpoint as ck
+        from nowcastgermany import evaluation as de
+
+        root = Path(__file__).parents[3]
+        config = de.load_germany_config(root / ck.GERMANY_CONFIG)
+        fc = ck.unit_cached(label, folder)
+        if fc is None or fc.empty:
+            return None
+        keep = ck.HORIZON_PARTS["nowcast"](fc["horizon"])
+        fc = fc.loc[(fc["origin"] < config.split_date) & keep]
+        fc = fc.assign(
+            value=np.log1p(fc["value"].clip(lower=0)),
+            truth=np.log1p(fc["truth"]),
+        )
+        got = de.score_germany(fc, config.truth_delay)
+        got = got.rename(columns={"pool": "level"})
+        got = ck.tag(got.assign(log_wis=got["wis"]), label)
+        keys = ["level", *ck.GERMANY_CELL, "model", "checkpoint"]
+        return got[[*keys, "wis", "log_wis"]]
+
+    name = repr((str(folder), label, stamp)).encode() + CODE
+    kept = on_disk and on_disk / f"{hashlib.sha1(name).hexdigest()}.pkl"
+    return stamped.get(_GERMAN, str(folder), stamp, lambda: _kept(kept, score))
+
+
+def german(
+    run_folder: Path, cache: Path, size: str, on_disk: Path | None = None
+) -> list[dict[str, Any]]:
+    """Return a run's German rows from its finished units.
+
+    For a run whose own table is not written: each checkpoint whose unit
+    is done (`n<N>.done`), and the reference models at the run's `size`,
+    relative to the random walk nowcast on the cells they all have. A
+    reference model still being forecast, on fewer dates than the random
+    walk, is left out. None before the random walk's dates are there.
+    `on_disk` is the folder the units' scores are kept in.
+    """
+    units = Path(run_folder) / "scores" / GERMANY
+    done = [
+        d
+        for d in checkpoint_folders(units)
+        if (units / f"{d.name}.done").exists()
+    ]
+    if not done:
+        return []
+    import pandas as pd
+
+    from nowcastgermany import checkpoint as ck
+
+    label = ck.reference_label(size or runs.SIZE)
+    reference = _german_scores(Path(cache) / GERMANY / label, label, on_disk)
+    if reference is None:
+        return []
+    dates = reference.groupby("model")["origin"].nunique()
+    if ck.BASELINE not in dates:
+        return []
+    full = dates.index[dates >= dates[ck.BASELINE]]
+    parts = [reference.loc[reference["model"].isin(full)]]
+    parts += [_german_scores(d, d.name, on_disk) for d in done]
+    scores = pd.concat([p for p in parts if p is not None], ignore_index=True)
+    rows = ck.relative(
+        ck.matched(scores, ck.GERMANY_CELL), "germany", ("wis", "log_wis")
+    )
+    tuned = rows["checkpoint"] != "zero-shot"
+    rows["outbreaks"] = 0
+    rows.loc[tuned, "outbreaks"] = (
+        rows.loc[tuned, "checkpoint"].str.removeprefix("n").astype(int)
+    )
+    keep = ["study", "rule", "target", "level", "model", "checkpoint"]
+    keep += ["outbreaks", "rel_log_wis", "n"]
+    return [
+        {str(k): v for k, v in r.items()} for r in rows[keep].to_dict("records")
+    ]
 
 
 def read_gz(path: Path) -> Iterator[dict[str, str]]:

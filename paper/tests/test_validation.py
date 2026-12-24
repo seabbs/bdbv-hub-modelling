@@ -251,3 +251,25 @@ def test_the_step_scores_the_further_zero_shot_models_once(tmp_path) -> None:
         "foundation_zeroshot",
         "foundation_zeroshot_baselinenowcast",
     ]
+
+
+def test_each_model_is_also_relative_to_the_random_walk() -> None:
+    base = _scores("foundation_zeroshot", 2.0)
+    tuned = _scores("foundation", 1.0)
+    # The random walk nowcast could not be fitted at the country level.
+    walk = _scores("randomwalknowcast", 4.0)
+    walk = walk.loc[walk["location"] == "1_CD-01"]
+    out = validation_rows(
+        tuned, base, "finetuned", "n1600", 1600, references=[walk]
+    )
+    one = out.loc[(out["horizons"] == "all") & (out["level"] == "all")]
+    got = one.set_index("model")["rel_wis_walk"]
+    assert got["foundation"] == pytest.approx(0.25)
+    assert got["foundation_zeroshot"] == pytest.approx(0.5)
+    assert got["randomwalknowcast"] == pytest.approx(1.0)
+    # The score against zero-shot is the same with it as without.
+    alone = validation_rows(tuned, base, "finetuned", "n1600", 1600)
+    assert alone["rel_wis_walk"].isna().all()
+    keys = ["horizons", "level", "model"]
+    both = out.merge(alone, on=keys, suffixes=("", "_alone"))
+    assert (both["rel_wis"] == both["rel_wis_alone"]).all()

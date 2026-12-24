@@ -344,3 +344,84 @@ def test_the_validation_table_names_a_further_zero_shot_model():
         )
         == "zero-shot (base)"
     )
+
+
+def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from nowcastgermany import checkpoint as ck
+
+    run, cache = tmp_path / "r", tmp_path / "cache"
+    units = run / "scores" / "germany-days"
+    for n in (100, 400, 800):
+        (units / f"n{n}").mkdir(parents=True)
+    # n800 is still being scored.
+    for n in (100, 400):
+        (units / f"n{n}.done").touch()
+
+    def scores(label, model, wis, dates):
+        return pd.DataFrame(
+            {
+                "level": "national",
+                "origin": dates,
+                "location": "DE",
+                "target_end_date": "2022-01-09",
+                "model": model,
+                "checkpoint": label,
+                "wis": wis,
+                "log_wis": wis,
+            }
+        )
+
+    days = ["2022-01-01", "2022-01-02"]
+    reference = pd.concat(
+        [
+            scores("zero-shot", ck.BASELINE, 2.0, days),
+            # Zero-shot has forecast one date so far.
+            scores("zero-shot", "foundation_zeroshot", 1.0, days[:1]),
+        ]
+    )
+    got = {
+        "reference-mini": reference,
+        "n100": scores("n100", "foundation_zeroshot", 3.0, days),
+        "n400": scores("n400", "foundation_zeroshot", 1.0, days),
+    }
+    monkeypatch.setattr(
+        partial, "_german_scores", lambda _, lb, *__: got.get(lb)
+    )
+    rows = partial.german(run, cache, "mini")
+    by = {(r["model"], r["checkpoint"]): r for r in rows}
+    assert set(by) == {
+        (ck.BASELINE, "zero-shot"),
+        ("foundation_zeroshot", "n100"),
+        ("foundation_zeroshot", "n400"),
+    }
+    assert by["foundation_zeroshot", "n100"]["rel_log_wis"] == 1.5
+    assert by["foundation_zeroshot", "n400"]["rel_log_wis"] == 0.5
+    assert by["foundation_zeroshot", "n400"]["outbreaks"] == 400
+    assert {r["n"] for r in rows} == {2}
+    # Nothing to compare with yet.
+    got["reference-mini"] = None
+    assert partial.german(run, cache, "mini") == []
+
+
+def test_a_german_unit_s_scores_are_kept_across_builds(tmp_path):
+    import pandas as pd
+
+    made = []
+
+    def score():
+        made.append(1)
+        return pd.DataFrame({"wis": [1.0]})
+
+    kept = tmp_path / "kept" / "a.pkl"
+    for _ in range(2):
+        assert partial._kept(kept, score)["wis"].tolist() == [1.0]
+    assert len(made) == 1
+    # One that cannot be read is made again.
+    kept.write_bytes(b"cut short")
+    partial._kept(kept, score)
+    assert len(made) == 2
+    # A unit with no scores yet is asked again next time.
+    assert partial._kept(tmp_path / "none.pkl", lambda: None) is None
+    assert not (tmp_path / "none.pkl").exists()

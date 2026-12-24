@@ -62,6 +62,7 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
     "validation_synthetic_reference_shard": 6_000,
+    "validation_synthetic_baseline_shard": 6_000,
     "validation_scores": 13_100,
     "ebola_reference_skill": 13_100,
     "realdata_blocks_germany": 2_030,

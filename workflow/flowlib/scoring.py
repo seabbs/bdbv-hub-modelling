@@ -725,8 +725,8 @@ class Scoring:
 
         `evaluation_priority`, but in a size's zero-shot GPU job
         (`compute.grouped_gpu`) `compute.REFERENCE_PRIORITY`: Snakemake
-        ranks a group job by its highest member, so a zero-shot job then
-        never outranks a checkpoint's when the scoring GPU frees.
+        ranks a group job by its highest member, so a zero-shot job is
+        picked before any checkpoint's when the scoring GPU frees.
         """
         if compute.grouped_gpu(self.local):
             return compute.REFERENCE_PRIORITY

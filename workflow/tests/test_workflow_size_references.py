@@ -330,7 +330,7 @@ def test_a_size_s_zero_shots_run_in_its_run_s_turn(tmp_path):
     assert "mini" in _sizes(_slurm(tmp_path))
 
 
-def test_zero_shots_rank_below_the_trainer_and_checkpoint_scoring(tmp_path):
+def test_zero_shots_rank_between_the_trainer_and_checkpoint_scoring(tmp_path):
     out = _slurm(tmp_path)
     trainer = min(j["priority"] for j in _blocks(out, "train_run"))
     scoring = min(
@@ -342,4 +342,4 @@ def test_zero_shots_rank_below_the_trainer_and_checkpoint_scoring(tmp_path):
         for job in _blocks(out, rule):
             if "ft-slots-" in job["shell"]:
                 continue
-            assert job["priority"] < min(trainer, scoring), rule
+            assert scoring < job["priority"] < trainer, rule
