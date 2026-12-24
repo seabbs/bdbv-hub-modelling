@@ -24,7 +24,12 @@ from typing import Final
 import pandas as pd
 
 from paperfigs.schema import DEFAULT_TARGETS
-from paperfigs.scores import relative_scores, score_forecasts, summarise_scores
+from paperfigs.scores import (
+    PART_COLUMNS,
+    relative_scores,
+    score_forecasts,
+    summarise_scores,
+)
 from paperfigs.truth import attach_truth, rolling_truth
 from paperpipe.studies import Sources, load_data, run_forecasts
 
@@ -77,10 +82,13 @@ COLUMNS: Final = (
     "rel_log_wis_walk",
     "coverage_50",
     "coverage_90",
+    "log_wis",
+    *PART_COLUMNS,
 )
 """The validation score table's columns. `rel_wis` is relative to `BASE`,
 `rel_wis_walk` and, on the log scale, `rel_log_wis_walk` to `WALK`, each on
-the forecasts a model shares with it."""
+the forecasts a model shares with it. `log_wis` is the WIS on the log
+scale, and `PART_COLUMNS` the parts of the WIS on each scale."""
 
 
 def synthetic_level(location: str) -> str:
@@ -129,7 +137,13 @@ def score_file(forecasts: Path, seeds: Sequence[int]) -> pd.DataFrame:
 
 def _summary(scores: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     """Return the WIS, coverage and n of each model by `by`."""
-    out = summarise_scores(scores, by=by).rename(columns={"score": "wis"})
+    names = {"score": "wis", "log_score": "log_wis"}
+    out = summarise_scores(scores, by=by).rename(columns=names)
+    parts = [c for c in PART_COLUMNS if c in scores]
+    if parts:
+        keys = ["model", *by]
+        means = scores.groupby(keys, observed=True)[parts].mean()
+        out = out.merge(means.reset_index(), on=keys, how="left")
     rel = relative_scores(scores, by=by, baseline=BASE)
     out = out.merge(
         rel[["model", *by, "rel_score"]], on=["model", *by], how="left"

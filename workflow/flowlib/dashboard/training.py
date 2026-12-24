@@ -507,6 +507,27 @@ def thin[T](points: Sequence[T], most: int = MAX_TRAIN_POINTS) -> list[T]:
     return [points[i] for i in picks]
 
 
+def _whole_loss(
+    run: Run, name: str, settings: Mapping[str, Any], shards: int | None
+) -> dict[str, Any]:
+    """Return a checkpoint's losses once every shard is done, not joined.
+
+    Its shards scored every block, so their loss is the joined one's; so
+    is step 0's over the same blocks. Empty once joined, or before that.
+    """
+    if settings.get("held_out_loss") or run.folder is None:
+        return {}
+    got = partial.validation_loss(Path(run.folder) / "train", name, shards or 0)
+    if got is None or len(got["progress"].done) < got["progress"].total:
+        return {}
+    out = {"held_out_loss": got["loss"]}
+    out |= {f"held_out_loss_{p}": got[p] for p in PARTS}
+    if start := got["start"]:
+        out["held_out_loss_start"] = start["loss"]
+        out["held_out_loss_start_parts"] = {p: start[p] for p in PARTS}
+    return out
+
+
 def loss_run(
     run: Run,
     rows: Sequence[Mapping[str, Any]],
@@ -530,8 +551,11 @@ def loss_run(
     A checkpoint with no joined validation loss yet has its finished
     shards' (`partial.validation_loss`, of `shards`) in `ck_partial`: its loss
     and parts over the blocks they scored, step 0's over the same
-    blocks (`start`, or None) and the share done (`label`).
+    blocks (`start`, or None) and the share done (`label`). With every
+    shard done it is the whole loss, on the line as a joined one is.
     """
+    whole = {nm: _whole_loss(run, nm, s, shards) for nm, s, _ in checkpoints}
+    checkpoints = [(nm, {**s, **whole[nm]}, x) for nm, s, x in checkpoints]
     hist = history(run)
     h0 = next(
         (
@@ -552,7 +576,14 @@ def loss_run(
         None,
     )
     src0 = h0.get("by_source") or {}
-    parts0 = _parts(h0, "held_out_loss")
+    parts0 = _parts(h0, "held_out_loss") or next(
+        (
+            s["held_out_loss_start_parts"]
+            for _, s, _ in checkpoints
+            if s.get("held_out_loss_start_parts")
+        ),
+        {},
+    )
     train = [
         (h["step"], h["loss"])
         for h in hist
@@ -617,6 +648,8 @@ def loss_run(
             for nm, s, _ in checkpoints
             if s.get("held_out_loss")
         ],
+        # Those of checkpoints whose shards are done but not joined.
+        "ck_whole": {nm: got for nm, got in whole.items() if got},
         "ck_partial": [
             p for nm, s, _ in checkpoints if (p := partial_point(nm, s))
         ],

@@ -34,6 +34,7 @@ GERMAN_COLUMNS = [
     "run",
     "target",
     "layout",
+    "horizons",
 ]
 EBOLA_COLUMNS = ["level", "model", "rel_crps", "rel_log_crps", "crps", "n"]
 
@@ -69,6 +70,7 @@ def _german(level, model, checkpoint, n, value, count=30):
         "run": "a",
         "target": "7day",
         "layout": "",
+        "horizons": "all",
     }
 
 
@@ -452,9 +454,97 @@ def test_the_scale_switch_picks_the_values(tmp_path):
 
 
 @needs_node
-def test_every_reference_but_the_walk_has_a_button_and_starts_on(tmp_path):
-    got = _node("overviewRefs", _payload(tmp_path))
-    assert [(r["key"], r["on"]) for r in got] == [("zero", True)]
+def test_nowcasts_and_forecasts_have_their_own_values(tmp_path, monkeypatch):
+    rs, refs, cache = _fixture(tmp_path)
+    row = _german("national", "foundation_zeroshot", "n200", 200, 0.6)
+    split = [{**row, "horizons": h, "rel_log_wis": v}
+             for h, v in (("nowcast", 0.5), ("forecast", 0.7))]  # fmt: skip
+    monkeypatch.setattr(overview.partial, "german", lambda *_: split)
+    rows = {
+        "b": [
+            {**_validation("foundation", "n200", 200, v), "horizons": h}
+            for h, v in (("all", 0.8), ("nowcast", 0.9), ("forecast", 0.7))
+        ]
+    }
+    data = overview.payload(rs, refs, cache, [], "R", rows)
+    for part, german, synthetic in (
+        ("nowcast", 0.5, 0.9),
+        ("forecast", 0.7, 0.7),
+    ):
+        got = _node("overviewPart", data, part)["values"]
+        assert got["germany:national"]["b#200"][0] == german
+        assert got["validation"]["b#200"][0] == synthetic
+    assert data["values"]["validation"]["b#200"][0] == 0.8
+    assert _node("overviewPart", data, "all")["values"] == data["values"]
+
+
+def test_a_table_with_no_horizons_is_the_nowcasts(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    path = tmp_path / "a" / "reports" / "checkpoint-scores.csv"
+    path.write_text(path.read_text().replace(",all\n", ",\n").replace(
+        ",all\r\n", ",\r\n"))  # fmt: skip
+    got = overview.payload(rs, refs, cache, [], "R")
+    assert "germany:national" not in got["values"]
+    nowcast = got["horizons"]["nowcast"]["values"]
+    assert nowcast["germany:national"]["a#400"] == [0.8, 30]
+
+
+ON_NOWCAST = "model:foundation_zeroshot_baselinenowcast"
+
+
+@needs_node
+def test_values_can_be_relative_to_zero_shot_on_a_nowcast(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    path = tmp_path / "a" / "reports" / "checkpoint-scores.csv"
+    with path.open() as f:
+        rows = list(csv.DictReader(f))
+    rows += [
+        _german(lv, "foundation_zeroshot_baselinenowcast", "zero-shot", 0, 0.5)
+        for lv in GERMAN
+    ]
+    _csv(path, GERMAN_COLUMNS, rows)
+    data = overview.payload(rs, refs, cache, [], "R")
+    assert data["bases"] == ["rw", ON_NOWCAST]
+    got = _node("overviewView", data, "log", ON_NOWCAST)
+    assert got["reference"] == ON_NOWCAST
+    assert got["values"]["germany:national"]["a#400"] == [1.6, 30]
+    assert got["values"]["germany:national"]["rw"] == [2.0, 30]
+    # Ebola's tables do not score it: nothing to scale to.
+    assert "ebola:national" not in got["values"]
+
+
+@needs_node
+def test_the_scores_themselves_have_their_parts(tmp_path, monkeypatch):
+    rs, refs, cache = _fixture(tmp_path)
+    parts = {"dispersion": 1.0, "overprediction": 0.0, "underprediction": 3.0}
+    row = {
+        **_german("national", "foundation_zeroshot", "n400", 400, 0.6),
+        **parts,
+        **{f"log_{k}": v / 10 for k, v in parts.items()},
+        "wis": 4.0,
+        "log_wis": 0.4,
+    }
+    monkeypatch.setattr(overview.partial, "german", lambda *_: [row])
+    data = overview.payload(rs, refs, cache, [], "R")
+    assert [p for p, _ in data["parts"]] == list(labels.WIS_PART_STACK)
+    got = _node("overviewScores", data, "abs")
+    national = got["values"]["germany:national"]
+    assert national["a#400"] == [4.0, 30, [3.0, 1.0, 0.0]]
+    log = _node("overviewScores", data, "log")["values"]
+    assert log["germany:national"]["a#400"] == [0.4, 30, [0.3, 0.1, 0.0]]
+    # A CRPS has no parts, and a mean of levels no score of its own.
+    assert got["values"]["ebola:national"]["a#400"] == [1.0, 21, None]
+    assert not {g["key"] for g in got["groups"]} & set(overview.MEANS)
+
+
+@needs_node
+def test_a_run_can_show_its_last_few_checkpoints(tmp_path):
+    data = _payload(tmp_path)
+    assert _node("overviewChosen", data, "a", {}, 2) == [200, 400]
+    assert _node("overviewChosen", data, "b", {}, 2) == [200]
+    assert _node("overviewChosen", data, "a", {}, "all") == [200, 400]
+    # Its own picks come first.
+    assert _node("overviewChosen", data, "a", {"a": [200]}, "all") == [200]
 
 
 def _validation(model, checkpoint, n, walk):
@@ -496,8 +586,9 @@ def test_a_run_with_no_table_shows_its_finished_units(tmp_path, monkeypatch):
     monkeypatch.setattr(overview.partial, "german", german)
     got = overview.payload(rs, refs, cache, [], "R")["values"]
     assert got["germany:national"]["b#200"][0] == 0.6
-    # A run with its own table reads that alone.
-    assert seen == ["b"]
+    # A run with its own table takes its relative scores from that alone.
+    assert got["germany:national"]["a#200"][0] == 0.95
+    assert seen == ["a", "b"]
 
 
 @needs_node

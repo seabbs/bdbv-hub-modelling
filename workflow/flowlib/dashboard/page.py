@@ -21,7 +21,7 @@ import math
 import re
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -1084,7 +1084,9 @@ def checkpoint_table(
         f"<th>7-day roughness / truth"
         f"<th>validation start{by_head}<th>saved</tr>"
     ]
-    for name, s, mtime in rows:
+    whole = info.get("ck_whole") or {}
+    for name, saved, mtime in rows:
+        s = {**saved, **whole.get(name, {})}
         by = s.get("held_out_loss_by_source") or {}
         ho = s.get("held_out_loss")
         ratio, inside, rough = seven_day_check(s)
@@ -1386,7 +1388,7 @@ def validation_rows(
             dict(row) for row in _skill_rows(r.folder / VALIDATION_SCORES)
         ]
         for _, _, got in _partial_rows(
-            r, total, on_disk, overview.VALIDATION_VALUE
+            r, total, on_disk, overview.VALIDATION_NEEDS
         ):
             rows += got
         out[r.key] = rows
@@ -1407,6 +1409,7 @@ def _partial_rows(
             functools.partial(partial.score_shard, on_disk=on_disk),
             key=run.zero_shot,
             column=column,
+            nowcast_key=run.zero_shot_nowcast,
         )
     except Exception:
         # A shard the paper's scoring cannot read yet is not shown.
@@ -1552,10 +1555,6 @@ def validation_table(
     return "".join(out)
 
 
-EBOLA_SKILL = "ebola-skill"
-"""The Ebola skill tables' folder: the reference's in the scoring cache,
-each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
-
 EBOLA_LEVELS = {"all": "All places", "national": "National",
                 "provinces": "Provinces"}  # fmt: skip
 """The Ebola table's level switch."""
@@ -1581,13 +1580,16 @@ def _num(v: str, n: int) -> str:
     return _fmt(float(v), n) if v else "-"
 
 
-def ebola_progress(run: Run, total: int) -> list[tuple[str, str]]:
+def ebola_progress(
+    run: Run, total: int, scored: Collection[str] = ()
+) -> list[tuple[str, str]]:
     """Return a run's checkpoints still forecasting the Ebola releases.
 
-    Each with forecasts (`scores/ebola-forecasts/n<N>`) and no skill
-    table yet, with the share of its shards done and the releases it has
-    forecast. Its skill is scored with the reference models' on the
-    forecasts they share, all at once, after the shards are joined.
+    Each with forecasts (`scores/ebola-forecasts/n<N>`) and not in
+    `scored`, those with skill, with the share of its shards done and
+    the releases it has forecast. Its skill is scored with the
+    reference models' on the forecasts they share, all at once, after
+    the shards are joined.
     """
     if run.folder is None or not total:
         return []
@@ -1596,7 +1598,7 @@ def ebola_progress(run: Run, total: int) -> list[tuple[str, str]]:
     forecasts = scores / partial.FORECASTS["ebola-hub"]
     for folder in partial.checkpoint_folders(forecasts):
         name = folder.name
-        if (scores / EBOLA_SKILL / f"{name}.csv").exists():
+        if name in scored:
             continue
         done = partial.unit_progress(scores, "ebola-hub", name, total)
         released = len(partial.release_folders(folder))
@@ -1609,6 +1611,7 @@ def ebola_table(
     run_list: Sequence[Run],
     cache: Path,
     shards: Mapping[str, int] | None = None,
+    on_disk: Path | None = None,
 ) -> str:
     """Return each checkpoint's pairwise relative skill on Ebola.
 
@@ -1622,24 +1625,24 @@ def ebola_table(
     """
     found = [
         ("", "", row)
-        for row in _skill_rows(Path(cache) / EBOLA_SKILL / "reference.csv")
+        for row in _skill_rows(
+            Path(cache) / partial.EBOLA_SKILL / "reference.csv"
+        )
     ]
     for r in run_list:
         if r.folder is None:
             continue
-        folder = Path(r.folder) / "scores" / EBOLA_SKILL
-        for path in sorted(
-            folder.glob("n*.csv"), key=lambda p: int(p.stem[1:] or 0)
-        ):
+        skill = partial.ebola_skill(Path(r.folder), cache, r.size, on_disk)
+        for name, rows in skill.items():
             found += [
-                (r.label, path.stem, row)
-                for row in _skill_rows(path)
-                if row["model"] == path.stem
+                (r.label, name, row)
+                for row in rows
+                if row["model"] == name and row["horizons"] == "all"
             ]
         found += [
             (r.label, name, {**PENDING, "model": name, "n": text})
             for name, text in ebola_progress(
-                r, (shards or {}).get("ebola-hub", 0)
+                r, (shards or {}).get("ebola-hub", 0), skill
             )
         ]
     if not found:
@@ -1711,7 +1714,9 @@ def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
     ]
     out.append("</div>")
     out.append(validation_table(ctx.runs, ctx.shards, score_cache(ctx)))
-    out.append(ebola_table(ctx.runs, ctx.source.cache, ctx.shards))
+    out.append(
+        ebola_table(ctx.runs, ctx.source.cache, ctx.shards, score_cache(ctx))
+    )
     return "".join(out)
 
 

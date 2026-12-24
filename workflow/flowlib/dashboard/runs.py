@@ -54,6 +54,8 @@ class Run:
     zero_shot: str = ""
     """The key of zero-shot's forecasts of its validation simulations at
     its size (`flowlib.runs.zero_shot_key`), "" if unknown."""
+    zero_shot_nowcast: str = ""
+    """The same for zero-shot on the baselinenowcast nowcast."""
     note: str = ""
     """What its German scores must say, such as
     `flowlib.runs.TRAINED_ON`; "" if

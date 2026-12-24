@@ -608,7 +608,7 @@ def zero_shot(run):
 # folder's prefix, its model.
 REFERENCE = f"{ZERO_SHOT_DIR}/{{prefix}}-{{key}}"
 REFERENCE_MODELS = {
-    "baselinenowcast-zero-shot": "foundation_zeroshot_baselinenowcast",
+    runs.ZERO_SHOT_NOWCAST_PREFIX: runs.ZERO_SHOT_NOWCAST_MODEL,
 }
 # The baselines on the same simulations, which every relative score is
 # scaled to: no Chronos-3, so forecast on the CPU
