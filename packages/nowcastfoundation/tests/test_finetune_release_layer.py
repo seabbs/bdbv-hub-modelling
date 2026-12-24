@@ -12,6 +12,12 @@ import pandas as pd
 import pytest
 
 from nowcastfoundation.finetune import chronos as ft
+from nowcastfoundation.finetune import stream
+from nowcastfoundation.forecaster import (
+    LOW_MEMORY,
+    LagPattern,
+    low_memory_pattern,
+)
 
 DAYS = [d.date().isoformat() for d in pd.date_range("2026-01-03", "2026-05-01")]
 
@@ -350,3 +356,180 @@ def test_the_recipe_s_layer_jitters_a_tenth_of_lag_counts():
         / "release-layer.yaml"
     )
     assert layer["lag_jitter"] == {"share": 0.1, "sd": 0.05}
+
+
+def _patterned(**mix):
+    return {"lag_patterns": {"share": 1.0, "oversize_share": 0.0, "mix": mix}}
+
+
+EVEN = {"widening": 0.4, "equal": 0.3, "tail": 0.3}
+
+
+def _per_place(block):
+    return block["n_covariates"] // len(block["places"])
+
+
+def _latest(block):
+    """Return each place's latest count of each step, over its lags."""
+    x = block["context"][block["n_targets"] :]
+    lags = x.reshape(len(block["places"]), _per_place(block), -1)
+    seen = np.isfinite(lags)
+    last = seen.shape[1] - 1 - seen[:, ::-1].argmax(axis=1)
+    return np.take_along_axis(lags, last[:, None], axis=1)[:, 0]
+
+
+@pytest.mark.parametrize("kind", LOW_MEMORY)
+def test_a_patterned_block_keeps_every_step_s_latest_count(kind):
+    off = {(b["source"], b["cut"]): b for b in _blocks(None)}
+    on = _blocks(_patterned(**{kind: 1.0}))
+    widths = set()
+    for b in on:
+        a = off[(b["source"], b["cut"])]
+        n = a["n_targets"]
+        np.testing.assert_array_equal(a["context"][:n], b["context"][:n])
+        assert b["context"].shape[0] == n + b["n_covariates"]
+        assert b["n_future_covariates"] == b["n_covariates"]
+        assert stream.nowcast_steps(b) == stream.nowcast_steps(a)
+        if _per_place(a) < 2:
+            assert b["lag_pattern"] == "all"
+            continue
+        assert _per_place(b) < _per_place(a)
+        np.testing.assert_array_equal(_latest(a), _latest(b))
+        assert b["lag_pattern"] == kind
+        # The groups are the ones a forecast with the option makes.
+        groups = low_memory_pattern(kind, _per_place(a)).starts
+        assert _per_place(b) == len(groups)
+        widths.add(ft.DAYS_PER_STEP[b["source"]])
+    # Every step width takes a pattern, not daily steps alone.
+    assert widths == {1, 3, 7}
+
+
+def test_one_lag_takes_no_pattern():
+    spec = _patterned(**EVEN)["lag_patterns"]
+    rng = np.random.default_rng(1)
+    assert ft.draw_lag_pattern(spec, 1, rng) == ("all", None)
+
+
+def test_a_training_block_s_lag_series_are_a_forecast_s():
+    block = ft.training_block(_counts(), "daily", ("P01", "P02"), DAYS[:40])
+    pattern = LagPattern((0, 1, 3))
+    lags = _per_place(block)
+    thin = ft.pattern_block(block, pattern)
+    for place in range(2):
+        full = block["context"][2 + place * lags :][:lags]
+        k = _per_place(thin)
+        np.testing.assert_array_equal(
+            thin["context"][2 + place * k :][:k],
+            pattern.series(full.T[None])[0].T,
+        )
+    np.testing.assert_array_equal(
+        thin["future_covariates"], thin["context"][:, thin["start"] :]
+    )
+
+
+def test_no_share_of_patterns_leaves_every_lag():
+    layer = _patterned(**EVEN)
+    layer["lag_patterns"]["share"] = 0.0
+    for a, b in zip(_blocks(None), _blocks(layer), strict=True):
+        np.testing.assert_array_equal(a["context"], b["context"])
+        assert b["lag_pattern"] == "all"
+
+
+def test_a_block_with_no_lag_series_records_no_pattern():
+    on = _blocks({"no_lags": {"share": 1.0}, **_patterned(**EVEN)})
+    assert on
+    for b in on:
+        assert b["n_covariates"] == 0
+        assert b["lag_pattern"] == "all"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"share": 1.2},
+        {"oversize_share": -0.1},
+        {"mix": {"other": 1.0}},
+        {"mix": {"tail": 0.5}},
+        {"mix": {}},
+        {"step": 7},
+    ],
+)
+def test_lag_patterns_that_cannot_be_drawn_are_refused(bad):
+    layer = _patterned(**EVEN)
+    layer["lag_patterns"] |= bad
+    with pytest.raises(ValueError, match="release layer"):
+        ft.check_release_layer(layer)
+
+
+def test_the_recipe_trains_a_tenth_of_blocks_with_patterns():
+    patterns = _recipe()["lag_patterns"]
+    assert patterns["share"] == 0.1
+    assert patterns["oversize_share"] == pytest.approx(1 / 3, abs=0.001)
+    assert set(patterns["mix"]) == set(LOW_MEMORY)
+    assert max(patterns["mix"].values()) - min(patterns["mix"].values()) < 0.02
+
+
+def _oversize(monkeypatch, limit, share=1.0):
+    """Return blocks whose oversized systems may be grouped."""
+    layer = _patterned(**EVEN)
+    layer["lag_patterns"] |= {"share": 0.0, "oversize_share": share}
+    monkeypatch.setattr(ft, "BLOCK_LIMIT", limit)
+    return _blocks(layer)
+
+
+def _whole(blocks):
+    return {
+        (b["source"], b["cut"]): b
+        for b in blocks
+        if b["view"]["kind"] == "whole"
+    }
+
+
+def test_an_oversized_system_is_kept_whole_with_its_lags_grouped(monkeypatch):
+    full = _whole(_blocks(None))
+    limit = 20
+    big = {k for k, b in full.items() if b["context"].shape[0] > limit}
+    assert big
+    assert big < set(full)
+    on = _oversize(monkeypatch, limit)
+    assert set(_whole(on)) == set(full)
+    for key, b in _whole(on).items():
+        assert b["context"].shape[0] <= limit
+        assert (b["lag_pattern"] != "all") == (key in big)
+        assert b["places"] == full[key]["places"]
+        np.testing.assert_array_equal(_latest(full[key]), _latest(b))
+
+
+@pytest.mark.parametrize(
+    ("limit", "options"),
+    [
+        # At 43 lags, ten places have 70, 80 and 130 series.
+        (130, {"widening": 0.4, "equal": 0.3, "tail": 0.3}),
+        (80, {"widening": 4 / 7, "equal": 3 / 7}),
+        (79, {"widening": 1.0}),
+        (69, None),
+    ],
+)
+def test_an_oversized_system_takes_only_an_option_that_fits(
+    monkeypatch, limit, options
+):
+    monkeypatch.setattr(ft, "BLOCK_LIMIT", limit)
+    spec = _patterned(**EVEN)["lag_patterns"]
+    got = ft.fitting_options(spec, 43, 10, 10)
+    assert (got and got["mix"]) == (options and pytest.approx(options))
+
+
+def test_an_oversized_system_no_option_fits_is_cut(monkeypatch):
+    on = _oversize(monkeypatch, 2)
+    off = _oversize(monkeypatch, 2, share=0.0)
+    cut = [b for b in on if b["view"]["kind"] != "whole"]
+    assert cut
+    assert len(on) == len(off)
+    for a, b in zip(off, on, strict=True):
+        np.testing.assert_array_equal(a["context"], b["context"])
+
+
+def test_the_rest_of_the_oversized_systems_are_cut_as_before(monkeypatch):
+    on = _oversize(monkeypatch, 20, share=0.0)
+    assert {b["lag_pattern"] for b in on} == {"all"}
+    assert any(b["view"]["kind"] != "whole" for b in on)

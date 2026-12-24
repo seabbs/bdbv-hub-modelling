@@ -298,6 +298,7 @@ def forecast_triangle(
     model: str | FineTunedChronos | None = DEFAULT,
     quantile_levels: Sequence[float] | None = None,
     device: str | None = None,
+    low_memory: str | None = None,
 ) -> pd.DataFrame:
     """Nowcast and forecast a reporting triangle with Chronos-3.
 
@@ -328,6 +329,11 @@ def forecast_triangle(
     device : str, optional
         `cpu`, `cuda` or `mps`; by default the environment variable
         `DEVICE`, else `cpu`.
+    low_memory : str, optional
+        Group the delays into fewer covariates, to use less memory with
+        many places or delays: `widening`, `equal` or `tail`
+        (`forecaster.low_memory_pattern`). Every row keeps its latest
+        count. By default each delay is its own covariate.
 
     Returns
     -------
@@ -344,8 +350,8 @@ def forecast_triangle(
         If the rows are not in increasing, equally spaced order, the
         columns are not the delays 0, 1, ..., a reported cell is NaN,
         places differ in rows or delays, fewer than two rows are reported
-        at every delay, there are no places, or `horizon` is not a whole
-        number from 0.
+        at every delay, there are no places, `horizon` is not a whole
+        number from 0, or there is no such `low_memory` option.
     ImportError
         If Chronos-3 is not installed (`uv sync --group chronos`).
     """
@@ -365,7 +371,7 @@ def forecast_triangle(
     tri, index = _as_triangle(triangles, horizon)
     places = list(triangles)
     start = tri.n_context
-    group = foundation.layout_block(tri, "ragged", places, start)
+    group = foundation.layout_block(tri, "ragged", places, start, low_memory)
     if isinstance(model, str):
         model = load(model)
     checkpoint = (

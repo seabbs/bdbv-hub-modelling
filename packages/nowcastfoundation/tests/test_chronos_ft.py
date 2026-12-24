@@ -189,6 +189,16 @@ def test_places_share_one_block(fake: _FakePipeline) -> None:
     assert group["target_places"] == [0, 1]
 
 
+def test_low_memory_groups_the_lags(fake: _FakePipeline) -> None:
+    tri = _triangle(12, 6)
+    for option, lags in ((None, 5), ("widening", 3), ("tail", 3)):
+        chronos_ft.forecast_triangle(tri, model=None, low_memory=option)
+        (group,) = fake.calls[-1]["inputs"]
+        assert len(group["past_covariates"]) == lags
+    with pytest.raises(ValueError, match="low_memory"):
+        chronos_ft.forecast_triangle(tri, model=None, low_memory="other")
+
+
 @pytest.mark.usefixtures("fake")
 def test_a_gap_inside_the_reported_part_fails() -> None:
     tri = _triangle()

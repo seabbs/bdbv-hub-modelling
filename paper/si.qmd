@@ -134,6 +134,7 @@ $D$ is capped only by the history, keeping two steps of context before the longe
 Training blocks use the same rule, reading the simulation's releases up to the cut-off.
 In 10% of training blocks we scale $D$ by a factor drawn from Normal(1, 0.05), so the model can handle $D$ set slightly differently.
 The rule is the same for the zero-shot and fine-tuned models.
+In 10% of training blocks each place has fewer lagged series, with $D$ and $E$ unchanged (*Fewer lagged series*).
 
 **Lags past $T$.**
 In the simulated training and validation blocks, a lagged series at a delay past the truth delay $T$ (*Loss*) repeats its reference date's count in the latest release on or before $t + T$, its target.
@@ -496,9 +497,10 @@ Blocks share a step only while together they hold at most the batch's series, so
 We fine-tune and forecast only with blocks that fit in the memory of our available GPUs, and make several approximations to do so.
 
 - A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin.
-- Memory alone sets it, so a system is cut into views only where it does not fit whole.
-- A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
-- In 40% of such systems the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
+- Memory alone sets it, so a system is cut down only where it does not fit whole.
+- A third of systems with more series are kept whole with their lags grouped, where a low memory option fits (*Fewer lagged series*).
+- The other systems with more series are cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
+- For 40% of the systems cut into views, the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
 - In 5% of the systems with regions or places above their leaves that fit, the block is laid out as the Ebola forecast is too: one joint view of the country, every region or place and the leaves the forecasts take as active, then each region or place with all its leaves.
 - Places in different views then inform each other only through the aggregated totals.
 - Each view keeps the whole block's releases, steps and lag count.
@@ -1548,6 +1550,46 @@ Ebola hub: the ablation's reported checkpoint against the synthetic reporting mo
 
 Chronos-3 by size: parameters and layers [@chronos3], the GPU each trained on, its training time and peak memory, the time to forecast the Ebola hub's largest release, and WIS of each size fine-tuned relative to fine-tuned Chronos-3 base and zero-shot relative to zero-shot Chronos-3 base, on the forecasts both made.
 TODO: build this table in the pipeline from the runs' timings and scores.
+:::
+
+### Fewer lagged series
+
+With daily counts, a place has a lagged series for every day up to the maximum delay $D$, 43 for the Ebola hub, and these set most of a block's memory.
+The model has a low memory mode, which groups the lags and gives each group as one series, holding each reference date's latest count within the group.
+No reference date loses its latest count.
+What is lost is how the count built up within a group.
+$D$ and the last complete date do not change.
+There are three options:
+
+- **Widening:** groups of 1, 2, 4 and so on lags, so short lags keep the most detail.
+- **Equal:** groups of one width, about the square root of the number of lags.
+- **Tail:** the first quarter of the lags kept as a series each, and the rest as one group.
+
+At 43 lags these give 6, 7 and 12 lagged series per place.
+
+**Training.**
+We group the lags in 10% of training blocks, daily, 3-day and weekly, by one of the three options, each as likely.
+The model therefore trains on the layouts it is given in low memory mode.
+The number of lags differs between blocks, so the groups do too.
+Of the other systems too large for the training GPU, we keep a third whole by grouping their lags, with an option drawn from those that fit.
+Every place then stays in one block, at the cost of detail in the lags.
+We cut the rest into views, as we do where no option fits, so the model also trains on large systems with every lag (*Fitting in GPU memory*).
+We set these shares in advance and did not tune them.
+
+**Comparison.**
+We score the synthetic reporting model with each option relative to the same model given every lag (@tbl-lag-patterns), on simulated outbreaks released weekly and daily, the Ebola hub, with weekly releases, and the German hub, with daily releases.
+
+::: {#tbl-lag-patterns}
+| Lagged series | Simulated, weekly releases | Ebola, weekly releases | Simulated, daily releases | Germany, daily releases |
+|---|---|---|---|---|
+| Every lag | 1.00 | 1.00 | 1.00 | 1.00 |
+| Widening | @placeholder | @placeholder | @placeholder | @placeholder |
+| Equal | @placeholder | @placeholder | @placeholder | @placeholder |
+| Tail | @placeholder | @placeholder | @placeholder | @placeholder |
+
+WIS on the log scale of the synthetic reporting model with each low memory option, relative to the same model given every lag.
+Below 1 is better than every lag.
+TODO: fill from the model trained with grouped lags, in the pipeline (`paper/scripts/lag_patterns.py`).
 :::
 
 ### Comparison with Mantis 2

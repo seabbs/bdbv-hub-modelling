@@ -33,6 +33,11 @@ from nowcastfoundation.finetune import (
     truth_delay_days,
     truth_delay_defined,
 )
+from nowcastfoundation.forecaster import (
+    LOW_MEMORY,
+    LagPattern,
+    low_memory_pattern,
+)
 from nowcastutils.base import NATIONAL
 
 CONTEXT = 364
@@ -166,7 +171,8 @@ RELEASE_LAYER: dict[str, Any] | None = None
 drawn per block at fine-tune time from the simulations already made: a
 late start to a share of blocks' releases (`release_start`), a share of
 blocks with no lag series (`complete_block`), a share whose lag count is
-the rule's times a factor drawn from Normal(1, `sd`) (`lag_jitter`), and
+the rule's times a factor drawn from Normal(1, `sd`) (`lag_jitter`), a
+share of blocks with fewer lag series (`lag_patterns`), and
 the release cadences of each step width (`draw_cadence`). None leaves each
 block's releases as the block design draws them."""
 
@@ -192,8 +198,10 @@ def check_release_layer(layer: dict[str, Any]) -> None:
 
     `start` needs a `share` from 0 to 1 and a named `age_share`
     distribution within 0 to 1; `no_lags` a `share` from 0 to 1;
-    `lag_jitter` a `share` from 0 to 1 and a positive `sd`. Each step
-    width of `cadences` (`NATIVE_CADENCE`) needs shares of that width's
+    `lag_jitter` a `share` from 0 to 1 and a positive `sd`;
+    `lag_patterns` a `share` and an `oversize_share` from 0 to 1 and a
+    `mix` of `LOW_MEMORY` options summing to one. Each step width of `cadences`
+    (`NATIVE_CADENCE`) needs shares of that width's
     cadences (`CADENCES`) summing to one.
 
     Raises
@@ -201,7 +209,13 @@ def check_release_layer(layer: dict[str, Any]) -> None:
     ValueError
         Naming the part that cannot be drawn.
     """
-    extra = set(layer) - {"start", "cadences", "no_lags", "lag_jitter"}
+    extra = set(layer) - {
+        "start",
+        "cadences",
+        "no_lags",
+        "lag_jitter",
+        "lag_patterns",
+    }
     if extra:
         raise ValueError(f"release layer: no part {sorted(extra)}")
     if "start" in layer:
@@ -228,6 +242,23 @@ def check_release_layer(layer: dict[str, Any]) -> None:
             raise ValueError(f"release layer: lag_jitter share {share!r}")
         if not isinstance(sd, (int, float)) or sd <= 0:
             raise ValueError(f"release layer: lag_jitter sd {sd!r}")
+    if "lag_patterns" in layer:
+        spec = layer["lag_patterns"]
+        if set(spec) != {"share", "oversize_share", "mix"}:
+            raise ValueError(f"release layer: lag_patterns {sorted(spec)}")
+        for key in ("share", "oversize_share"):
+            share = spec[key]
+            if not isinstance(share, (int, float)) or not 0 <= share <= 1:
+                raise ValueError(f"release layer: lag_patterns {key} {share!r}")
+        mix = spec["mix"] or {}
+        shares = list(mix.values())
+        if (
+            not mix
+            or set(mix) - set(LOW_MEMORY)
+            or min(shares) < 0
+            or abs(sum(shares) - 1) > 1e-9
+        ):
+            raise ValueError(f"release layer: lag_patterns mix {mix}")
     for width, mix in layer.get("cadences", {}).items():
         if width not in CADENCES:
             raise ValueError(f"release layer: no step width {width!r}")
@@ -239,6 +270,22 @@ def check_release_layer(layer: dict[str, Any]) -> None:
         shares = list(mix.values())
         if min(shares) < 0 or abs(sum(shares) - 1) > 1e-9:
             raise ValueError(f"release layer: {width} shares {mix}")
+
+
+def draw_lag_pattern(
+    spec: dict[str, Any], lags: int, rng: np.random.Generator
+) -> tuple[str, LagPattern | None]:
+    """Return a low memory option drawn for a block, and its groups of lags.
+
+    The option is drawn from `spec["mix"]` and groups the block's `lags`
+    lags as a forecast's (`forecaster.low_memory_pattern`). A block of one
+    lag keeps it (`all`).
+    """
+    if lags < 2:
+        return "all", None
+    mix = spec["mix"]
+    option = str(rng.choice(list(mix), p=list(mix.values())))
+    return option, low_memory_pattern(option, lags)
 
 
 def release_start(
@@ -434,6 +481,50 @@ def complete_block(block: dict[str, Any]) -> dict[str, Any]:
         "future_covariates": targets[:, block["start"] :].copy(),
         "n_covariates": 0,
         "n_future_covariates": 0,
+    }
+
+
+def fitting_options(
+    spec: dict[str, Any], lags: int, places: int, targets: int
+) -> dict[str, Any] | None:
+    """Return `spec` with the options that fit the block limit, None if none.
+
+    An option fits if a block of `targets` target rows and its groups of
+    `lags` lags for each of `places` places is within `BLOCK_LIMIT`. The
+    options left keep their relative shares.
+    """
+    fit = {
+        option: share
+        for option, share in spec["mix"].items()
+        if BLOCK_LIMIT is None
+        or targets + places * len(low_memory_pattern(option, lags).starts)
+        <= BLOCK_LIMIT
+    }
+    total = sum(fit.values())
+    if not total:
+        return None
+    return spec | {"mix": {k: share / total for k, share in fit.items()}}
+
+
+def pattern_block(
+    block: dict[str, Any], pattern: LagPattern | None
+) -> dict[str, Any]:
+    """Return a block with the lag series of `pattern`, as forecasts give.
+
+    The targets, the last complete step and the nowcast steps are as
+    before. `block` is `finetune.training_block`'s, with every lag.
+    """
+    if pattern is None:
+        return block
+    x, t, n = block["context"], block["n_targets"], len(block["places"])
+    lags = x[t:].reshape(n, block["n_covariates"] // n, x.shape[1])
+    kept = pattern.series(lags.transpose(0, 2, 1)).transpose(0, 2, 1)
+    context = np.concatenate([x[:t], kept.reshape(-1, x.shape[1])])
+    return block | {
+        "context": context,
+        "future_covariates": context[:, block["start"] :].copy(),
+        "n_covariates": len(context) - t,
+        "n_future_covariates": len(context) - t,
     }
 
 
@@ -1244,6 +1335,9 @@ def outbreak_blocks(
             # A late start to the releases (`RELEASE_LAYER`), from a child
             # generator, so the other draws are as without it.
             start_days, no_lags, lag_scale = 0, False, 1.0
+            grouping: dict[str, Any] | None = None
+            lag_kind = "all"
+            pattern: LagPattern | None = None
             if RELEASE_LAYER is not None:
                 layer_rng = option_rng.spawn(1)[0]
                 if "start" in RELEASE_LAYER:
@@ -1259,6 +1353,11 @@ def outbreak_blocks(
                     jitter = RELEASE_LAYER["lag_jitter"]
                     if layer_rng.random() < jitter["share"]:
                         lag_scale = float(layer_rng.normal(1.0, jitter["sd"]))
+                # Fewer lag series, drawn once the lags are counted.
+                if "lag_patterns" in RELEASE_LAYER:
+                    spec = RELEASE_LAYER["lag_patterns"]
+                    if layer_rng.random() < spec["share"]:
+                        grouping = spec
             totals = any("-" in p for p in provinces)
             # A view with the country draws its cases as the whole did.
             country_rng = copy.deepcopy(parent_rng)
@@ -1288,6 +1387,34 @@ def outbreak_blocks(
                 block, DAYS_PER_STEP[source], QUIET_MIN_CASES
             ):
                 continue
+            # After `quiet`, which reads each step at its own lag, and
+            # before the block limit, which counts the series given.
+            if grouping and not no_lags and LAYOUT != "complete":
+                lag_kind, pattern = draw_lag_pattern(
+                    grouping, block["n_covariates"] // len(places), layer_rng
+                )
+            block = pattern_block(block, pattern)
+            # A share of the systems over the limit are kept whole with
+            # fewer lag series, where that fits, in place of views.
+            layer = (RELEASE_LAYER or {}).get("lag_patterns")
+            if (
+                layer is not None
+                and pattern is None
+                and BLOCK_LIMIT is not None
+                and block["context"].shape[0] > BLOCK_LIMIT
+                and not no_lags
+                and LAYOUT != "complete"
+                and layer_rng.random() < layer["oversize_share"]
+            ):
+                lags = block["n_covariates"] // len(places)
+                fitting = fitting_options(
+                    layer, lags, len(places), block["n_targets"]
+                )
+                if fitting is not None:
+                    lag_kind, pattern = draw_lag_pattern(
+                        fitting, lags, layer_rng
+                    )
+                    block = pattern_block(block, pattern)
             whole: dict[str, Any] = {"kind": "whole"}
             views: list[
                 tuple[dict[str, Any], tuple[str, ...], str, str, dict[str, Any]]
@@ -1348,6 +1475,7 @@ def outbreak_blocks(
                                     f"{', '.join(view)}"
                                 )
                             continue
+                        part = pattern_block(part, pattern)
                         n = int(part["context"].shape[0])
                         record: dict[str, Any] = {
                             "kind": kind,
@@ -1399,6 +1527,7 @@ def outbreak_blocks(
                 padded["release_start_days"] = start_days
                 padded["no_lags"] = no_lags
                 padded["lag_scale"] = lag_scale
+                padded["lag_pattern"] = lag_kind
                 padded["truth_delay"] = truth_delay
                 padded["first_release"] = days[0]
                 padded["releases"] = len(days)

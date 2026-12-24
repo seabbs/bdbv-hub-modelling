@@ -25,6 +25,18 @@ no_lags:
 lag_jitter:
   share: 0.1
   sd: 0.05
+# lag_patterns: the share of blocks, of any step width, whose lags are
+# grouped into fewer series by a low memory option, and the options' mix
+# (nowcastfoundation.forecaster.low_memory_pattern), so the model learns
+# the layouts low memory forecasts use. The other blocks have every lag.
+# oversize_share: of the other systems over the block limit, the share kept
+# whole with the lags grouped by an option that fits, drawn from the same
+# mix; the rest, and those no option fits, are cut into views. The shares
+# are set in advance, not tuned.
+lag_patterns:
+  share: 0.1
+  oversize_share: 0.3333333333333333
+  mix: {widening: 0.34, equal: 0.33, tail: 0.33}
 # cadences: the release cadences of each step width and their shares, in
 # place of the block design's (finetune.chronos.BLOCK_DESIGN). Daily-step
 # blocks are 60% of all blocks; a third of them released weekly

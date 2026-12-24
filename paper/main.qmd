@@ -303,11 +303,12 @@ Teams without the capacity to set up specialist models could also use them direc
   - Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.
   - In half of the blocks with places the national count equals the sum of the places, and in the other half it exceeds it.
   - Training blocks set the maximum delay by the same rule in 90% of blocks, and scale it by a factor drawn from Normal(1, 0.05) in the other 10%, so the model can handle it set slightly differently.
+  - 10% of blocks have their lags grouped into fewer lagged series by one of three low memory options, each series with the latest count within its group, so the model can handle large blocks in less memory (Supporting Information, *Fewer lagged series*).
 
 - **Fitting in GPU memory.**
   - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
   - Each training block can hold up to {{< meta results.recipe.block_limit >}} series, the most our 48 GB GPU fits.
-    If a set of places exceeds this limit then the block is split into views.
+    If a set of places exceeds this limit then, in a third of cases, we keep it whole with fewer lagged series where that fits (Supporting Information, *Fewer lagged series*), and otherwise the block is split into views.
   - The block limit applies to training only, and forecasts hold every series of a block in one pass, which can exceed it.
   - Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces.
     Places in different views cannot inform each other except through aggregated totals.
@@ -535,6 +536,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Model size.**
   - We fine-tuned the tiny and mini sizes of Chronos-3 as we fine-tuned the base size, on the same simulations with the same recipe (Fine-tuning).
   - We scored their reported checkpoints relative to fine-tuned Chronos-3 base, and recorded their training time, memory and forecast time (Supporting Information, *Model size*).
+
+- **Fewer lagged series.**
+  - We gave the synthetic reporting model each of three low memory options, which group lags into fewer series per place, and scored it relative to the same model given every lag, on data with weekly and daily releases (Supporting Information, *Fewer lagged series*).
 
 - **Trajectory pairing.**
   - For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing (rolling and off).
@@ -793,6 +797,8 @@ On the Ebola hub, the median rolling $\rho_p$ between provinces was [X] for the 
 Nationally, shuffling each cell's draws on its own or sorting them into one rank per trajectory changed the synthetic reporting model's energy score on log counts by [X] and [X] against its trajectories as drawn (Supporting Information, *Impact of correlated trajectories*).
 
 Fine-tuned Chronos-3 tiny and mini scored @placeholder and @placeholder relative to the synthetic reporting model on the {{< meta results.synthetic.scope >}}, and @placeholder and @placeholder on the German {{< meta results.germany.scope >}}, at @placeholder and @placeholder of its training time (Supporting Information, *Model size*).
+
+Grouping lags to use less memory scored @placeholder to @placeholder relative to every lag across the three options, with @placeholder of the lagged series (Supporting Information, *Fewer lagged series*).
 
 Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the same model without it, which scored [X] relative to fitting each zone on its own (Supporting Information, *Renewal model variants*).
 
