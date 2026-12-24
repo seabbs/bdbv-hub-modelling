@@ -209,3 +209,69 @@ def test_the_ebola_table_skips_a_joined_units_marker(tmp_path):
     assert "n200" in html
     assert "n100" in html
     assert "n100.done" not in html
+
+
+def test_finished_ebola_forecasts_are_scored_before_their_table(
+    tmp_path, monkeypatch
+):
+    import pandas as pd
+    from flowlib.dashboard import overview
+
+    from bdbvhub import devskill
+
+    run = _run(tmp_path, n=200)
+    forecasts = run / "scores" / "ebola-forecasts"
+    (forecasts / "n200" / "releases" / "2025-10-01").mkdir(parents=True)
+    cache = tmp_path / "root" / "scores"
+    r = runs.make_run("finetuned", str(run), live=True)
+    stored = cache / "ebola-scores" / "reference.csv.gz"
+    target = tmp_path / "root" / "hub" / "data" / "target.csv"
+    calls = []
+
+    def skill(scores, checkpoints, data, reference):
+        calls.append((scores, dict(checkpoints), data))
+        [name] = checkpoints
+        return pd.DataFrame(
+            [
+                {
+                    "level": level,
+                    "model": model,
+                    "rel_crps": 2 * v,
+                    "rel_log_crps": v,
+                    "crps": 1.0,
+                    "n": 21,
+                }
+                for level in ("all", "national", "provinces")
+                for model, v in ((reference, 1.0), (name, 0.71234))
+            ]
+        )
+
+    monkeypatch.setattr(devskill, "skill", skill)
+    kept = tmp_path / "kept"
+
+    def values():
+        got = overview.payload([r], [], cache, [], "R", on_disk=kept)
+        return got["values"].get("ebola:national", {})
+
+    # Not before the forecasts are joined and the references scored.
+    assert values() == {}
+    (forecasts / "n200.done").touch()
+    assert values() == {}
+    for path in (stored, target):
+        path.parent.mkdir(parents=True)
+        path.touch()
+    assert values()["finetuned#200"] == [0.7123, 21]
+    assert calls == [(stored, {"n200": forecasts / "n200"}, target.parent)]
+    html = page.ebola_table([r], cache, {"ebola-hub": 6}, kept)
+    assert "<td>n200<td>1.42<td>0.71<td>1.000<td>21" in html
+    assert "skill being scored" not in html
+    # Kept across builds, and the checkpoint's own table is read instead.
+    page.partial._EBOLA.clear()
+    assert values()["finetuned#200"] == [0.7123, 21]
+    assert len(calls) == 1
+    table = run / "scores" / "ebola-skill" / "n200.csv"
+    table.parent.mkdir()
+    table.write_text(
+        "level,model,rel_crps,rel_log_crps,crps,n\nnational,n200,3,0.5,1,9\n"
+    )
+    assert values()["finetuned#200"] == [0.5, 9]
