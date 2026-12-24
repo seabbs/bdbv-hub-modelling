@@ -199,8 +199,8 @@ def check_release_layer(layer: dict[str, Any]) -> None:
     `start` needs a `share` from 0 to 1 and a named `age_share`
     distribution within 0 to 1; `no_lags` a `share` from 0 to 1;
     `lag_jitter` a `share` from 0 to 1 and a positive `sd`;
-    `lag_patterns` a `share` from 0 to 1 and a `mix` of `LOW_MEMORY`
-    options summing to one. Each step width of `cadences`
+    `lag_patterns` a `share` and an `oversize_share` from 0 to 1 and a
+    `mix` of `LOW_MEMORY` options summing to one. Each step width of `cadences`
     (`NATIVE_CADENCE`) needs shares of that width's
     cadences (`CADENCES`) summing to one.
 
@@ -244,11 +244,13 @@ def check_release_layer(layer: dict[str, Any]) -> None:
             raise ValueError(f"release layer: lag_jitter sd {sd!r}")
     if "lag_patterns" in layer:
         spec = layer["lag_patterns"]
-        share, mix = spec.get("share"), spec.get("mix") or {}
-        if not isinstance(share, (int, float)) or not 0 <= share <= 1:
-            raise ValueError(f"release layer: lag_patterns share {share!r}")
-        if set(spec) != {"share", "mix"}:
+        if set(spec) != {"share", "oversize_share", "mix"}:
             raise ValueError(f"release layer: lag_patterns {sorted(spec)}")
+        for key in ("share", "oversize_share"):
+            share = spec[key]
+            if not isinstance(share, (int, float)) or not 0 <= share <= 1:
+                raise ValueError(f"release layer: lag_patterns {key} {share!r}")
+        mix = spec["mix"] or {}
         shares = list(mix.values())
         if (
             not mix
@@ -480,6 +482,28 @@ def complete_block(block: dict[str, Any]) -> dict[str, Any]:
         "n_covariates": 0,
         "n_future_covariates": 0,
     }
+
+
+def fitting_options(
+    spec: dict[str, Any], lags: int, places: int, targets: int
+) -> dict[str, Any] | None:
+    """Return `spec` with the options that fit the block limit, None if none.
+
+    An option fits if a block of `targets` target rows and its groups of
+    `lags` lags for each of `places` places is within `BLOCK_LIMIT`. The
+    options left keep their relative shares.
+    """
+    fit = {
+        option: share
+        for option, share in spec["mix"].items()
+        if BLOCK_LIMIT is None
+        or targets + places * len(low_memory_pattern(option, lags).starts)
+        <= BLOCK_LIMIT
+    }
+    total = sum(fit.values())
+    if not total:
+        return None
+    return spec | {"mix": {k: share / total for k, share in fit.items()}}
 
 
 def pattern_block(
@@ -1370,6 +1394,27 @@ def outbreak_blocks(
                     grouping, block["n_covariates"] // len(places), layer_rng
                 )
             block = pattern_block(block, pattern)
+            # A share of the systems over the limit are kept whole with
+            # fewer lag series, where that fits, in place of views.
+            layer = (RELEASE_LAYER or {}).get("lag_patterns")
+            if (
+                layer is not None
+                and pattern is None
+                and BLOCK_LIMIT is not None
+                and block["context"].shape[0] > BLOCK_LIMIT
+                and not no_lags
+                and LAYOUT != "complete"
+                and layer_rng.random() < layer["oversize_share"]
+            ):
+                lags = block["n_covariates"] // len(places)
+                fitting = fitting_options(
+                    layer, lags, len(places), block["n_targets"]
+                )
+                if fitting is not None:
+                    lag_kind, pattern = draw_lag_pattern(
+                        fitting, lags, layer_rng
+                    )
+                    block = pattern_block(block, pattern)
             whole: dict[str, Any] = {"kind": "whole"}
             views: list[
                 tuple[dict[str, Any], tuple[str, ...], str, str, dict[str, Any]]

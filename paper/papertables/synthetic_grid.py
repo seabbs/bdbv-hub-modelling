@@ -237,8 +237,10 @@ def release_rows(release: dict[str, Any]) -> list[dict[str, str]]:
         out.append(
             {
                 "setting": "`lag_patterns`",
-                "values": f"{patterns['share']:.0%} of blocks, by a low "
-                f"memory option: {_levels(patterns['mix'])}",
+                "values": f"{patterns['share']:.0%} of blocks, and "
+                f"{patterns['oversize_share']:.0%} of other systems over the "
+                "block limit, by a low memory option: "
+                f"{_levels(patterns['mix'])}",
                 "why": RELEASE_WHY["lag_patterns"],
             }
         )
