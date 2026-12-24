@@ -30,6 +30,8 @@ SETTINGS = {
 }
 
 FILES = (
+    "handler.py",
+    "requirements.txt",
     "README.md",
     "adapter_config.json",
     "adapter_model.safetensors",
