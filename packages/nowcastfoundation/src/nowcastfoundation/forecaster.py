@@ -104,6 +104,7 @@ __all__ = [
     "HubTriangle",
     "KeptQuantiles",
     "Known",
+    "LagPattern",
     "Sampler",
     "cached_nowcast",
     "cached_quantiles",
@@ -1871,11 +1872,71 @@ def chronos_sampler(
     return out
 
 
+@dataclass(frozen=True)
+class LagPattern:
+    """Which lag series the ragged layout gives each place.
+
+    The first `dense` lags are a series each, and the rest are taken in
+    groups of `step`. A group is one series: its first lag alone, the
+    others skipped, or with `merge` each step's latest count within the
+    group. Merging keeps every step's latest count whatever days the
+    releases fall on. Skipping drops the steps whose releases fall on
+    skipped lags: with weekly releases of daily counts and a `step` of 7,
+    six onset days in seven.
+
+    Attributes
+    ----------
+    step : int
+        Lags a group, in the source's steps. 1 (the default) gives every
+        lag its own series.
+    dense : int
+        Leading lags given a series each.
+    merge : bool
+        Whether a group's series is each step's latest count within it.
+    """
+
+    step: int = 1
+    dense: int = 0
+    merge: bool = False
+
+    def __post_init__(self) -> None:
+        """Check the group length and the leading lags."""
+        if self.step < 1 or self.dense < 0:
+            raise ValueError(
+                f"lag pattern of step {self.step} and dense {self.dense}: "
+                "step must be at least 1 and dense at least 0"
+            )
+
+    def bands(self, lags: int) -> list[tuple[int, int]]:
+        """Return each series' first and last lag, of `lags` lags."""
+        dense = min(self.dense, lags)
+        return [
+            *((d, d) for d in range(dense)),
+            *(
+                (d, min(d + self.step, lags) - 1)
+                for d in range(dense, lags, self.step)
+            ),
+        ]
+
+    def series(self, partial: np.ndarray) -> np.ndarray:
+        """Return the series of lags `[L, T, D]`, `[L, T, bands]`."""
+        out = []
+        for first, last in self.bands(partial.shape[2]):
+            row = partial[:, :, first]
+            if self.merge:
+                for d in range(first + 1, last + 1):
+                    cell = partial[:, :, d]
+                    row = np.where(np.isnan(cell), row, cell)
+            out.append(row)
+        return np.stack(out, axis=2)
+
+
 def layout_block(
     tri: HubTriangle,
     layout: str,
     places: Sequence[str],
     start: int,
+    pattern: LagPattern | None = None,
 ) -> Series:
     """Return the one block of every place's series, split at `start`.
 
@@ -1889,6 +1950,9 @@ def layout_block(
         Places, in the order of `tri`.
     start : int
         Steps of context, the first `start` steps of `tri`.
+    pattern : LagPattern, optional
+        The lag series of the ragged layout, every lag by default. Each
+        is named by its group's first lag.
 
     Returns
     -------
@@ -1905,9 +1969,11 @@ def layout_block(
             "places": list(places),
             "target_places": target_places,
         }
-    lags = tri.partial.shape[2]
-    names = [f"{p}_lag_{d}" for p in places for d in range(lags)]
-    cells = tri.partial.transpose(0, 2, 1).reshape(len(names), -1)
+    pattern = pattern or LagPattern()
+    lags = [first for first, _ in pattern.bands(tri.partial.shape[2])]
+    names = [f"{p}_lag_{d}" for p in places for d in lags]
+    cells = pattern.series(tri.partial)
+    cells = cells.transpose(0, 2, 1).reshape(len(names), -1)
     return {
         "target": target,
         "past_covariates": dict(zip(names, cells[:, :start], strict=True)),
@@ -2761,6 +2827,11 @@ class FoundationModel:
         $T$ days on (`stop_lags`), as the training blocks lay them out.
         None (the default) keeps every lag. Not in the repr, so the
         stored fits of models without it keep their keys.
+    lag_pattern : LagPattern
+        The lag series each place is given, one per lag by default. The
+        lag count and the last complete step do not depend on it. Not in
+        the repr, as `truth_delay`, so a model with another pattern needs
+        another `name`.
     """
 
     name: str
@@ -2790,6 +2861,7 @@ class FoundationModel:
     window_days: int = 7
     size: str = field(default_factory=backend3.size_setting)
     truth_delay: int | None = field(default=None, repr=False)
+    lag_pattern: LagPattern = field(default=LagPattern(), repr=False)
     reads_zones: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -3038,7 +3110,13 @@ class FoundationModel:
             views = self._views(places, tri)
             laid = self._stopped(tri)
             groups = [
-                layout_block(_sub(laid, places, view), self.layout, view, start)
+                layout_block(
+                    _sub(laid, places, view),
+                    self.layout,
+                    view,
+                    start,
+                    self.lag_pattern,
+                )
                 for view, _ in views
             ]
             whole = len(views) == 1
@@ -3242,9 +3320,7 @@ class FoundationModel:
         A place's series are its count row and, for `ragged`, its lag
         series.
         """
-        per = 1
-        if self.layout == "ragged":
-            per += int(tri.partial.shape[2])
+        per = 1 + self._lag_series(tri)
         limit = self.resolved_block_limit()
         cap = None if limit is None else max(2, limit // per)
         if self.active_zone_cases is not None:
@@ -3262,6 +3338,12 @@ class FoundationModel:
         if cap is None or len(places) <= cap:
             return [(tuple(places), tuple(places))]
         return block_views(places, cap)
+
+    def _lag_series(self, tri: HubTriangle) -> int:
+        """Return the lag series each place is given."""
+        if self.layout != "ragged":
+            return 0
+        return len(self.lag_pattern.bands(int(tri.partial.shape[2])))
 
     def resolved_block_limit(self) -> int | None:
         """Return the block limit the model forecasts with, None for none.
@@ -3301,7 +3383,7 @@ class FoundationModel:
             return run.block_sizes(task)
         rows, places, weeks = self._rows(task)
         tri = self._triangle(rows, places, weeks[-1])
-        lags = int(tri.partial.shape[2]) if self.layout == "ragged" else 0
+        lags = self._lag_series(tri)
         per = 1
         joint = {p for p in places if p.count("-") < 2}
         out = []
@@ -3372,7 +3454,11 @@ class FoundationModel:
             seen[:, ok] = now[:, steps[ok]]
             blocks = [
                 layout_block(
-                    _sub(earlier, places, view), self.layout, view, first
+                    _sub(earlier, places, view),
+                    self.layout,
+                    view,
+                    first,
+                    self.lag_pattern,
                 )
                 for view, _ in views
             ]
