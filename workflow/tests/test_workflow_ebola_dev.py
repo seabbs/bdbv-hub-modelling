@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib.dashboard import context, page
+from flowlib.dashboard import context, overview, page
 
 ROOT = Path(__file__).parents[2]
 CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
@@ -44,8 +44,8 @@ def test_finetune_scores_the_ebola_development_rounds(tmp_path):
     config = _ft()
     _checkpoint(tmp_path, 250)
     jobs = dry(tmp_path, "finetune", config=config)
-    # The walk and zero-shot on both inputs, forecast once for every run.
-    assert jobs["ft_check_forecast"] == 3
+    # The walk and each zero-shot, forecast once for every run.
+    assert jobs["ft_check_forecast"] == 4
     assert jobs["ebola_reference"] == 1
     assert jobs["ebola_reference_skill"] == 1
     # Each checkpoint in reach, n250 saved and n500 to train.
@@ -54,7 +54,7 @@ def test_finetune_scores_the_ebola_development_rounds(tmp_path):
     assert jobs["ebola_run_skill"] == 2
 
 
-def test_the_reference_is_the_walk_and_both_zero_shots(tmp_path):
+def test_the_reference_is_the_walk_and_every_zero_shot(tmp_path):
     config = _ft()
     (unit,) = _blocks(tmp_path, config, "ebola_reference")
     cache = tmp_path / "scores"
@@ -63,6 +63,7 @@ def test_the_reference_is_the_walk_and_both_zero_shots(tmp_path):
         "randomwalknowcast",
         "foundation_zeroshot",
         "foundation_zeroshot_complete",
+        "foundation_zeroshot_baselinenowcast",
     ):
         assert f"/hub/ft-check/forecasts/{model}@" in unit
     assert "--before" not in unit
@@ -194,6 +195,30 @@ def test_the_tables_show_each_checkpoint_s_ebola_skill(tmp_path):
     assert html.count("<td>n1<td>") == 1
 
 
+def test_the_overview_scales_ebola_to_zero_shot_on_a_nowcast(tmp_path):
+    # At each size its reference table scores it.
+    model = "foundation_zeroshot_baselinenowcast"
+    cache = tmp_path / "scores"
+    for name, value in (("reference", 0.8), ("reference-tiny", 0.9)):
+        _skill(
+            cache / "ebola-skill" / f"{name}.csv",
+            [
+                (level, m, v, v, 2, 0.1, 10)
+                for level in ("national", "provinces")
+                for m, v in (("randomwalknowcast", 1), (model, value))
+            ],
+        )
+    refs = context.build(
+        _both(), {"ROOT": str(tmp_path), "SCORE_CACHE": str(cache)}
+    ).references
+    got = overview.payload([], refs, cache, [], "R")
+    key = "zero_baselinenowcast"
+    assert got["bases"][0] == "rw"
+    assert set(got["bases"][1:]) == {key, f"{key}@tiny"}
+    assert got["values"]["ebola"][key][0] == 0.8
+    assert got["values"]["ebola"][f"{key}@tiny"][0] == 0.9
+
+
 def test_no_ebola_table_before_any_skill_is_written(tmp_path):
     from dashboard_helpers import saved_run
 
@@ -246,7 +271,7 @@ def test_a_checkpoint_s_releases_are_forecast_in_shards_then_joined(tmp_path):
     stamps = re.findall(r"shards/n250-(\d+)\.done", join)
     assert sorted(map(int, set(stamps))) == list(range(n))
     reference = _blocks(tmp_path, config, "ft_check_forecast_shard")
-    assert len(reference) == CONFIG["ft_check"]["shards"] * 3
+    assert len(reference) == CONFIG["ft_check"]["shards"] * 4
 
 
 def test_only_a_checkpoint_s_forecasts_keep_just_the_hub_s_targets(tmp_path):
