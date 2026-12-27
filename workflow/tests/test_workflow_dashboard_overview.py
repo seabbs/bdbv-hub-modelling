@@ -614,3 +614,20 @@ def test_a_run_shows_its_latest_checkpoint_until_one_is_picked(tmp_path):
 def test_the_section_has_a_place_for_the_buttons(tmp_path):
     rs, refs, cache = _fixture(tmp_path)
     assert "id=ovck" in overview.section(rs, refs, cache, [], "R")
+
+
+@needs_node
+def test_groups_wrap_so_bars_stay_wide_as_models_are_added():
+    few = _node("overviewFit", 9, 3, 900)
+    many = _node("overviewFit", 9, 20, 900)
+    assert few["per"] == 9
+    assert many["per"] < 9
+    for groups, models, width in itertools.product(
+        (1, 4, 9), (0, 1, 3, 12, 40), (300, 900, 1600)
+    ):
+        got = _node("overviewFit", groups, models, width)
+        assert 1 <= got["per"] <= groups
+        # The bars of a group never run into the next one's.
+        assert got["bar"] * models <= width / got["per"]
+        # Bars go under their least width only where one group fills a row.
+        assert got["bar"] >= 10 or got["per"] == 1
