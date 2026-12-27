@@ -426,7 +426,9 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
         "n400": scores("n400", "foundation_zeroshot", 1.0, days),
     }
     monkeypatch.setattr(
-        partial, "_german_scores", lambda _, lb, *__: got.get(lb)
+        partial,
+        "_german_scores",
+        lambda _, lb, __, target: got.get(lb) if target == "7day" else None,
     )
     rows = partial.german(run, cache, "mini")
     # Forecasts alone here: a part of the horizons, and over them all.
@@ -452,6 +454,45 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
     # Nothing to compare with yet.
     got["reference-mini"] = None
     assert partial.german(run, cache, "mini") == []
+
+
+def test_german_rows_are_of_each_target_with_its_own_cells(
+    tmp_path, monkeypatch
+):
+    import pandas as pd
+
+    from nowcastgermany import checkpoint as ck
+
+    run, cache = tmp_path / "r", tmp_path / "cache"
+    units = run / "scores" / "germany-days"
+    (units / "n100").mkdir(parents=True)
+    (units / "n100.done").touch()
+    ends = {"7day": ["2022-01-09"], "daily": ["2022-01-08", "2022-01-09"]}
+    wis = {"7day": 1.0, "daily": 6.0}
+
+    def scores(_folder, label, _on_disk, target):
+        tuned = label == "n100"
+        return pd.DataFrame(
+            {
+                "level": "national",
+                "origin": "2022-01-01",
+                "location": "DE",
+                "target_end_date": ends[target],
+                "horizon": 3,
+                "model": "foundation_zeroshot" if tuned else ck.BASELINE,
+                "checkpoint": label if tuned else "zero-shot",
+                "wis": wis[target] if tuned else 2.0,
+                "log_wis": wis[target] if tuned else 2.0,
+            }
+        )
+
+    monkeypatch.setattr(partial, "_german_scores", scores)
+    got = {
+        r["target"]: (r["rel_log_wis"], r["n"])
+        for r in partial.german(run, cache, "mini")
+        if r["checkpoint"] == "n100" and r["horizons"] == "all"
+    }
+    assert got == {"7day": (0.5, 1), "daily": (3.0, 2)}
 
 
 def test_a_german_unit_s_scores_are_kept_across_builds(tmp_path):
