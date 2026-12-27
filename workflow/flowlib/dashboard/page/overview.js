@@ -70,9 +70,9 @@ function linTicks(hi){if(!(hi>0))return [0];var st=Math.pow(10,Math.floor(Math.l
 // overviewFit: how `groups` of `models` bars fill rows `width` wide: the
 // groups `per` row and a bar's width. As models are added the groups wrap
 // onto more rows, so a bar is 10 to 28 wide, thinner only where one group
-// alone is wider than the row.
+// alone is wider than the row. A group is at least 84 wide, for its name.
 function overviewFit(groups,models,width){var gap=14,m=Math.max(1,models),
- per=Math.max(1,Math.min(groups,Math.floor(width/(10*m+gap))));
+ per=Math.max(1,Math.min(groups,Math.floor(width/Math.max(84,10*m+gap))));
  return {per:per,bar:Math.max(1,Math.min(28,(width/per-gap)/m))}}
 if(typeof module!=="undefined")module.exports={overviewFit:overviewFit,overviewBars:overviewBars,overviewChecks:overviewChecks,overviewChosen:overviewChosen,overviewPart:overviewPart,overviewView:overviewView,overviewScores:overviewScores,logTicks:logTicks,linTicks:linTicks};
 if(typeof document!=="undefined")(function(){
