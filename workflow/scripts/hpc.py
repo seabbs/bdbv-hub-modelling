@@ -803,6 +803,102 @@ def sbatch_command(
     ]
 
 
+PLACE = "CONTROLLER_PLACE"
+"""A controller's place in its queue, in its environment: 1 is the first."""
+
+QUEUED_AT = "CONTROLLER_QUEUED_AT"
+"""When its queue was submitted (seconds since the epoch), beside it."""
+
+
+def controllers(cfg: Mapping[str, str]) -> int:
+    """Return how many controllers a submit queues (`CONTROLLERS`).
+
+    Raises
+    ------
+    ValueError
+        If it is not a count of at least 1.
+    """
+    given = cfg.get("CONTROLLERS") or "2"
+    if not given.isdecimal() or int(given) < 1:
+        raise ValueError(f"CONTROLLERS={given}: a count of at least 1")
+    return int(given)
+
+
+def queue_controllers(
+    line: Sequence[str], env: Mapping[str, str], n: int
+) -> int:
+    """Submit the controller `line` `n` times, to run one after another.
+
+    They share a name and wait on it (`singleton`), so the next starts
+    once the one before ends, however it ends, and a stop cancels them
+    all. Returns the first's code: the run is submitted without the rest.
+    """
+    env = {**env, QUEUED_AT: str(time.time())}
+    for place in range(1, n + 1):
+        code = subprocess.run(line, env={**env, PLACE: str(place)}).returncode
+        if code and place == 1:
+            return code
+        if code:
+            print(
+                f"only {place - 1} of {n} controllers queued: the run does "
+                "not carry on by itself after them",
+                file=sys.stderr,
+            )
+            break
+    return 0
+
+
+def take_over(target: str, every: float = 60) -> int | None:
+    """Ready the run for a controller that follows another.
+
+    Snakemake cannot take up a job it did not submit, and would submit it
+    again. So the scoring the last controller left is cancelled, its
+    finished dates kept, and its sims and trainers are waited for. Then
+    its lock and marks are cleared: one controller runs per ROOT, so the
+    lock in this checkout is of one that ended. Returns None to carry on,
+    or the code to end with: 0 where the run finished, by a record written
+    since its queue was submitted, as an older one is another run's.
+    """
+    cfg = localconfig.read()
+    path = Path(cfg["ROOT"]).expanduser() / controllerstate.RECORD
+    record = _read_json(path)
+    if (
+        isinstance(record, dict)
+        and record.get("state") == "finished"
+        and path.stat().st_mtime >= float(os.environ.get(QUEUED_AT) or 0)
+    ):
+        print("The run finished: nothing to carry on.")
+        return 0
+    cancelled: set[str] = set()
+    said: list[str] = []
+    while True:
+        try:
+            left = _workflow_jobs()
+        except subprocess.CalledProcessError:
+            print("squeue did not answer; asking again", flush=True)
+            time.sleep(every)
+            continue
+        if not left:
+            break
+        stale = [j for j, c in left if not KEEP.match(c) and j not in cancelled]
+        if stale:
+            print(f"Cancelling the old scoring jobs: {' '.join(stale)}")
+            subprocess.run(["scancel", *stale], check=False)
+            cancelled.update(stale)
+        ids = [j for j, _ in left]
+        if ids != said:
+            print(f"Waiting for jobs to end: {' '.join(ids)}", flush=True)
+            said = ids
+        time.sleep(every)
+    for lock in (CHECKOUT / ".snakemake" / "locks").glob("*.lock"):
+        lock.unlink(missing_ok=True)
+    if why := clean_markers(cfg):
+        print(f"not carried on: {why}", file=sys.stderr)
+        controllerstate.write(cfg["ROOT"], "failed", target=target, code=1)
+        return 1
+    return None
+
+
 PASSES = 20
 """The most passes of its target a controller runs (`controller`)."""
 
@@ -1183,6 +1279,11 @@ def login_submit(target: str) -> int:
         # Before anything is moved or cancelled: its jobs are the live run's.
         print(said_live(live), file=sys.stderr)
         return 1
+    try:
+        many = controllers(localconfig.read())
+    except ValueError as bad:
+        print(f"not submitted: {bad}", file=sys.stderr)
+        return 1
     os.environ.update(OFFLINE)
     fresh = fresh_runs(os.environ.pop("FRESH", ""))
     cfg = localconfig.read()
@@ -1249,7 +1350,7 @@ def login_submit(target: str) -> int:
         line = sbatch_command(
             cfg, target, cfg.get("VARIANT", ""), state.commit, after
         )
-        return subprocess.run(line, env=env).returncode
+        return queue_controllers(line, env, many)
     log = logs / f"controller-login-{int(time.time())}.log"
     print(
         "A job here cannot submit jobs, so the controller runs on this login "
@@ -2225,6 +2326,12 @@ def main(argv: list[str] | None = None) -> int:
     if what == "controller":
         if me := os.environ.get("SLURM_JOB_ID", ""):
             wait_for_others(me)
+        # One behind another, or one Slurm starts again (a failed node).
+        follows = int(os.environ.get(PLACE) or 1) > 1
+        if follows or int(os.environ.get("SLURM_RESTART_COUNT") or 0):
+            code = take_over(target)
+            if code is not None:
+                return code
         return recorded(target)
     if what == "runs":
         root = localconfig.read()["ROOT"]
