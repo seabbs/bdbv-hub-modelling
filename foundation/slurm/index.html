@@ -2417,8 +2417,13 @@ Neither <code>setup</code> nor <code>train</code> moves the checkout while a wor
 A job's name holds a key of its <code>ROOT</code>, so <code>stop</code>, <code>status</code> and a restart act on that <code>ROOT</code>'s jobs alone.
 Where a name holds no key, the controller logs under <code>ROOT</code> say whether the job is one of its own.
 Any other <code>bdbv</code> job is listed and left alone.
-The GPU limit (<code>MAX_GPUS</code>) holds for each controller, so two <code>ROOT</code>s never run at once: a launch <a href="#a-run-in-a-new-folder">queues behind the other's run</a>.
-The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.</p>
+The GPU limit (<code>MAX_GPUS</code>) holds for each controller, so two <code>ROOT</code>s never run at once: a launch <a href="#a-run-in-a-new-folder">queues behind the other's run</a>.</p>
+<p>A submit queues two controllers (<code>CONTROLLERS</code>), and the second starts once the first ends.
+If the run finished, the second ends at once.
+If not, whether the first ran out of time, lost its node or failed, it cancels the scoring jobs left, waits for the sims and trainers to end, and carries on.
+A failure that would happen again is so tried once more for each controller queued.
+<code>task workflow:stop</code> cancels them all; cancelling one by its id starts the next.</p>
+<p>The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.</p>
 <p>On the login node, <code>task workflow:doctor -- --plan finetune</code> prints the run's planned jobs, core-hours and GPU-hours, <code>task workflow:doctor -- --gpu</code> asks a GPU node for its GPU and the precision and block limit <code>auto</code> picks there, and <code>task workflow:clean -- --yes</code> removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.</p>
 <h3 id="a-run-in-a-new-folder">A run in a new folder<a class="headerlink" href="#a-run-in-a-new-folder" title="Permanent link">&para;</a></h3>
 <p><code>ROOT=</code> starts a run in a folder of its own, and <code>REF=</code> runs a pushed branch or commit from a worktree of its own beside the checkout:</p>
@@ -2480,6 +2485,11 @@ The trainer saves its state every 50 steps and at each checkpoint, and the next 
 <td><code>PARALLEL_RUNS</code></td>
 <td>1 trainer at once, beside the scoring's GPU</td>
 <td>Up to one a run, to train runs at once while GPUs are idle; also <code>task workflow:train PARALLEL_RUNS=&lt;n&gt;</code></td>
+</tr>
+<tr>
+<td><code>CONTROLLERS</code></td>
+<td>2: a second controller queued behind the first, to carry the run on</td>
+<td>More for a run that may outlast two time limits; 1 for none behind it</td>
 </tr>
 <tr>
 <td><code>MAX_CORES</code>, <code>MAX_GPUS</code></td>
