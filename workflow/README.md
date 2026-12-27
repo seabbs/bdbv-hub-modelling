@@ -699,7 +699,7 @@ Each page also holds its own data, gzipped, so it draws when opened from disk.
 `finetune` scores every Ebola hub round as it scores the German development half (`bdbvhub.devunit`).
 No round is held out: the paper's prospective rounds, from `ebola.prospective_from` in paper/workflow/config.yaml, are forecast, scored and shown too.
 
-- `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-3 on the reporting triangle, complete counts and the random walk nowcast; the BDBV check's too), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
+- `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-3 on the reporting triangle, complete counts and the baselinenowcast nowcast; the BDBV check's too), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
   Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.
 - `ebola_reference_skill`: their pairwise relative CRPS and log CRPS, scaled to `ebola_dev.reference`, overall and by level (`<SCORE_CACHE>/ebola-skill/reference.csv`).
   Their complete-week scores are kept beside it (`<SCORE_CACHE>/ebola-scores/reference.csv.gz`, `bdbvhub.devskill`), so the references are scored once a size.
