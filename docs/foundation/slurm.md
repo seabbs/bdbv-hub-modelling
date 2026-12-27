@@ -153,6 +153,13 @@ A job's name holds a key of its `ROOT`, so `stop`, `status` and a restart act on
 Where a name holds no key, the controller logs under `ROOT` say whether the job is one of its own.
 Any other `bdbv` job is listed and left alone.
 The GPU limit (`MAX_GPUS`) holds for each controller, so two `ROOT`s never run at once: a launch [queues behind the other's run](#a-run-in-a-new-folder).
+
+A submit queues two controllers (`CONTROLLERS`), and the second starts once the first ends.
+If the run finished, the second ends at once.
+If not, whether the first ran out of time, lost its node or failed, it cancels the scoring jobs left, waits for the sims and trainers to end, and carries on.
+A failure that would happen again is so tried once more for each controller queued.
+`task workflow:stop` cancels them all; cancelling one by its id starts the next.
+
 The trainer saves its state every 50 steps and at each checkpoint, and the next run resumes from the last save.
 
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
@@ -192,6 +199,7 @@ Each goes in the cluster's `config/local.env`.
 | `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
 | `HPC_SHARE` | `large`: two CPU nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) | `normal`: one node's cores and one GPU, where GPUs are scarce; scoring then queues for any free GPU |
 | `PARALLEL_RUNS` | 1 trainer at once, beside the scoring's GPU | Up to one a run, to train runs at once while GPUs are idle; also `task workflow:train PARALLEL_RUNS=<n>` |
+| `CONTROLLERS` | 2: a second controller queued behind the first, to carry the run on | More for a run that may outlast two time limits; 1 for none behind it |
 | `MAX_CORES`, `MAX_GPUS` | from `HPC_SHARE` | To set the share outright |
 | `SLURM_NICE` | none | A `--nice` for every job, to yield to others |
 | `SCRATCH` | the node's `TMPDIR` | The site's scratch folder for each job's temporary files |

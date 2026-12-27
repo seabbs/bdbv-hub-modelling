@@ -435,7 +435,7 @@ def test_a_new_root_gets_the_finished_rounds_before_its_controller(
     _round(host / "old", 71, batches=39)
     _round(host / "old", test)
     before = _files(host / "old")
-    assert submitted() == (0, ["task", "sbatch"])
+    assert submitted() == (0, ["task", "sbatch", "sbatch"])
     assert [p.name for p in (host / "new/rounds").iterdir()] == ["r70"]
     assert _files(host / "old") == before
     # Again, with its rounds in, it copies nothing.

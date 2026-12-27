@@ -116,6 +116,9 @@ DEFAULTS = (
     # the share's less those kept for scoring; 1: one after another).
     # Scheduling only, outside every checkpoint's hash.
     ("PARALLEL_RUNS", ""),
+    # The controllers a Slurm submit queues, each carrying the run on once
+    # the one before it ends (hpc.queue_controllers; 1: none behind it).
+    ("CONTROLLERS", "2"),
     # The CUDA GPUs the workflow shares out, comma-separated ids (empty:
     # CUDA_VISIBLE_DEVICES', else every one nvidia-smi lists;
     # flowlib.machine.gpu_ids).

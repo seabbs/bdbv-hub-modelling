@@ -56,8 +56,9 @@ def test_two_controllers_are_queued_by_default(login):
     assert [env[hpc.PLACE] for _, env in sent] == ["1", "2"]
     # The same job, so one runs at a time and a stop cancels both.
     assert sent[0][0] == sent[1][0]
+    assert float(sent[0][1][hpc.QUEUED_AT]) == float(sent[1][1][hpc.QUEUED_AT])
     assert "--dependency=singleton,afterany:9" in sent[1][0]
-    assert localconfig.DEFAULTS["CONTROLLERS"] == "2"
+    assert dict(localconfig.DEFAULTS)["CONTROLLERS"] == "2"
 
 
 @pytest.mark.parametrize("given", ["1", "3"])
@@ -140,7 +141,17 @@ def test_it_ends_at_once_where_the_run_finished(next_up):
     looks.append([TRAINER, SCORING])
     assert hpc.main(["controller", "finetune"]) == 0
     assert did == []
-    assert controllerstate.recorded(root)["state"] == "finished"
+    assert hpc._read_json(root / controllerstate.RECORD)["state"] == "finished"
+
+
+def test_an_earlier_run_that_finished_does_not_end_it(next_up, monkeypatch):
+    # The first of its queue ended before it recorded anything.
+    root, did, _ = next_up
+    controllerstate.write(root, "finished", target="finetune")
+    written = (root / controllerstate.RECORD).stat().st_mtime
+    monkeypatch.setenv(hpc.QUEUED_AT, str(written + 10))
+    assert hpc.main(["controller", "finetune"]) == 0
+    assert did == ["clean", "finetune"]
 
 
 @pytest.mark.parametrize("state", ["failed", "running"])
@@ -156,7 +167,7 @@ def test_marks_it_cannot_clean_end_it_as_failed(next_up, monkeypatch):
     monkeypatch.setattr(hpc, "clean_markers", lambda _c: "1 file is not whole")
     assert hpc.main(["controller", "finetune"]) == 1
     assert "finetune" not in did
-    assert controllerstate.recorded(root)["state"] == "failed"
+    assert hpc._read_json(root / controllerstate.RECORD)["state"] == "failed"
 
 
 def test_a_queue_that_does_not_answer_is_asked_again(next_up, monkeypatch):
