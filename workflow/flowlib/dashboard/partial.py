@@ -604,11 +604,17 @@ def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
     return got
 
 
-def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
+GERMAN_TARGETS = ("7day", "daily")
+"""The German views scored: the 7-day sums and the daily counts."""
+
+
+def _german_scores(
+    folder: Path, label: str, on_disk: Path | None, target: str = "7day"
+) -> Any:
     """Return a German unit's scores, absolute and log, by cell.
 
-    As `nowcastgermany.checkpoint.germany_rows` scores it: the 7-day
-    sums, before the split date, here with their `horizon` in days.
+    As `nowcastgermany.checkpoint.germany_rows` scores it: the view
+    `target`, before the split date, here with their `horizon` in days.
     Kept under `on_disk`, named by the unit's files and this code (`_kept`).
     """
     files = sorted(folder.glob("20*.csv.gz"))
@@ -622,7 +628,7 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
 
         root = Path(__file__).parents[3]
         config = de.load_germany_config(root / ck.GERMANY_CONFIG)
-        fc = ck.unit_cached(label, folder)
+        fc = ck.unit_cached(label, folder, target)
         if fc is None or fc.empty:
             return None
         fc = fc.loc[fc["origin"] < config.split_date]
@@ -648,8 +654,9 @@ def _german_scores(folder: Path, label: str, on_disk: Path | None) -> Any:
             ]
         ]
 
-    kept = _kept_at(on_disk, GERMAN_CODE, str(folder), label, stamp)
-    return stamped.get(_GERMAN, str(folder), stamp, lambda: _kept(kept, score))
+    kept = _kept_at(on_disk, GERMAN_CODE, str(folder), label, stamp, target)
+    key = f"{folder}:{target}"
+    return stamped.get(_GERMAN, key, stamp, lambda: _kept(kept, score))
 
 
 def german(
@@ -662,7 +669,8 @@ def german(
     `size`, relative to the random walk nowcast on the cells they all have. A
     reference model still being forecast, on fewer dates than the random
     walk, is left out. None before the random walk's dates are there.
-    Rows are by part of the horizons, `horizons`: `all`, `nowcast` and
+    Rows are by view, `target` (`GERMAN_TARGETS`), each on its own cells,
+    and by part of the horizons, `horizons`: `all`, `nowcast` and
     `forecast` (`nowcastgermany.checkpoint.HORIZON_PARTS`).
     `on_disk` is the folder the units' scores are kept in.
     """
@@ -672,12 +680,29 @@ def german(
         for d in checkpoint_folders(units)
         if (units / f"{d.name}.done").exists()
     ]
+    from nowcastgermany import checkpoint as ck
+
+    label = ck.reference_label(size or runs.SIZE)
+    folders = [Path(cache) / GERMANY / label, *done]
+    out = []
+    for target in GERMAN_TARGETS:
+        out += _german_target(folders, on_disk, target)
+    return out
+
+
+def _german_target(
+    folders: Sequence[Path], on_disk: Path | None, target: str
+) -> list[dict[str, Any]]:
+    """Return `german`'s rows of one view: `folders` are the units'.
+
+    The first is the reference models'.
+    """
     import pandas as pd
 
     from nowcastgermany import checkpoint as ck
 
-    label = ck.reference_label(size or runs.SIZE)
-    reference = _german_scores(Path(cache) / GERMANY / label, label, on_disk)
+    first, *done = folders
+    reference = _german_scores(first, first.name, on_disk, target)
     if reference is None:
         return []
     dates = reference.groupby("model")["origin"].nunique()
@@ -685,24 +710,26 @@ def german(
         return []
     full = dates.index[dates >= dates[ck.BASELINE]]
     parts = [reference.loc[reference["model"].isin(full)]]
-    parts += [_german_scores(d, d.name, on_disk) for d in done]
+    parts += [_german_scores(d, d.name, on_disk, target) for d in done]
     scores = pd.concat([p for p in parts if p is not None], ignore_index=True)
     out = []
     for part, keep in ck.HORIZON_PARTS.items():
         these = scores.loc[keep(scores["horizon"])]
         if (these["model"] == ck.BASELINE).any():
-            out += _german_rows(these, part)
+            out += _german_rows(these, part, target)
     return out
 
 
-def _german_rows(scores: Any, part: str) -> list[dict[str, Any]]:
-    """Return the rows of `scores`, those of one part of the horizons."""
+def _german_rows(scores: Any, part: str, target: str) -> list[dict[str, Any]]:
+    """Return the rows of `scores`: one view's, on one part of the days."""
     from nowcastgermany import checkpoint as ck
 
     matched = ck.matched(scores, ck.GERMANY_CELL)
     if matched.empty:
         return []
-    rows = ck.relative(matched, "germany", ("wis", "log_wis"))
+    rows = ck.relative(
+        matched, "germany", ("wis", "log_wis"), ck.BASELINE, target
+    )
     names = ("wis", *ck.WIS_PARTS)
     means = [
         c for x in ("", "log_") for p in names if (c := f"{x}{p}") in scores

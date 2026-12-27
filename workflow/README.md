@@ -758,12 +758,14 @@ The baseline is the random walk nowcast or zero-shot on the baselinenowcast nowc
 A switch shows each level's mean scores instead, the WIS split into its parts, and another scores the nowcasts, the forecasts or both.
 Its runs and references are those on in the selector at the top of the page, and it can show each run's latest, last few or every checkpoint.
 Its top row has the synthetic validation set and the means, each the geometric mean of the relative scores with equal weights: Germany, Ebola, and overall those two with the synthetic validation set.
-Its bottom row has Germany national, by age and by state, and Ebola national and by province.
+Its bottom row has Germany national, by age and by state, each on the daily counts and on the 7-day sums, and Ebola national and by province.
+The Germany mean, and so the overall mean, is over the 7-day sums alone.
 Its scores are on the log scale or absolute, by a switch above the chart.
 Germany's values are the relative WIS from each run's table (`<run>/reports/checkpoint-scores.csv`) and the scoring cache's (`<SCORE_CACHE>/tables/checkpoint-scores.csv`).
 Ebola's are the pairwise relative CRPS from the skill tables (`<SCORE_CACHE>/ebola-skill/reference*.csv`, `<run>/scores/ebola-skill/n<N>.csv`).
 The synthetic validation set's are the relative WIS over every horizon and level from each run's validation table (`<run>/reports/validation-scores.csv`), or from the shards finished so far.
-Until a run's own table is written, its German values are scored from the units finished so far (`flowlib.dashboard.partial.german`).
+Those tables hold the 7-day sums.
+The daily counts, and the 7-day sums until a run's own table is written, are scored from the units finished so far (`flowlib.dashboard.partial.german`).
 Ebola's health zones are not scored.
 "Show runs" has a button for each set of runs in `dashboard.run_presets`; every run and reference has its own in the fold beside them, closed until opened.
 The runs follow the page's selector, each at the checkpoints picked with the buttons above the chart, its latest scored one by default.
