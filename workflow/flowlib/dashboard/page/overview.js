@@ -67,7 +67,14 @@ function logTicks(lo,hi){var span=Math.log(hi/lo),got=[1];
 function linTicks(hi){if(!(hi>0))return [0];var st=Math.pow(10,Math.floor(Math.log10(hi/4)));
  st=[1,2,2.5,5,10].map(function(m){return m*st}).find(function(v){return v>=hi/5});var o=[];
  for(var i=0;i*st<=hi*1.0001;i++)o.push(+(i*st).toPrecision(6));return o}
-if(typeof module!=="undefined")module.exports={overviewBars:overviewBars,overviewChecks:overviewChecks,overviewChosen:overviewChosen,overviewPart:overviewPart,overviewView:overviewView,overviewScores:overviewScores,logTicks:logTicks,linTicks:linTicks};
+// overviewFit: how `groups` of `models` bars fill rows `width` wide: the
+// groups `per` row and a bar's width. As models are added the groups wrap
+// onto more rows, so a bar is 10 to 28 wide, thinner only where one group
+// alone is wider than the row.
+function overviewFit(groups,models,width){var gap=14,m=Math.max(1,models),
+ per=Math.max(1,Math.min(groups,Math.floor(width/(10*m+gap))));
+ return {per:per,bar:Math.max(1,Math.min(28,(width/per-gap)/m))}}
+if(typeof module!=="undefined")module.exports={overviewFit:overviewFit,overviewBars:overviewBars,overviewChecks:overviewChecks,overviewChosen:overviewChosen,overviewPart:overviewPart,overviewView:overviewView,overviewScores:overviewScores,logTicks:logTicks,linTicks:linTicks};
 if(typeof document!=="undefined")(function(){
 var $=function(i){return document.getElementById(i)},D=null,KEY="ftov",S={chk:{},scale:"log",show:"rel",part:"all",base:"",last:1};
 try{Object.assign(S,JSON.parse(sessionStorage.getItem(KEY)||"{}"))}catch(e){}
@@ -105,15 +112,18 @@ function names(g,x){var w=g.label.split(" ");
  return '<text x="'+x+'" y="'+(H-Bm+13)+'" text-anchor=middle class=ax>'+esc(w[0])+'</text><text x="'+x+'" y="'+(H-Bm+25)+'" text-anchor=middle class=ax>'+esc(w.slice(1).join(" "))+'</text>'}
 function none(x,y,t){return '<text x="'+x+'" y="'+y+'" text-anchor=middle class=ax>×<title>'+esc(t)+'</title></text>'}
 function svg(W,label,body){return '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="'+label+'">'+body+'</svg>'}
-// Relative scores: two rows on one log axis, the means and the validation
-// set, then the levels.
+// Relative scores: rows on one log axis, the means and the validation set,
+// then the levels, each on as many rows as its bars need.
 function relative(V,B,W){var M=B.models,scale=S.scale=="abs"?"absolute":"log scale",vs=[1],L=46,R=8;
  M.forEach(function(m){B.groups.forEach(function(g){var x=m.values[g.key];if(x)vs.push(x[0])})});
  var lo=Math.min.apply(null,vs)/1.08,hi=Math.max.apply(null,vs)*1.08;
  function sy(v){return T+(Math.log(hi)-Math.log(v))/(Math.log(hi)-Math.log(lo))*(H-T-Bm)}
  var y1=sy(1),ticks=logTicks(lo,hi);ticks=ticks.filter(function(v,i){return v==1||ticks.length<10||(i-ticks.indexOf(1))%2==0});
- function row(G){if(!G.length)return "";
-  var gw=(W-L-R)/G.length,bw=Math.max(3,Math.min(16,(gw-12)/Math.max(1,M.length))),s="";
+ var all=[false,true].map(function(k){return B.groups.filter(function(g){return !!g.row==k})}),
+  fit=overviewFit(Math.max(all[0].length,all[1].length,1),M.length,W-L-R);
+ function rows(G){var out="",per=Math.max(1,Math.min(fit.per,G.length));for(var i=0;i<G.length;i+=per)out+=row(G.slice(i,i+per),per);return out}
+ function row(G,per){
+  var gw=(W-L-R)/per,bw=fit.bar,s="";
   ticks.forEach(function(v){s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+sy(v)+'" y2="'+sy(v)+'" class=grid /><text x="'+(L-4)+'" y="'+(sy(v)+3)+'" text-anchor=end class=ax>'+fmt(v)+'</text>'});
   s+='<text transform="translate(11,'+((T+H-Bm)/2)+') rotate(-90)" text-anchor=middle class=ax>relative score</text>';
   G.forEach(function(g,gi){var x0=L+gi*gw,xs=x0+(gw-bw*M.length)/2;
@@ -125,7 +135,7 @@ function relative(V,B,W){var M=B.models,scale=S.scale=="abs"?"absolute":"log sca
     var y=sy(x[0]);
     s+='<rect x="'+bx+'" y="'+Math.min(y,y1)+'" width="'+Math.max(1,bw-1)+'" height="'+Math.max(1,Math.abs(y-y1))+'" fill="'+m.color+'" fill-opacity="'+m.op+'"><title>'+esc(m.label+", "+g.label+": "+fmt(x[0])+" ("+g.score+", "+scale+"; "+x[1]+" forecasts)")+'</title></rect>'})});
   return svg(W,"relative skill by group and model",s+'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y1+'" y2="'+y1+'" stroke="var(--fg)" stroke-width=1.2 stroke-dasharray="5 3" />')}
- return row(B.groups.filter(function(g){return !g.row}))+row(B.groups.filter(function(g){return g.row}))}
+ return all.map(rows).join("")}
 // A part's fill: solid, or a hatch rising or falling, drawn once a colour.
 var PATS={};
 function fill(c,kind){if(kind=="solid")return c;var k=c+kind;if(!PATS[k])PATS[k]={id:"ovp"+Object.keys(PATS).length,c:c,kind:kind};return "url(#"+PATS[k].id+")"}
@@ -133,9 +143,10 @@ function defs(){return '<svg width=0 height=0 style="position:absolute"><defs>'+
  return '<pattern id="'+p.id+'" width=5 height=5 patternUnits="userSpaceOnUse" patternTransform="rotate('+(p.kind=="hatch-down"?135:45)+')"><rect width=5 height=5 fill="var(--bg)" /><line x1=0 y1=0 x2=0 y2=5 stroke="'+p.c+'" stroke-width=2.2 /></pattern>'}).join("")+'</defs></svg>'}
 // The scores themselves: a panel a level, each on its own axis from 0,
 // each bar its parts stacked, or whole where it has none (CRPS).
-function scores(B,W){var M=B.models,P=D.parts||[],n=Math.max(1,Math.min(B.groups.length,Math.floor(W/190))),w=Math.floor(W/n)-4,L=42,R=4;
+function scores(B,W){var M=B.models,P=D.parts||[],L=42,R=4,
+  n=Math.max(1,Math.min(B.groups.length,Math.floor(W/Math.max(190,10*M.length+L+R+12)))),w=Math.floor(W/n)-4;
  return B.groups.map(function(g){var vs=M.map(function(m){return m.values[g.key]}),hi=Math.max.apply(null,vs.map(function(x){return x?x[0]:0}))*1.05||1;
-  var sy=function(v){return T+(1-v/hi)*(H-T-Bm)},bw=Math.max(3,Math.min(16,(w-L-R-8)/Math.max(1,M.length))),xs=L+(w-L-R-bw*M.length)/2,s="";
+  var sy=function(v){return T+(1-v/hi)*(H-T-Bm)},bw=overviewFit(1,M.length,w-L-R).bar,xs=L+(w-L-R-bw*M.length)/2,s="";
   linTicks(hi).forEach(function(v){s+='<line x1="'+L+'" x2="'+(w-R)+'" y1="'+sy(v)+'" y2="'+sy(v)+'" class=grid /><text x="'+(L-4)+'" y="'+(sy(v)+3)+'" text-anchor=end class=ax>'+fmt(v)+'</text>'});
   s+=names(g,L+(w-L-R)/2);
   M.forEach(function(m,i){var x=vs[i],bx=xs+i*bw,bb=Math.max(1,bw-1);if(!x){s+=none(bx+bw/2,sy(0)-3,m.label+", "+g.label+": no score");return}
