@@ -3,8 +3,9 @@
 import re
 
 import pytest
+import yaml
 from flowlib import runs
-from test_workflow_dryrun import _jobs_of, dry, dry_run
+from test_workflow_dryrun import ROOT, _jobs_of, dry, dry_run
 
 pytest.importorskip("snakemake")
 
@@ -162,16 +163,31 @@ def _final_settings(run):
     return f"{run.train}/n{max(run.ft['prefixes'])}/settings.json"
 
 
-def test_the_real_run_takes_its_series_from_the_fine_tuned_run():
-    # Its passes aim at the series the fine-tuned run trained on, read
-    # from that run's final checkpoint: whatever batch either trains at.
+def test_the_real_run_takes_its_series_from_the_run_with_no_biases():
+    # Its passes aim at the series the simulation runs trained on, read
+    # from the final checkpoint of the fastest base one, which trains on
+    # the fine-tuned run's simulations: whatever batch either trains at.
     _, found = _found()
     real = found["realdata"]
-    assert real.ft["series_from"] == "finetuned"
+    assert real.ft["series_from"] == "nobiases"
     assert "steps_from" not in real.ft
     assert runs.series_source(real, found) == (
-        _final_settings(found["finetuned"])
+        _final_settings(found["nobiases"])
     )
+    source, main = found["nobiases"].ft, found["finetuned"].ft
+    differ = {k for k in {*source, *main} if source.get(k) != main.get(k)}
+    assert differ <= {"series_bias", "note"}
+
+
+@pytest.mark.parametrize("parallel", ["1", "2", "3"])
+def test_the_real_run_waits_for_the_main_run_only_in_a_single_file(parallel):
+    # Trained two or more at once, the real run's turn comes with no wait
+    # on the fine-tuned run, the slowest.
+    config = yaml.safe_load((ROOT / "workflow/config.yaml").read_text())
+    order = config["train_runs"]
+    before = order.index("realdata") - int(parallel)
+    waits = [order[i] for i in range(before, -1, -int(parallel))]
+    assert ("finetuned" in waits) == (parallel == "1")
 
 
 def test_the_real_trainer_reads_the_final_checkpoint_it_is_given(tmp_path):
@@ -182,19 +198,19 @@ def test_the_real_trainer_reads_the_final_checkpoint_it_is_given(tmp_path):
     assert "--series-from" not in runs.real_trainer_options(found["realdata"])
 
 
-def test_the_real_run_trains_after_the_fine_tuned_run(tmp_path):
-    # Every real checkpoint takes the fine-tuned run's final checkpoint
-    # as an input, so it trains after it, to its steps.
+def test_the_real_run_trains_after_the_run_its_series_come_from(tmp_path):
+    # Every real checkpoint takes that run's final checkpoint as an input,
+    # so it trains after it, to its series.
     out = _alone(tmp_path)
     assert out.returncode == 0, out.stderr + out.stdout
     _, found = _found()
-    final = _final_settings(found["finetuned"]).replace("/data", "")
+    final = _final_settings(found["nobiases"]).replace("/data", "")
     shells = [j["shell"] for j in _jobs_of(out, "train_real")]
     assert shells
     assert all(final in s for s in shells)
     segments = _jobs_of(out, "train_segment")
     assert segments
-    assert all("run=finetuned" in j["wildcards"] for j in segments)
+    assert all("run=nobiases" in j["wildcards"] for j in segments)
 
 
 def test_the_second_arm_differs_from_the_first_in_its_start_alone():
