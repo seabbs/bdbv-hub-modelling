@@ -131,11 +131,12 @@ LAYERS: Final = {"tiny": 4, "mini": 6, "small": 12, "base": 24, "large": 36}
 
 
 def heads_at_once(rows: int, tokens: int, heads: int) -> int:
-    """Return how many of `heads` the group attention attends together.
+    """Return how many of `heads` a step's masks are counted for together.
 
     As many as keep their masks, `(tokens, heads, rows, rows)`, within
-    `HEAD_ELEMENTS`, at least one: a small block's heads attend in one
-    call, a large one's each on its own, in the memory of one slice.
+    `HEAD_ELEMENTS`, at least one. The group attention holds one mask for
+    every head (`group_attention.HeadMask`), so the count is an upper
+    bound (`group_bytes`).
     """
     slices = HEAD_ELEMENTS // max(1, tokens * rows * rows)
     return max(1, min(heads, slices))

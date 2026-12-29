@@ -654,3 +654,27 @@ test = "packages/nowcastfoundation/tests/test_finetune_size_of_update.py::test_a
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_place_scale.py::test_the_slot_changes_no_forecast_of_a_model_with_a_bias"
 parts = { "nowcastfoundation.place_scale:install" = ["ee42e7998ffe6538", "d5cfe84dbe04a13c"] }
+
+# Each head's biases ride in its queries and keys under one mask. Not bit
+# for bit: forecasts and gradients are the per-head masks' to float
+# rounding. First for the stages that no longer read `heads_at_once`.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_group_attention_heads.py::test_biases_in_the_queries_give_the_full_mask_s_result"
+
+[equivalence.parts]
+"nowcastfoundation.group_attention:ALIGN" = ["", "26ce6c93da3d0688"]
+"nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "5d1ff6bae00592b0"]
+"nowcastfoundation.group_attention:_PlaceColumns" = ["", "1f5cdfe355c4cf44"]
+"nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "8ee577ee02a99eff"]
+"nowcastfoundation.memory:HEAD_ELEMENTS" = ["9e8322c9d4e06d2e", ""]
+"nowcastfoundation.memory:heads_at_once" = ["051c901300e9a130", ""]
+
+# The same, in the trainers, whose memory model still reads it.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_group_attention_heads.py::test_biases_in_the_queries_give_the_full_mask_s_result"
+
+[equivalence.parts]
+"nowcastfoundation.group_attention:ALIGN" = ["", "26ce6c93da3d0688"]
+"nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "5d1ff6bae00592b0"]
+"nowcastfoundation.group_attention:_PlaceColumns" = ["", "1f5cdfe355c4cf44"]
+"nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "8ee577ee02a99eff"]
