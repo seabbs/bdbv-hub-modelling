@@ -239,7 +239,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Two series of one place, its count series and its lagged series either way round, take one bias (delays).
     A child's series reading its parent's take another (up), such as a health zone reading its province, and a parent's series reading its child's a third (down).
     Every other pair in the block takes zero.
-  - There is one value of each bias per layer, read by every attention head (per layer and head in the tiny and mini sizes).
+  - There is one value of each bias per layer, read by every attention head.
   - The biases start at zero, so the model starts as Chronos-3 groups the block, and train with the LoRA adapters (Fine-tuning).
   - They shift attention between series and never block it.
   - This builds on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022].

@@ -90,7 +90,6 @@ $$
 and $-\infty$ where row $j$ is not observed or belongs to another block packed into the same training step or forecast pass.
 - $b^{(l)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
 - $b^{(l)}_\text{delays}$, $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer, read by every attention head, and start at $0$.
-- Chronos-3 tiny and mini have one of each per layer and head instead.
 - They are added to upstream's mask, which is $0$ within the block, so they shift attention and never block it.
 - $\lambda_i$ is upstream's, from the number of observed series in the block.
 - The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
@@ -1524,8 +1523,7 @@ Ebola hub: the ablation's reported checkpoint against the synthetic reporting mo
 ### Model size
 
 - Chronos-3 comes in five sizes, of which we fine-tuned three: tiny, with 25 million parameters in 4 layers of width 384; mini, with 46 million in 6 layers of width 512; and base, with 473 million in 24 layers of width 1,024 [@chronos3].
-- Each trained as the base size did, on the same simulations and blocks, with the same LoRA rank, adapted layers and learning rates (Methods, *Fine-tuning*).
-- Their attention biases have one value per layer and head, and the base size's one per layer.
+- Each trained as the base size did, on the same simulations and blocks, with the same LoRA rank, adapted layers, attention biases and learning rates, so they differ only in the pretrained model (Methods, *Fine-tuning*).
 - The workflow trains base on one NVIDIA A40 (48 GB) and tiny and mini on one NVIDIA RTX 2070 (8 GB).
 - We scored each size's reported checkpoint relative to fine-tuned Chronos-3 base on the forecasts both made, on the held-out simulations, the German hub and the Ebola hub, as for the ablation (*Attention biases against none*).
 - We also scored each size zero-shot, on the reporting triangle, against zero-shot Chronos-3 base in the same way.

@@ -317,17 +317,14 @@ runs:
   # each run named <size>-finetuned and released as checkpoint-<run>.
   tiny-finetuned:
     size: tiny
-    bias_per_head: true
     note: "8,000 simulations, 48 cuts, tiny"
   mini-finetuned:
     size: mini
-    bias_per_head: true
     note: "8,000 simulations, 48 cuts, mini"
   # `realdata` and `realdata-finetuned` on the smaller sizes: each size
   # cuts its own blocks and starts from its own simulation fine-tune.
   tiny-realdata:
     size: tiny
-    bias_per_head: true
     data: real
     prefixes: [125, 250, 500, 1000]
     max_passes: 20
@@ -337,7 +334,6 @@ runs:
       Leone line list, tiny
   tiny-realdata-finetuned:
     size: tiny
-    bias_per_head: true
     data: real
     prefixes: [125, 250, 500, 1000]
     start_from: tiny-finetuned
@@ -349,7 +345,6 @@ runs:
       BDBV releases and Sierra Leone line list
   mini-realdata:
     size: mini
-    bias_per_head: true
     data: real
     prefixes: [125, 250, 500, 1000]
     max_passes: 20
@@ -359,7 +354,6 @@ runs:
       Leone line list, mini
   mini-realdata-finetuned:
     size: mini
-    bias_per_head: true
     data: real
     prefixes: [125, 250, 500, 1000]
     start_from: mini-finetuned
