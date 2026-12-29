@@ -10,14 +10,13 @@ then each place's lags in turn (`block_rows`).
 The biases nudge the group attention between kinds of row pair
 (`pair_masks`): `delays`, two rows of one place (its count row and its
 lag rows, either way round); `up`, a child's row reading its parent's;
-and `down`, the other way. Each is one learned value per layer, or per
-layer and attention head (`check_shape`), starting at zero and added to
-the group mask, so a model with them starts exactly as upstream's. Every
-other pair of a block gets nothing added. They train beside the LoRA
-adapter as one of PEFT's `modules_to_save`, so they are saved in, and
-loaded from, the adapter's files, whose tensors' shape gives their
-layout (`check_shape`). A model without them holds an empty bias, which
-carries only the rows.
+and `down`, the other way. Each is one learned value per layer and
+attention head, starting at zero and added to the group mask, so a model
+with them starts exactly as upstream's. Every other pair of a block
+gets nothing added. They train beside the LoRA adapter as one of PEFT's
+`modules_to_save`, so they are saved in, and loaded from, the adapter's
+files, whose tensors' shape gives their layout (`check_shape`). A model
+without them holds an empty bias, which carries only the rows.
 """
 
 from __future__ import annotations
@@ -201,7 +200,7 @@ def check_shape(shape: Sequence[int], layers: int, heads: int) -> None:
     """Refuse a bias shape that is no layout of a model's.
 
     `[layers, heads]` is a value per layer and head; `[layers]` one per
-    layer, read by every head. The number
+    layer, read by every head, as some saved adapters hold. The number
     of dimensions tells them apart, whatever the model's layers and
     heads.
 

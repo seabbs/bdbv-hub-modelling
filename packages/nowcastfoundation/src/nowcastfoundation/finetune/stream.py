@@ -221,22 +221,16 @@ def bias_settings(
     bias: bool,
     lr: float = 0.0,
     pairs: tuple[str, ...] = series_bias.PAIRS,
-    per_head: bool = False,
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
     It states the kinds of pair (`pairs`) by `PAIR_TEXT`, each one
-    value per encoder layer, or with `per_head` one per layer and
-    attention head, added to the group mask (`group_attention`).
+    value per encoder layer and attention head, added to the group mask
+    (`group_attention`).
     """
     if not bias:
         return {}
-    per = (
-        "encoder layer and attention head, added to the group mask"
-        if per_head
-        else "encoder layer, read by every attention head, added to the "
-        "group mask"
-    )
+    per = "encoder layer and attention head, added to the group mask"
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
@@ -1410,19 +1404,15 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
     recompute_above: int | None = None,
-    per_head: bool = False,
 ) -> None:
     """Run the group attention over each block, with the pair biases if on.
 
-    `series_bias.attach` with `pairs` if `bias`, one value a layer or with
-    `per_head` one a layer and head, then
+    `series_bias.attach` with `pairs` if `bias`, then
     `group_attention.install`; above `recompute_above` series a training
     step recomputes each encoder block in backward.
     """
     if bias:
-        config = model.config
-        shape = (config.num_layers, config.num_heads)
-        series_bias.attach(model, pairs, shape if per_head else shape[:1])
+        series_bias.attach(model, pairs)
     group_attention.install(model, recompute_above)
 
 
@@ -3157,11 +3147,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     # The pair biases (nowcastfoundation.series_bias): one learned value
-    # per layer, or with `--bias-per-head` per layer and attention head,
-    # added to the group mask, for two rows of one place, a child's row
-    # reading its parent's, and the other way.
+    # per layer and head, added to the group mask, for two rows of one
+    # place, a child's row reading its parent's, and the other way.
     parser.add_argument("--series-bias", action="store_true")
-    parser.add_argument("--bias-per-head", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the
     # adapter, which loads with them.
@@ -3590,7 +3578,6 @@ def _main(root: Path | None = None) -> None:
         args.series_bias,
         args.bias_pairs,
         args.checkpoint_above,
-        args.bias_per_head,
     )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
@@ -3642,9 +3629,7 @@ def _main(root: Path | None = None) -> None:
             "each with a source drawn at its share, seeded by the simulation"
         ),
         "lora": adapter.lora_settings(args.series_bias, update),
-        **bias_settings(
-            args.series_bias, args.bias_lr, args.bias_pairs, args.bias_per_head
-        ),
+        **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         **place_scale.settings(args.scale),
         **init_settings(args.init_adapter),
         "learning_rate": args.learning_rate,

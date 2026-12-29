@@ -200,9 +200,6 @@ finetune:
   lora_alpha: 16
   lora_feed_forward: true
   series_bias: true
-  # One value of each attention bias per layer, read by every attention
-  # head; true: one per layer and head, several times slower on base.
-  bias_per_head: false
   # The training blocks' layout: ragged (each place's counts to the last
   # complete step and its lag series) or complete (the same blocks
   # without their lag series, so the context ends at the last complete

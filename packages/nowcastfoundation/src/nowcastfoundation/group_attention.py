@@ -11,9 +11,9 @@ place of its block read each other, and blocks packed into one pass or
 step never do.
 
 With the biases (`series_bias`), each kind of row pair gets a learned
-value per layer, or per layer and head, added to the mask: `delays`, two
+value per layer and head added to the mask: `delays`, two
 rows of one place; `up`, a child's row reading its parent's; `down`,
-the other way. Per head, the mask has a slice each, which a large block
+the other way. The mask then has a slice per head, which a large block
 could not hold, so each layer attends a few heads at a time
 (`HeadMask`, `memory.heads_at_once`), building their slices just before
 and, in training, again in backward. The result is the full mask's.

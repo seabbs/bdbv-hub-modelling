@@ -210,31 +210,12 @@ def test_the_smaller_sizes_train_on_real_data_as_base_does(size):
         assert run.size == size
         ft, there = run.ft, found[base].ft
         differ = {k for k in {*ft, *there} if ft.get(k) != there.get(k)}
-        names = {"size", "note", "start_from", "blocks_from"}
-        assert differ <= names
+        assert differ <= {"size", "note", "start_from", "blocks_from"}
     assert "start_from" not in raw.ft
     assert tuned.ft["start_from"] == f"{size}-finetuned"
     blocks = runs.real_blocks(raw, found)
     assert runs.real_blocks(tuned, found) == blocks
     assert blocks != runs.real_blocks(found["realdata"], found)
-
-
-def test_every_run_trains_one_bias_a_layer():
-    # One layout, so the sizes differ only in the pretrained model.
-    _, found = _found()
-    for name, run in found.items():
-        options = (
-            runs.real_trainer_options if run.real else runs.trainer_options
-        )
-        assert not run.ft["bias_per_head"], name
-        assert "--bias-per-head" not in options(run), name
-
-
-def test_a_real_run_starts_from_a_run_of_its_bias_layout():
-    cfg = runs.load_config()
-    cfg["runs"]["realdata-finetuned"]["bias_per_head"] = True
-    with pytest.raises(ValueError, match="differ in bias_per_head"):
-        runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
 
 
 def test_the_run_with_no_biases_goes_on_to_real_data_as_base_does():
