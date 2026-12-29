@@ -440,7 +440,7 @@ As many runs train at once as there are trainer GPUs, one GPU each (`compute.par
 With one GPU, one run trains at a time.
 `PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
 When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`), on Slurm too, where a run's trainer parts are queued only then (`Training.turn_come`).
-`train_runs` holds tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases, realdata and realdata-finetuned, which take their turns as the others do; `task workflow:finetune-realdata` trains realdata alone.
+`train_runs` holds tiny, mini, nobiases and base by speed, so the fallback checkpoint comes first, then realdata and realdata-finetuned, which take their turns as the others do; `task workflow:finetune-realdata` trains realdata alone.
 How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
@@ -558,8 +558,8 @@ A run with `data: real` trains on real data alone, with no simulations: the `rea
 It is not `finetune.real_training`, which mixes German blocks into a run's simulations (`real_training_blocks` above).
 Its recipe is the synthetic reporting model's, and only the data differ.
 Its blocks are each study's forecast tasks laid out as the synthetic reporting model forecasts them (`nowcastfoundation.finetune.realtasks`): the daily releases with each place's lag series, with lags 0 to the study's maximum delay (40 days for Germany, 42 for Ebola), scaled in 10% of blocks by Normal(1, 0.05).
-It trains with the series bias in passes over every block, the learning rate falling to zero over them, as many passes as give the series the fine-tuned run trained on, at most 20.
-The trainer reads them from the final checkpoint of the run `series_from` names (`finetuned`), an input of every real checkpoint, so the run trains after it, whatever batch either takes.
+It trains with the series bias in passes over every block, the learning rate falling to zero over them, as many passes as give the series the fine-tuned run trains on, at most 20.
+The trainer reads them from the final checkpoint of the run `series_from` names (`nobiases`, which trains on the same simulations and is faster), an input of every real checkpoint, so the run trains after it, whatever batch either takes.
 Its prefixes are thousandths of the whole training (1/8, 1/4, 1/2 and all).
 It trains to the whole budget and reports the checkpoint with the lowest loss on its validation dates, the last 7 German nowcast dates (`finetune.toml` `[realdata_germany]`, `select_checkpoint`).
 Every earlier German date trains, with its target cells on the days the validation targets depend on masked out of the loss.
