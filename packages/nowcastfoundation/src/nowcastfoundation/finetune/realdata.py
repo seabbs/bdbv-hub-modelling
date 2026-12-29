@@ -516,7 +516,8 @@ def main() -> None:
         f"{masked} training target cells masked on {span} "
         f"({emptied} blocks wholly), on {device} "
         f"at {precision} ({args.precision}); "
-        f"{passes} passes of {sizes.sum()} series ({target or 'none'} aimed at), "
+        f"{passes} passes of {sizes.sum()} series "
+        f"({target or 'none'} aimed at), "
         f"about {len(one)} steps each, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )
