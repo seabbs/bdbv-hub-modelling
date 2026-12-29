@@ -54,7 +54,12 @@ from typing import Any
 
 import numpy as np
 
-from nowcastfoundation import group_attention, place_scale, series_bias
+from nowcastfoundation import (
+    delay_layer,
+    group_attention,
+    place_scale,
+    series_bias,
+)
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends import runtime
 from nowcastfoundation.backends.runtime import check_cuda, torch_device
@@ -359,6 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
+    parser.add_argument("--delay-lr", type=float, default=None)
     # What trains: LoRA's rank, alpha and layers, or every weight
     # (`adapter.Update`).
     adapter.add_update_options(parser)
@@ -464,12 +470,15 @@ def main() -> None:
     (out / BLOCKS_FILE).write_text("\n".join(ids) + "\n")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
+    delay = args.delay_lr is not None
     pretrained = adapter.load_base(device, args.size)
-    fs.attach_attention(pretrained, args.series_bias)
+    fs.attach_attention(pretrained, args.series_bias, delay=delay)
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
         pretrained,
-        adapter.lora_config(args.series_bias, update=update, model=pretrained),
+        adapter.lora_config(
+            args.series_bias, update=update, model=pretrained, delay=delay
+        ),
     )
     begin = start_adapter(args.start_from)
     init = fs.init_settings(begin)
@@ -521,7 +530,9 @@ def main() -> None:
         f"about {len(one)} steps each, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )
-    optimiser = fs.make_optimiser(model, args.learning_rate, args.bias_lr)
+    optimiser = fs.make_optimiser(
+        model, args.learning_rate, args.bias_lr, args.delay_lr
+    )
     accepted = adapter.accepted_inputs()
     base = {
         "data": "real",
@@ -536,8 +547,9 @@ def main() -> None:
         "validation_dates": {"germany": args.validation_dates},
         "validation_span": {"germany": list(span) if span else None},
         "masked_targets": {"germany": masked},
-        "lora": adapter.lora_settings(args.series_bias, update),
+        "lora": adapter.lora_settings(args.series_bias, update, delay),
         **fs.bias_settings(args.series_bias, args.bias_lr),
+        **delay_layer.settings(args.delay_lr),
         **place_scale.settings(args.scale),
         **fs.precision_settings(precision),
         "learning_rate": args.learning_rate,
@@ -562,7 +574,7 @@ def main() -> None:
     check_start(state, init.get("init_adapter"))
     for group, base_lr in zip(
         optimiser.param_groups,
-        (args.learning_rate, args.bias_lr),
+        (args.learning_rate, args.bias_lr, args.delay_lr),
         strict=False,
     ):
         group["base_lr"] = base_lr

@@ -15,7 +15,7 @@ adds their mean to the place's count rows:
 
 for lag rows :math:`l` with delay :math:`d_l` in days, count rows
 :math:`c` of the same place and features :math:`f` of the delay
-(`features`). Only tokens with a value are read. :math:`A` and :math:`W`
+(`features`). Only tokens the model attends to are read. :math:`A` and :math:`W`
 start at zero, so a model with a new layer starts as one without it.
 
 A lag's delay is read from its own series (`lag_days`), so it does not
@@ -25,11 +25,25 @@ first.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
 
-__all__ = ["FEATURES", "HIDDEN", "MODULE", "features", "lag_days", "layer"]
+__all__ = [
+    "FEATURES",
+    "HIDDEN",
+    "MODULE",
+    "adapter_has",
+    "attach",
+    "features",
+    "installed",
+    "lag_days",
+    "layer",
+    "row_days",
+    "settings",
+]
 
 MODULE: Final = "delay_layer"
 """Name of the layer in a model, PEFT's `modules_to_save` entry."""
@@ -99,7 +113,7 @@ def layer(width: int, hidden: int = HIDDEN) -> Any:
         def forward(self, x: Any, seen: Any, place: Any, days: Any) -> Any:
             """Return tokens `x`, `[rows, tokens, width]`, with delays read.
 
-            `seen` marks the tokens with a value, `place` numbers each
+            `seen` marks the tokens attended to, `place` numbers each
             row's place and `days` is each lag row's delay, NaN for a
             count row or a lag with no value.
             """
@@ -120,3 +134,97 @@ def layer(width: int, hidden: int = HIDDEN) -> Any:
             return x + added.to(x.dtype)
 
     return DelayLayer()
+
+
+def row_days(cells: np.ndarray, counts: int, step: int) -> np.ndarray:
+    """Return a block's rows' delays: NaN for its count rows, then its lags'."""
+    return np.concatenate([np.full(counts, np.nan), lag_days(cells, step)])
+
+
+def installed(model: Any) -> bool:
+    """Whether a model (or a PEFT model around it) has the layer."""
+    from nowcastfoundation import place_scale
+
+    return hasattr(place_scale._model(model), MODULE)
+
+
+def read(model: Any, embedding: Any) -> Any:
+    """Return a batch's `embedding` with its delays read by the layer.
+
+    The embedding as given for a model without the layer. Rows repeated in
+    turn are read as the group attention reads them.
+
+    Raises
+    ------
+    ValueError
+        If the batch's rows have no places or delays
+        (`series_bias.assigned`).
+    """
+    from nowcastfoundation import series_bias
+
+    if not hasattr(model, MODULE):
+        return embedding
+    state = getattr(model, series_bias.STATE)
+    rows, days = state["rows"], state.get("days")
+    if rows is None or days is None:
+        raise ValueError(
+            "the delay layer needs each row's place and delay: assign them "
+            "(series_bias.assigned)"
+        )
+    x = embedding.inputs_embeds
+    times = x.shape[0] // len(days)
+    added = getattr(model, MODULE)(
+        x,
+        embedding.attention_mask > 0,
+        rows[0].repeat_interleave(times),
+        days.repeat_interleave(times),
+    )
+    return embedding._replace(inputs_embeds=added)
+
+
+def _embed_and_read(self: Any, *args: Any, **kwargs: Any) -> Any:
+    """Chronos-3's `_embed`, then the delays read (`read`)."""
+    return read(self, type(self)._embed(self, *args, **kwargs))
+
+
+def attach(model: Any) -> None:
+    """Add a new layer to a model that has the series bias's rows.
+
+    Raises
+    ------
+    ValueError
+        If the model has the layer already.
+    """
+    import types
+
+    from nowcastfoundation import place_scale
+
+    base = place_scale._model(model)
+    if hasattr(base, MODULE):
+        raise ValueError("the model already has the delay layer")
+    weight = next(base.input_patch_embedding.parameters())
+    setattr(base, MODULE, layer(base.config.d_model).to(weight.device))
+    # Place scaling embeds the inputs itself, then calls `read`.
+    if not place_scale.installed(base):
+        base._embed = types.MethodType(_embed_and_read, base)
+
+
+def adapter_has(adapter: Path | str) -> bool:
+    """Whether an adapter directory holds the layer."""
+    config = json.loads((Path(adapter) / "adapter_config.json").read_text())
+    return MODULE in (config.get("modules_to_save") or [])
+
+
+def settings(lr: float | None) -> dict[str, Any]:
+    """Return the layer's entry of a checkpoint's settings, none without it."""
+    if lr is None:
+        return {}
+    return {
+        MODULE: {
+            "hidden": HIDDEN,
+            "features": FEATURES,
+            "init": "zero",
+            "learning_rate": lr,
+            "module": MODULE,
+        }
+    }

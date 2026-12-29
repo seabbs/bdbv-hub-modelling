@@ -20,7 +20,7 @@ from typing import Any, Final
 
 import numpy as np
 
-from nowcastfoundation import series_bias
+from nowcastfoundation import delay_layer, series_bias
 from nowcastfoundation.backends import Series
 
 __all__ = [
@@ -286,6 +286,29 @@ def _group_rows(group: Series) -> np.ndarray:
         np.full(len(owner), series_bias.LAG),
     ]
     return np.stack([place, parent[place], role])
+
+
+def _group_days(group: Series) -> np.ndarray | None:
+    """Return each of a group's rows' delays in days, in `_group_rows`' order.
+
+    NaN for a target row (`delay_layer.row_days`); None for a group that
+    does not say its days per step (`step_days`).
+    """
+    if "step_days" not in group:
+        return None
+    past = group.get("past_covariates", {})
+    known = group.get("future_covariates", {})
+    rows = sorted(n for n in past if n not in known)
+    rows += sorted(n for n in past if n in known)
+    n_targets = np.atleast_2d(group["target"]).shape[0]
+    ahead = max((len(v) for v in known.values()), default=0)
+    none = np.full(ahead, np.nan)
+    cells = [np.concatenate([past[n], known.get(n, none)]) for n in rows]
+    return delay_layer.row_days(
+        np.stack(cells) if cells else np.empty((0, 1)),
+        n_targets,
+        int(group["step_days"]),
+    )
 
 
 def _schema(group: Series) -> tuple[Any, ...]:
@@ -577,10 +600,14 @@ def _predict(
             if bias
             else None
         )
+        delays = [_group_days(g) for g in part] if bias else [None]
+        days = (
+            None if any(d is None for d in delays) else np.concatenate(delays)
+        )
         failed = False
         try:
             with (
-                series_bias.assigned(model, rows)
+                series_bias.assigned(model, rows, days)
                 if bias
                 else contextlib.nullcontext()
             ):

@@ -3176,13 +3176,16 @@ class FoundationModel:
             views = self._views(places, tri)
             laid = self._stopped(tri)
             groups = [
-                layout_block(
-                    _sub(laid, places, view),
-                    self.layout,
-                    view,
-                    start,
-                    self.low_memory,
-                )
+                {
+                    **layout_block(
+                        _sub(laid, places, view),
+                        self.layout,
+                        view,
+                        start,
+                        self.low_memory,
+                    ),
+                    "step_days": step_days(self.source),
+                }
                 for view, _ in views
             ]
             whole = len(views) == 1
@@ -3521,13 +3524,16 @@ class FoundationModel:
             seen = np.full((now.shape[0], horizon), np.nan)
             seen[:, ok] = now[:, steps[ok]]
             blocks = [
-                layout_block(
-                    _sub(earlier, places, view),
-                    self.layout,
-                    view,
-                    first,
-                    self.low_memory,
-                )
+                {
+                    **layout_block(
+                        _sub(earlier, places, view),
+                        self.layout,
+                        view,
+                        first,
+                        self.low_memory,
+                    ),
+                    "step_days": step_days(self.source),
+                }
                 for view, _ in views
             ]
             out.append((blocks, seen))
