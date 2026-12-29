@@ -1,0 +1,15 @@
+# A variant of workflow/config.yaml (flowlib.variants): the fine-tuned
+# model with its attention biases as one value per attention head, read
+# by every layer (as T5's and ALiBi's position biases are), in place of
+# one per layer and head. Base, to 8,000 simulations, on `finetuned`'s
+# schedule, simulations and validation set, so its checkpoints compare
+# with `finetuned`'s (#1657). The batch is pinned at the 512 `finetuned`
+# tuned to on a 40 GB card, so a larger card trains the same steps.
+# `VARIANT=bias-layers`, its run as bias-layers-finetuned.
+finetune:
+  batch_size: 512
+runs:
+  finetuned:
+    bias_shared_layers: true
+    note: "base, a bias per head shared by every layer, to n8000"
+train_runs: [finetuned]

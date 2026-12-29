@@ -93,6 +93,9 @@ $defs:
       lora_alpha: {$ref: "#/$defs/positive"}
       lora_feed_forward: {type: boolean}
       train_all: {type: boolean}
+      # The bias as one value per attention head, read by every layer;
+      # unset, one per layer and head.
+      bias_shared_layers: {type: boolean}
       # Only some of the bias's kinds of pair (series_bias.PAIRS); unset,
       # all of them.
       bias_pairs:

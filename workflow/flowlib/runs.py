@@ -136,6 +136,11 @@ def resolve(
                 f"run {name} sets bias_pairs without series_bias: the "
                 "pairs are the bias's"
             )
+        if ft.get("bias_shared_layers") and not ft["series_bias"]:
+            raise ValueError(
+                f"run {name} sets bias_shared_layers without series_bias: "
+                "the layout is the bias's"
+            )
         run = Run(name, ft, f"{local['ROOT']}/runs/{name}")
         if not run.real:
             # Chunks of outbreaks; a real run's prefixes are steps.
@@ -398,8 +403,9 @@ def real_trainer_options(
 def trainer_options(run: Run) -> str:
     """Return the run's optional trainer arguments, each only when set.
 
-    The series bias, its rate and its kinds of pair where a run names
-    only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
+    The series bias, its rate, its kinds of pair where a run names only
+    some (`bias_pairs`) and one value per head for every layer where a
+    run asks (`bias_shared_layers`), the loss horizon, the quiet-block floor, a
     layout other than ragged, a scale other than place, the release
     layer, a training precision other than fp32, the real-data blocks,
     the model's size and settings (`model_option`), and
@@ -414,6 +420,7 @@ def trainer_options(run: Run) -> str:
             for a in (
                 f"--series-bias --bias-lr {f['bias_lr']}",
                 option("--bias-pairs", " ".join(pairs) if pairs else None),
+                "--bias-shared-layers" if f.get("bias_shared_layers") else "",
             )
             if a
         )

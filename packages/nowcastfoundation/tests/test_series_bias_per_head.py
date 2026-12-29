@@ -139,9 +139,7 @@ def test_a_saved_bias_loads_with_the_layout_it_holds(tmp_path, layout, layers):
     assert torch.allclose(predict(loaded, block, toy_rows()), want, atol=1e-5)
 
 
-@pytest.mark.parametrize(
-    "shape", [(3, 4), (2, 1), (4, 2), (1,), (2, 4, 1)]
-)
+@pytest.mark.parametrize("shape", [(3, 4), (2, 1), (4, 2), (1,), (2, 4, 1)])
 def test_a_bias_of_no_known_layout_is_refused(shape):
     model = tiny_model()
     assert shape not in _layouts(model).values()

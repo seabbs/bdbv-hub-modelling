@@ -221,16 +221,23 @@ def bias_settings(
     bias: bool,
     lr: float = 0.0,
     pairs: tuple[str, ...] = series_bias.PAIRS,
+    shared_layers: bool = False,
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
     It states the kinds of pair (`pairs`) by `PAIR_TEXT`, each one
-    value per encoder layer and attention head, added to the group mask
+    value per encoder layer and attention head, or with `shared_layers`
+    one per head that every layer reads, added to the group mask
     (`group_attention`).
     """
     if not bias:
         return {}
     per = "encoder layer and attention head, added to the group mask"
+    if shared_layers:
+        per = (
+            "attention head, shared by every encoder layer, added to the "
+            "group mask"
+        )
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
@@ -1404,15 +1411,18 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
     recompute_above: int | None = None,
+    shared_layers: bool = False,
 ) -> None:
     """Run the group attention over each block, with the pair biases if on.
 
-    `series_bias.attach` with `pairs` if `bias`, then
+    `series_bias.attach` with `pairs` if `bias`, a value per layer and
+    head, or with `shared_layers` one per head for every layer; then
     `group_attention.install`; above `recompute_above` series a training
     step recomputes each encoder block in backward.
     """
     if bias:
-        series_bias.attach(model, pairs)
+        shape = (1, model.config.num_heads) if shared_layers else None
+        series_bias.attach(model, pairs, shape)
     group_attention.install(model, recompute_above)
 
 
@@ -3160,6 +3170,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=series_bias.PAIRS,
         metavar="PAIR",
     )
+    # One value per head, read by every layer, in place of one per layer
+    # and head.
+    parser.add_argument("--bias-shared-layers", action="store_true")
     # Each row scaled on its own context, or a place's rows on one loc
     # and scale (nowcastfoundation.place_scale). In the settings hash only
     # as `place`.
@@ -3578,6 +3591,7 @@ def _main(root: Path | None = None) -> None:
         args.series_bias,
         args.bias_pairs,
         args.checkpoint_above,
+        args.bias_shared_layers,
     )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
@@ -3629,7 +3643,12 @@ def _main(root: Path | None = None) -> None:
             "each with a source drawn at its share, seeded by the simulation"
         ),
         "lora": adapter.lora_settings(args.series_bias, update),
-        **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
+        **bias_settings(
+            args.series_bias,
+            args.bias_lr,
+            args.bias_pairs,
+            args.bias_shared_layers,
+        ),
         **place_scale.settings(args.scale),
         **init_settings(args.init_adapter),
         "learning_rate": args.learning_rate,

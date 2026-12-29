@@ -70,8 +70,7 @@ def test_each_head_trains_one_value_from_every_layer(recompute):
 def test_the_settings_state_a_bias_per_head_shared_by_layers():
     got = stream.bias_settings(True, 1e-3, shared_layers=True)
     assert got["series_bias"]["per"] == (
-        "attention head, shared by every encoder layer, added to the group "
-        "mask"
+        "attention head, shared by every encoder layer, added to the group mask"
     )
     # A run per layer and head states what it always has, so it keeps its
     # hash.

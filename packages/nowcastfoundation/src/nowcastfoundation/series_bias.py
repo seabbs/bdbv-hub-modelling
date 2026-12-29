@@ -199,17 +199,17 @@ def pair_masks(
 def check_shape(shape: Sequence[int], layers: int, heads: int) -> None:
     """Refuse a bias shape that is no layout of a model's.
 
-    `[layers, heads]` is a value per layer and head; `[layers]` one per
-    layer, read by every head, as some saved adapters hold. The number
-    of dimensions tells them apart, whatever the model's layers and
-    heads.
+    `[layers, heads]` is a value per layer and head; `[1, heads]` one
+    per head, read by every layer; `[layers]` one per layer, read by
+    every head, as some saved adapters hold. The number of dimensions
+    tells the last apart, whatever the model's layers and heads.
 
     Raises
     ------
     ValueError
         If `shape` is neither.
     """
-    if tuple(shape) not in {(layers, heads), (layers,)}:
+    if tuple(shape) not in {(layers, heads), (1, heads), (layers,)}:
         raise ValueError(
             f"a series bias of shape {tuple(shape)} fits no layout of a "
             f"model with {layers} layers of {heads} heads"
@@ -235,8 +235,10 @@ def _bias_module(pairs: Sequence[str], shape: tuple[int, ...]) -> Any:
             """Return each pair's bias in layer `layer`.
 
             `[pairs, heads]`, or `[pairs]` for one value for every head.
+            A bias of one row (`[1, heads]`) is every layer's.
             """
-            return torch.stack([getattr(self, n)[layer] for n in self.pairs])
+            at = 0 if self.shape[0] == 1 else layer
+            return torch.stack([getattr(self, n)[at] for n in self.pairs])
 
     return SeriesBias()
 
