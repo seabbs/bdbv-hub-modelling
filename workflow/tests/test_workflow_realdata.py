@@ -213,6 +213,28 @@ def test_the_real_run_trains_after_the_run_its_series_come_from(tmp_path):
     assert all("run=nobiases" in j["wildcards"] for j in segments)
 
 
+@pytest.mark.parametrize("size", ["tiny", "mini"])
+def test_the_smaller_sizes_train_on_real_data_as_base_does(size):
+    # Each size's pair is base's: its own blocks, cut for its size, and
+    # its own simulation fine-tune as the start and the series.
+    _, found = _found()
+    main = f"{size}-finetuned"
+    raw, tuned = found[f"{size}-realdata"], found[f"{size}-realdata-finetuned"]
+    for run, base in ((raw, "realdata"), (tuned, "realdata-finetuned")):
+        assert run.real
+        assert run.size == size
+        assert run.ft["series_from"] == main
+        ft, there = run.ft, found[base].ft
+        differ = {k for k in {*ft, *there} if ft.get(k) != there.get(k)}
+        names = {"size", "note", "series_from", "start_from", "blocks_from"}
+        assert differ <= names
+    assert "start_from" not in raw.ft
+    assert tuned.ft["start_from"] == main
+    blocks = runs.real_blocks(raw, found)
+    assert runs.real_blocks(tuned, found) == blocks
+    assert blocks != runs.real_blocks(found["realdata"], found)
+
+
 def test_the_second_arm_differs_from_the_first_in_its_start_alone():
     # The real-data run from the fine-tuned model: the same settings but
     # where it starts, whose blocks it reads and its note.
