@@ -179,8 +179,8 @@ rule train_real:
             if input.get("prev")
             else ""
         ),
-        # Its passes aim at the series of the checkpoint `series_from`
-        # names (an input), which the trainer reads. Its start is the
+        # With `series_from` its passes aim at the series of the checkpoint it
+        # names (an input, read by the trainer). Its start is the
         # checkpoint the selection record of the run `start_from` names.
         options=lambda wc, input: runs.real_trainer_options(
             run_of(wc), input.get("series"), input.get("start")
