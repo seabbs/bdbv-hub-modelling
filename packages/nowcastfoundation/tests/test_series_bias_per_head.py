@@ -101,8 +101,24 @@ def test_a_first_step_moves_each_value_by_the_bias_rate():
         )
 
 
-def test_the_settings_state_a_bias_per_layer_and_head():
+@pytest.mark.parametrize("per_head", [False, True])
+def test_a_run_trains_one_value_a_layer_unless_it_asks_per_head(per_head):
+    model = tiny_model()
+    stream.attach_attention(model, True, per_head=per_head)
+    layers, heads = model.config.num_layers, model.config.num_heads
+    want = (layers, heads) if per_head else (layers,)
+    assert series_bias.model_shape(model) == want
+
+
+def test_the_settings_state_one_bias_a_layer():
     got = stream.bias_settings(True, 1e-3)
+    assert got["series_bias"]["per"] == (
+        "encoder layer, read by every attention head, added to the group mask"
+    )
+
+
+def test_the_settings_state_a_bias_per_layer_and_head():
+    got = stream.bias_settings(True, 1e-3, per_head=True)
     assert got["series_bias"]["per"] == (
         "encoder layer and attention head, added to the group mask"
     )
