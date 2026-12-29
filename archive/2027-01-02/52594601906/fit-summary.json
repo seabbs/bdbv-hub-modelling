@@ -1,0 +1,61 @@
+{
+  "applicable": true,
+  "bvd": {
+    "as_of": "2026-12-18",
+    "joint_max_rhat": 1.025,
+    "max_rhat": 1.1,
+    "skipped": [],
+    "tag": "results-3635",
+    "zones": 53
+  },
+  "chains": [
+    {
+      "chain": 0,
+      "divergences": 0,
+      "draws": 750,
+      "ebfmi": 1.4050784541298378,
+      "mean_accept": 0.9363784193992615,
+      "step_size": 0.015966221690177917,
+      "tree_depth_hits": 0,
+      "tree_depth_share": 0.0
+    },
+    {
+      "chain": 1,
+      "divergences": 0,
+      "draws": 750,
+      "ebfmi": 1.3613262663780628,
+      "mean_accept": 0.9386817216873169,
+      "step_size": 0.016408147290349007,
+      "tree_depth_hits": 0,
+      "tree_depth_share": 0.0
+    }
+  ],
+  "failures": [],
+  "families": [],
+  "headline": {
+    "divergent_fraction": 0.0,
+    "max_rhat": 1.0077780641675658,
+    "min_ess_bulk": 456.6127361338167,
+    "min_ess_tail": 495.0517904219637,
+    "n_divergent": 0.0,
+    "n_draws": 1500.0
+  },
+  "id": "bvd",
+  "status": "pass",
+  "thresholds": {
+    "fail": {
+      "divergent_fraction": 0.05,
+      "ess_bulk": 25,
+      "ess_tail": 25,
+      "rhat": 1.1
+    },
+    "warn": {
+      "divergent_fraction": 0.01,
+      "ess_bulk": 100,
+      "ess_tail": 100,
+      "rhat": 1.05
+    }
+  },
+  "warnings": [],
+  "worst": []
+}

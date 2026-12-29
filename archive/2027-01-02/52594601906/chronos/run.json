@@ -1,0 +1,16 @@
+{"candidate": "foundation", "kind": "direct", "label": "fine-tuned Chronos-3",
+ "store": {
+ "model": "foundation",
+ "origin": "2026-12-27",
+ "key": "45be613f4b50ee56",
+ "current_key": "45be613f4b50ee56",
+ "commit": "9ab8721529b1c4ba3aff9aea997cb741b4c75d4c",
+ "fitted_at": "2026-12-29T18:56:52+00:00",
+ "store_commit": "1cafa8efdf149233a4943d81fdb9055485935e42b4c7d1afa8d16fb52cb32f04"
+},
+ "checkpoint": {"tag": "foundation-hub-submission-2027-01-02", "hash": "slots-3865df1f1dcd", "size": "base", "sha256": {"adapter_config.json": "2fdec55a3cd40fdd41494793c8e80104344addbed1b64466e2f15728d80bf5f5", "adapter_model.safetensors": "428116d5d9822787f63ade995f22eb80daccd9333fb118e38d02595cc6d3a00c"}},
+ "copula_source": {"checkpoint": "foundation-hub-submission-2027-01-02", "vintage": "2026-12-27", "reference_date": "2027-01-02", "source": "store", "fit": {"rho": 0.02161115891281594, "s": 0.000147120807982933, "shrinkage_rho": 0.06839907031813124, "shrinkage_s": 0.4164848463263986, "n_origins": 8, "n_step_pairs": 134862, "n_series_pairs": 37940175}},
+ "model": "foundation",
+ "config": "foundation", "sampler": {},
+ "package_version": "0.1.0",
+ "as_of": "2026-12-27", "reference_date": "2027-01-02"}

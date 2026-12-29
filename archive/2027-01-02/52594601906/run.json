@@ -1,0 +1,16 @@
+{"candidate": "bvd", "kind": "main", "label": "BVDOutbreakSize-informed renewal model",
+ "store": {
+ "model": "renewalbvd",
+ "origin": "2026-12-27",
+ "key": "03becaa235a01944",
+ "current_key": "03becaa235a01944",
+ "commit": "9ab8721529b1c4ba3aff9aea997cb741b4c75d4c",
+ "fitted_at": "2026-12-28T22:37:15+00:00",
+ "store_commit": "1cafa8efdf149233a4943d81fdb9055485935e42b4c7d1afa8d16fb52cb32f04"
+},
+ "checkpoint": null,
+ "copula_source": null,
+ "model": "renewalbvd",
+ "config": "bvd", "sampler": {"chain_method": "parallel", "max_tree_depth": 10, "num_chains": 2, "num_samples": 1500, "num_warmup": 500, "seed": 1, "target_accept": 0.95, "thinning": 2},
+ "package_version": "0.1.0",
+ "as_of": "2026-12-27", "reference_date": "2027-01-02"}
