@@ -52,6 +52,8 @@ $defs:
       subset_seed: {type: integer}
       learning_rate: {type: number, exclusiveMinimum: 0}
       bias_lr: {type: number, exclusiveMinimum: 0}
+      delay_lr:
+        oneOf: [{type: "null"}, {type: number, exclusiveMinimum: 0}]
       batch_size:
         oneOf: [{const: auto}, {$ref: "#/$defs/positive"}]
       checkpoint_above:
