@@ -63,8 +63,9 @@ def test_validation_loss_with_a_zero_bias_is_the_base_model_s():
     block = padded(toy_block())
     model = tiny_model()
     series_bias.attach(model)
-    assert fs.validation_loss(model, [block], 100) == fs.validation_loss(
-        tiny_model(), [block], 100
+    # To rounding: the biased attention takes its own path at zero.
+    assert fs.validation_loss(model, [block], 100) == pytest.approx(
+        fs.validation_loss(tiny_model(), [block], 100), rel=1e-6
     )
 
 

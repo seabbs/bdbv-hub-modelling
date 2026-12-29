@@ -12,7 +12,7 @@ The biases nudge the group attention between kinds of row pair
 lag rows, either way round); `up`, a child's row reading its parent's;
 and `down`, the other way. Each is one learned value per layer and
 attention head, starting at zero and added to the group mask, so a model
-with them starts exactly as upstream's. Every other pair of a block
+with them starts as upstream's, to rounding. Every other pair of a block
 gets nothing added. They train beside the LoRA adapter as one of PEFT's
 `modules_to_save`, so they are saved in, and loaded from, the adapter's
 files, whose tensors' shape gives their layout (`check_shape`). A model
