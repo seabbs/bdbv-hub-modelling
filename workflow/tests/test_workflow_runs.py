@@ -94,6 +94,22 @@ def test_bias_pairs_without_the_bias_are_refused():
         runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
 
 
+def test_bias_shared_layers_without_the_bias_are_refused():
+    cfg = runs.load_config()
+    cfg["runs"] = {"x": {"series_bias": False, "bias_shared_layers": True}}
+    with pytest.raises(ValueError, match="bias_shared_layers"):
+        runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+
+
+def test_a_bias_shared_by_layers_is_passed_only_when_set():
+    on = runs.trainer_options(_run(series_bias=True, bias_shared_layers=True))
+    assert on == (
+        "--series-bias --bias-lr 0.001 --bias-shared-layers --size base"
+    )
+    off = runs.trainer_options(_run(series_bias=True, bias_shared_layers=False))
+    assert off == "--series-bias --bias-lr 0.001 --size base"
+
+
 def test_a_run_takes_the_finetune_defaults_and_its_overrides():
     cfg = runs.load_config()
     cfg["runs"] = {"x": {"prefixes": [100, 200], "outbreaks": 200}}

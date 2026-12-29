@@ -38,6 +38,7 @@ def _layouts(model):
     return {
         "layer": (layers,),
         "layer and head": (layers, heads),
+        "head": (1, heads),
     }
 
 
@@ -122,7 +123,7 @@ def _saved(folder, layout, layers=2):
     return peft_model
 
 
-@pytest.mark.parametrize("layout", ["layer", "layer and head"])
+@pytest.mark.parametrize("layout", ["layer", "layer and head", "head"])
 @pytest.mark.parametrize("layers", [2, 4])
 def test_a_saved_bias_loads_with_the_layout_it_holds(tmp_path, layout, layers):
     # At 4 there are as many layers as heads.
@@ -139,7 +140,7 @@ def test_a_saved_bias_loads_with_the_layout_it_holds(tmp_path, layout, layers):
 
 
 @pytest.mark.parametrize(
-    "shape", [(1, 4), (3, 4), (2, 1), (4, 2), (1,), (2, 4, 1)]
+    "shape", [(3, 4), (2, 1), (4, 2), (1,), (2, 4, 1)]
 )
 def test_a_bias_of_no_known_layout_is_refused(shape):
     model = tiny_model()
