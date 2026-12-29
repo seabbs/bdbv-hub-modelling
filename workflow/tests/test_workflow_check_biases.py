@@ -79,7 +79,9 @@ def _adapter(folder, values):
         ([[0.1, 0.1], [0.2, 0.2]], False),  # every head the same
         ([[0.1, 0.0], [0.3, 0.4]], False),  # one never moved
         ([[0.1, 0.2]], False),
-        ([0.1, 0.2], False),
+        ([0.1, 0.2], True),  # one value a layer
+        ([0.1, 0.1], False),  # every layer the same
+        ([0.1, 0.0], False),
     ],
 )
 def test_trained_biases_differ_between_layers_and_heads(
@@ -103,8 +105,10 @@ def test_the_check_trains_with_the_run_s_own_options(check, monkeypatch):
     assert options("finetuned", biases=False) == runs.trainer_options(
         found["nobiases"]
     )
-    assert options("finetuned", size="tiny") == runs.trainer_options(
-        found["tiny-finetuned"]
+    # The size alone changes: base has one bias a layer, tiny one a head.
+    tiny = runs.trainer_options(found["tiny-finetuned"])
+    assert options("finetuned", size="tiny") == tiny.replace(
+        " --bias-per-head", ""
     )
     given = runs.trainer_options
     monkeypatch.setattr(

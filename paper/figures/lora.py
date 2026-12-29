@@ -9,7 +9,7 @@ a 200 dpi `lora.png`, as `fig1_pipeline.py` does. Run from the repo root:
 A tree of Chronos-3's parts down to their weight matrices. Each matrix is
 frozen (grey). Those LoRA adapts (`finetune.adapter.LORA_TARGETS` and
 `FEED_FORWARD`) have the two thin matrices B and A beside them (blue),
-and group attention has the attention biases, a value per layer and head
+and group attention has the attention biases, a value per layer
 (`nowcastfoundation.series_bias`), in the colours of Figure 1.
 """
 

@@ -78,6 +78,7 @@ $defs:
       by_source_every: {$ref: "#/$defs/positive"}
       eval: {enum: [local, offload]}
       series_bias: {type: boolean}
+      bias_per_head: {type: boolean}
       # The Chronos-3 size (flowlib.runs.SIZES); MODEL_SIZE in
       # config/local.env sets it on one machine.
       size: {enum: [tiny, mini, small, base, large]}
@@ -218,6 +219,7 @@ properties:
           - by_source_every
           - eval
           - series_bias
+          - bias_per_head
           - layout
           - real_training
           - data

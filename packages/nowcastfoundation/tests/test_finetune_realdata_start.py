@@ -76,7 +76,7 @@ def _finetuned(run, best=200):
     """Write a run of two checkpoints that reports n`best`."""
     for n in (100, 200):
         model = tiny_model(aggregation=True)
-        series_bias.attach(model)
+        series_bias.attach(model, shape=(model.config.num_layers,))
         model = get_peft_model(model, adapter.lora_config(True))
         torch.manual_seed(n)
         with torch.no_grad():

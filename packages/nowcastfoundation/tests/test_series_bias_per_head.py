@@ -164,16 +164,6 @@ def test_a_bias_of_no_known_layout_is_refused(shape):
         series_bias.attach(model, shape=shape)
 
 
-def test_the_trainer_attaches_a_bias_per_layer_and_head():
-    model = tiny_model()
-    stream.attach_attention(model, True)
-    config = model.config
-    assert series_bias.model_shape(model) == (
-        config.num_layers,
-        config.num_heads,
-    )
-
-
 @pytest.mark.parametrize("layers", [2, 4])
 def test_a_run_never_continues_another_layout(tmp_path, layers):
     from peft import get_peft_model_state_dict

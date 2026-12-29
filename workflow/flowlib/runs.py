@@ -185,7 +185,7 @@ def _check_real(run: Run, found: Mapping[str, Run]) -> None:
             "blocks_from names a run on real data that cuts its own"
         )
     for other, keys in (
-        (start, ("size", "series_bias", *UPDATE)),
+        (start, ("size", "series_bias", "bias_per_head", *UPDATE)),
         (blocks, ("size", "block_limit")),
     ):
         differ = [
@@ -344,6 +344,17 @@ def validation_split() -> int:
     return int(raw["validation_dates"])
 
 
+def bias_option(f: Mapping[str, Any]) -> str:
+    """Return a recipe's attention biases: their rate, and layout if per head.
+
+    Nothing for a run with no biases.
+    """
+    if not f["series_bias"]:
+        return ""
+    per_head = " --bias-per-head" if f.get("bias_per_head") else ""
+    return f"--series-bias --bias-lr {f['bias_lr']}{per_head}"
+
+
 def precision_option(f: Mapping[str, Any]) -> str:
     """Return a recipe's `--precision`, only when it is not fp32.
 
@@ -370,7 +381,7 @@ def real_trainer_options(
     """
     f = run.ft
     dates = validation_split()
-    bias = f"--series-bias --bias-lr {f['bias_lr']}" if f["series_bias"] else ""
+    bias = bias_option(f)
     prefixes = " ".join(str(p) for p in f["prefixes"])
     return " ".join(
         a
@@ -412,7 +423,7 @@ def trainer_options(run: Run) -> str:
         bias = " ".join(
             a
             for a in (
-                f"--series-bias --bias-lr {f['bias_lr']}",
+                bias_option(f),
                 option("--bias-pairs", " ".join(pairs) if pairs else None),
             )
             if a

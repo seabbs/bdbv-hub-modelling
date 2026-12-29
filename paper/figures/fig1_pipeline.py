@@ -823,7 +823,7 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(
         xc,
         fy + 24,
-        ["one bias per relation,", "layer and head"],
+        ["one bias per relation,", "and per layer"],
         size=SMALL - 1,
         anchor="middle",
         fill=MUTED,

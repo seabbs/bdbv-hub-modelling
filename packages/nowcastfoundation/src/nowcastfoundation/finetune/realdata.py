@@ -358,6 +358,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--validation-dates", type=int, default=7)
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
+    parser.add_argument("--bias-per-head", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
     # What trains: LoRA's rank, alpha and layers, or every weight
     # (`adapter.Update`).
@@ -465,7 +466,9 @@ def main() -> None:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
     pretrained = adapter.load_base(device, args.size)
-    fs.attach_attention(pretrained, args.series_bias)
+    fs.attach_attention(
+        pretrained, args.series_bias, per_head=args.bias_per_head
+    )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
         pretrained,
@@ -537,7 +540,9 @@ def main() -> None:
         "validation_span": {"germany": list(span) if span else None},
         "masked_targets": {"germany": masked},
         "lora": adapter.lora_settings(args.series_bias, update),
-        **fs.bias_settings(args.series_bias, args.bias_lr),
+        **fs.bias_settings(
+            args.series_bias, args.bias_lr, per_head=args.bias_per_head
+        ),
         **place_scale.settings(args.scale),
         **fs.precision_settings(precision),
         "learning_rate": args.learning_rate,
