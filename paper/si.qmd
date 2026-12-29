@@ -563,6 +563,8 @@ The adapter and the attention biases started as those of the synthetic reporting
 The real-data training was identical: the same blocks, validation dates, number of passes, learning rates, random seed and choice of the reported checkpoint.
 This model therefore had more training in total, as it had also had the simulation training.
 
+We repeated both fine-tunes with Chronos-3 tiny and mini, each on blocks cut for its size and, for the second, from that size's own simulation fine-tune.
+
 ### Baselines
 
 We nowcast the most recent weeks by estimating the reporting delay from past releases, and then forecast each nowcast draw forward with a random walk on the log scale.

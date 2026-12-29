@@ -312,17 +312,67 @@ runs:
   mini-finetuned:
     size: mini
     note: "8,000 simulations, 48 cuts, mini"
+  # `realdata` and `realdata-finetuned` on the smaller sizes: each size
+  # cuts its own blocks and starts from its own simulation fine-tune.
+  tiny-realdata:
+    size: tiny
+    data: real
+    prefixes: [125, 250, 500, 1000]
+    series_from: tiny-finetuned
+    max_passes: 20
+    eval: local
+    note: >-
+      real data alone, German development half, BDBV releases and Sierra
+      Leone line list, tiny
+  tiny-realdata-finetuned:
+    size: tiny
+    data: real
+    prefixes: [125, 250, 500, 1000]
+    series_from: tiny-finetuned
+    start_from: tiny-finetuned
+    blocks_from: tiny-realdata
+    max_passes: 20
+    eval: local
+    note: >-
+      real data from the tiny fine-tuned model, German development half,
+      BDBV releases and Sierra Leone line list
+  mini-realdata:
+    size: mini
+    data: real
+    prefixes: [125, 250, 500, 1000]
+    series_from: mini-finetuned
+    max_passes: 20
+    eval: local
+    note: >-
+      real data alone, German development half, BDBV releases and Sierra
+      Leone line list, mini
+  mini-realdata-finetuned:
+    size: mini
+    data: real
+    prefixes: [125, 250, 500, 1000]
+    series_from: mini-finetuned
+    start_from: mini-finetuned
+    blocks_from: mini-realdata
+    max_passes: 20
+    eval: local
+    note: >-
+      real data from the mini fine-tuned model, German development half,
+      BDBV releases and Sierra Leone line list
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order, each after the one before it trains to its end: by speed, so
-# the fallback checkpoint comes first, then the real-data runs. With two
-# at once, realdata follows nobiases, and realdata-finetuned the
-# fine-tuned model it starts from. A run's saved segments are not trained again.
+# the fallback checkpoint comes first and base, the slowest, near the
+# end. With two at once, realdata trains beside base, and
+# realdata-finetuned after base, which it starts from. A run's saved segments are not trained again.
 train_runs:
   - tiny-finetuned
   - mini-finetuned
   - nobiases
+  - tiny-realdata
+  - tiny-realdata-finetuned
+  - mini-realdata
+  - mini-realdata-finetuned
   - finetuned
   - realdata
   - realdata-finetuned
@@ -457,6 +507,10 @@ dashboard:
     nobiases: Base, no biases
     tiny-finetuned: Tiny
     mini-finetuned: Mini
+    tiny-realdata: Tiny, real data
+    tiny-realdata-finetuned: Tiny, synthetic then real data
+    mini-realdata: Mini, real data
+    mini-realdata-finetuned: Mini, synthetic then real data
     realdata: Base, real data
     realdata-finetuned: Base, synthetic then real data
   # The selector's buttons, each a set of runs in this order. Every run
@@ -464,12 +518,22 @@ dashboard:
   run_presets:
     All sizes: [tiny-finetuned, mini-finetuned, finetuned]
     Base and its variants: [finetuned, nobiases, realdata, realdata-finetuned]
-    Trained on real data: [realdata, realdata-finetuned]
+    Trained on real data:
+      - tiny-realdata
+      - tiny-realdata-finetuned
+      - mini-realdata
+      - mini-realdata-finetuned
+      - realdata
+      - realdata-finetuned
     All runs:
       - tiny-finetuned
       - mini-finetuned
       - finetuned
       - nobiases
+      - tiny-realdata
+      - tiny-realdata-finetuned
+      - mini-realdata
+      - mini-realdata-finetuned
       - realdata
       - realdata-finetuned
   # Reference series, matched on rows by model and checkpoint; --ref adds
