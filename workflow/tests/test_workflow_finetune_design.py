@@ -68,7 +68,6 @@ def test_a_size_run_changes_only_the_size_and_its_note(size):
     # The same budget, checkpoints and schedule as the fine-tuned model.
     assert CONFIG["runs"][f"{size}-finetuned"] == {
         "size": size,
-        "bias_per_head": True,
         "note": f"{DESIGN['note']}, {size}",
     }
 

@@ -105,10 +105,8 @@ def test_the_check_trains_with_the_run_s_own_options(check, monkeypatch):
     assert options("finetuned", biases=False) == runs.trainer_options(
         found["nobiases"]
     )
-    # The size alone changes: base has one bias a layer, tiny one a head.
-    tiny = runs.trainer_options(found["tiny-finetuned"])
-    assert options("finetuned", size="tiny") == tiny.replace(
-        " --bias-per-head", ""
+    assert options("finetuned", size="tiny") == runs.trainer_options(
+        found["tiny-finetuned"]
     )
     given = runs.trainer_options
     monkeypatch.setattr(
