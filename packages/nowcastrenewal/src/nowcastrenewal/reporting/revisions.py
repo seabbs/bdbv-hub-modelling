@@ -28,6 +28,11 @@ lasts a drawn number of days, so it is tied to no weekday; a segment
 longer than the series runs to its end. The reports made on day $r$ are
 in error, or moved, `level[g, r]` times as often (`quality`).
 
+One-off corrections (`OneOffs`) are single releases: on one day a place
+withdraws cases in error it reported over the weeks before, then goes on
+as usual. The errors are Poisson at a rate that makes the withdrawal a
+drawn share of a week's reports.
+
 Over-reporting bursts (`OverReportingBursts`) are short and large: for a
 few reference days in one stratum, the first report is $m$ times the
 day's final count, the excess, Poisson($m Y_{g,t} - y_{g,t,d^*}$) with
@@ -40,13 +45,14 @@ reference day and report day, `(G, T, T)`: they leave the delay window,
 so they are not a `(G, T, D)` triangle.
 
 The draws are numpyro sites, `"{name}::errors"`, `"{name}::moved"`,
-`"{name}::later"` (direction, 0 earlier, 1 later) and `"{name}::extra"`.
+`"{name}::later"` (direction, 0 earlier, 1 later), `"{name}::extra"` and,
+with one-off corrections, `"{name}::one_offs"`.
 PyRenew has no revision process, so this is our own `RandomVariable`.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -57,7 +63,14 @@ from jax import Array
 from jax.typing import ArrayLike
 from pyrenew.metaclass import RandomVariable
 
-__all__ = ["OverReportingBursts", "Revisions", "revise", "withdrawal_rates"]
+__all__ = [
+    "OneOffs",
+    "OverReportingBursts",
+    "Revisions",
+    "one_offs",
+    "revise",
+    "withdrawal_rates",
+]
 
 MOST_MOVED = 0.9
 """The largest share of a day's reports filed under a nearby day."""
@@ -99,6 +112,55 @@ def withdrawal_rates(frame: Any, share: Any, at: Any, span: Any) -> np.ndarray:
     return np.where(on, rate[:, None], 0.0)
 
 
+class OneOffs(NamedTuple):
+    """One-off corrections by stratum and day a report was made, `(G, T)`."""
+
+    rate: np.ndarray
+    """The errors per report made that day; 0 outside a one-off's weeks."""
+    due: np.ndarray
+    """The day those errors are withdrawn."""
+
+
+MOST_ONE_OFF = 0.5
+"""The most errors per report before a one-off correction."""
+
+
+def one_offs(
+    frame: Any, places: Any, day: Any, back: Any, size: Any
+) -> OneOffs:
+    """Return the errors that each one-off correction withdraws.
+
+    A one-off on day $r$ withdraws, in every stratum of its place, errors
+    in the reports made over the `back` days before it. Their rate is
+    `size * 7 / back`, so the withdrawal is about `size` of a week's
+    reports. One on or past the last observed day has no effect. Where two
+    of a place overlap, a day's errors go with the earlier correction.
+
+    Parameters
+    ----------
+    frame : object
+        The triangle's frame (`effects.ReferenceFrame`).
+    places : sequence of int
+        Each one-off's place, as in `frame.place`.
+    day, back : sequence of int
+        Each one-off's day and how many days of reports it corrects.
+    size : sequence of float
+        Each one-off's size over a week's reports.
+    """
+    G, T = len(frame.place), len(frame.dates)
+    rate, due = np.zeros((G, T)), np.zeros((G, T), dtype=int)
+    each = zip(day, places, back, size, strict=True)
+    for r, place, b, x in sorted(each):
+        if r >= frame.observed - 1:
+            continue
+        on = np.zeros((G, T), dtype=bool)
+        on[np.asarray(frame.place) == place, max(0, r - b) : r] = True
+        on &= rate == 0
+        rate[on] = min(x * 7 / b, MOST_ONE_OFF)
+        due[on] = r
+    return OneOffs(rate, due)
+
+
 def revise(
     counts: ArrayLike,
     errors: ArrayLike,
@@ -109,6 +171,8 @@ def revise(
     bursts: ArrayLike | None = None,
     reports: ArrayLike | None = None,
     cleans: ArrayLike | None = None,
+    one_off: ArrayLike | None = None,
+    due: ArrayLike | None = None,
 ) -> Array:
     """Return the revised counts by reference and report day.
 
@@ -137,6 +201,10 @@ def revise(
         1 on the days of a clean, by stratum and day, at least `n_days`
         long. A correction waits for the next clean after its report,
         while there is one.
+    one_off, due : array_like, optional
+        Each cell's cases in error withdrawn by a one-off correction,
+        `(G, T, D)`, and the day that is, by stratum and day of report,
+        `(G, T)` (`OneOffs`); the next report day if it is not one.
 
     Returns
     -------
@@ -165,6 +233,13 @@ def revise(
         return jnp.where(inside, jnp.asarray(x), 0)
 
     err, mv = on(errors), on(moved)
+    single: tuple[tuple[Array, Array, Array], ...] = ()
+    if one_off is not None:
+        at = jnp.minimum(jnp.asarray(due)[g, rr], last)
+        if reports is not None:
+            at = _next_report_day(jnp.asarray(reports), last)[g, at]
+        wrong = on(one_off)
+        single = ((t, rr, wrong), (t, at, -wrong))
     out = jnp.zeros((G, T, T), dtype=jnp.result_type(y, err, float))
     if bursts is not None:
         out = out.at[g, t, rr].add(on(bursts))
@@ -176,6 +251,7 @@ def revise(
         (to, rr, mv),
         (t, later, mv),
         (to, later, -mv),
+        *single,
     ):
         out = out.at[g, ref, rep].add(x)
     return out
@@ -219,6 +295,8 @@ class Revisions(RandomVariable):
         or moved, by stratum and day, `(G, T)` (`quality`); 1 if None.
     cleans : array_like, optional
         Days of a clean by stratum and day (`revise`).
+    single : OneOffs, optional
+        One-off corrections (`one_offs`).
     """
 
     def __init__(
@@ -231,12 +309,14 @@ class Revisions(RandomVariable):
         reports: ArrayLike | None = None,
         level: ArrayLike | None = None,
         cleans: ArrayLike | None = None,
+        single: OneOffs | None = None,
     ) -> None:
         super().__init__(name=name)
         self.n_days = n_days
         self.reports = None if reports is None else np.asarray(reports)
         self.level = None if level is None else np.asarray(level, dtype=float)
         self.cleans = None if cleans is None else np.asarray(cleans)
+        self.single = single
         over = np.asarray(over, dtype=float)
         self.over = over if over.ndim == 2 else np.atleast_1d(over)
         self.move = np.atleast_1d(np.asarray(move, dtype=float))
@@ -274,9 +354,9 @@ class Revisions(RandomVariable):
             over = jnp.broadcast_to(jnp.asarray(self.over), (G,))
             over = over[:, None, None]
         move = jnp.broadcast_to(jnp.asarray(self.move), (G,))[:, None, None]
+        T, D = y.shape[1:]
+        made = np.minimum(np.arange(T)[:, None] + np.arange(D), T - 1)
         if self.level is not None:
-            T, D = y.shape[1:]
-            made = np.minimum(np.arange(T)[:, None] + np.arange(D), T - 1)
             level = jnp.asarray(self.level[:, made])
             over = over * level
             move = jnp.minimum(move * level, MOST_MOVED)
@@ -293,6 +373,13 @@ class Revisions(RandomVariable):
         )
         shift = (2 * direction - 1) * (1 + extra)
         keep = jnp.broadcast_to(jnp.asarray(self.keep), (G,))
+        wrong = due = None
+        if self.single is not None:
+            due = self.single.due
+            rate = jnp.asarray(self.single.rate[:, made])
+            wrong = numpyro.sample(
+                f"{self.name}::one_offs", dist.Poisson(rate * y)
+            )
         out = revise(
             y,
             errors,
@@ -303,6 +390,8 @@ class Revisions(RandomVariable):
             bursts,
             self.reports,
             self.cleans,
+            wrong,
+            due,
         )
         numpyro.deterministic(f"{self.name}::counts", out)
         return out

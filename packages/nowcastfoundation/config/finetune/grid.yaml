@@ -68,6 +68,11 @@ counts:
   burst_strata: {base: 1, mean: 0.5}
   bursts_per_stratum: {base: 1, mean: 1}
   cleans: {base: 1, mean: 0.5}
+  one_off_places: {base: 1, mean: 0.5}
+  one_offs_per_place: {base: 1, mean: 0.7}
+  one_off_back: {base: 7, mean: 14}
+  spread_places: {base: 1, mean: 0.5}
+  spread_days: {base: 3, mean: 14}
   burst_days: {base: 2, mean: 5}
   burst_keep_days: {base: 1, mean: 2}
   active_places: {base: 1, mean: 1}
@@ -127,6 +132,8 @@ factor_layers:
   delay_change_switch: delays
   delay_counts: delays
   bursts: reporting
+  one_offs: reporting
+  problem_spread: strata
   quality_change_strata: strata
   correction_release: reporting
   ascertainment_change_strata: strata
@@ -319,8 +326,8 @@ factors:
   revisions:
     'no': 17
     'yes': 3
-  # Over-reporting withdrawn later: none in half of sims; in the other
-  # half each stratum withdraws a share of its first reports
+  # Over-reporting withdrawn later: none in three quarters of sims; in
+  # the other quarter each stratum withdraws a share of its first reports
   # (`withdraw_share`, mostly a few percent, tens of percent in few) over
   # a segment of its observed days whose length (a share of them) and
   # place are drawn (`withdraw_span`, `withdraw_at`), so it is tied to no
@@ -331,7 +338,7 @@ factors:
   # 27% overall and 22-51% a week for five weeks; BDBV's vintages
   # withdraw 0.5-2.5% in its main provinces (7.8% in one small one).
   withdrawals:
-    none: 1
+    none: 3
     some: 1
   observation_strata:
     shared: 1
@@ -396,15 +403,28 @@ factors:
     shared: 1
     strata: 1
     strata_time: 1
-  # Short over-reporting bursts in 5% of sims, as Bremen's in January
+  # Short over-reporting bursts in 10% of sims, as Bremen's in January
   # 2022: for a few days to two weeks of reference dates in one stratum
   # (sometimes more, and often more than one burst each), the first report
-  # is 1.5 to 7 times the final count and the excess is withdrawn 1 to 7 days later. The
-  # sustained withdrawals (`withdrawals`) and the revisions (`revisions`)
-  # are separate; bursts add the short, large first reports they lack.
+  # is 1.5 to 7 times the final count and the excess is withdrawn 1 to 7
+  # days later. The sustained withdrawals (`withdrawals`) and the
+  # revisions (`revisions`) are separate; bursts add the short, large
+  # first reports they lack.
   bursts:
-    none: 19
+    none: 9
     'yes': 1
+  # One-off corrections in 15% of sims, as most of the German states'
+  # large ones: in one release a place withdraws errors it reported over
+  # the weeks before, then goes on as usual. A place with one often has
+  # another.
+  one_offs:
+    none: 17
+    'yes': 3
+  # Whether a burst or a one-off is sometimes followed by one in a linked
+  # place in the weeks after, in a third of the sims with either.
+  problem_spread:
+    none: 2
+    linked: 1
   # Reporting quality: how strata's changes in the chance of a correction
   # (`temporal`, quality) relate. It moves the withdrawals, the revisions
   # and the bursts together, so a system with many corrections lately is
@@ -417,9 +437,9 @@ factors:
   # When corrections are released: each on its own, days after its report
   # (`revise_keep`), or in cleans, single releases that correct every past
   # day in every stratum at once, as BDBV's of 15 November 2026. In a
-  # fifth of sims, those with withdrawals or revisions.
+  # third of sims, those with withdrawals or revisions.
   correction_release:
-    own: 4
+    own: 2
     cleans: 1
   # How strata's ascertainment and infection-to-reference delay changes
   # relate, as for the delay change.
@@ -1117,6 +1137,20 @@ distributions:
     sdlog: 0.4
     layer: reporting
     why: a periodic change of about x1.3 to x2.6 (5-95%) in the chance of a correction
+  one_off_at:
+    dist: beta
+    a: 1.2
+    b: 1.2
+    lower: 0.05
+    upper: 0.98
+    layer: reporting
+    why: one-off corrections anywhere but the first days
+  one_off_size:
+    dist: lognormal
+    median: 0.2
+    sdlog: 0.6
+    layer: reporting
+    why: a one-off withdraws about 7 to 54% of a week's reports (5-95%), as the German states' large ones
   clean_at:
     dist: beta
     a: 1.5

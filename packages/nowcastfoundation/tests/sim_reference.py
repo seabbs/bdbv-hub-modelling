@@ -22,7 +22,7 @@ from pathlib import Path
 # `delay_change`, `quality_change`), by a greedy cover of seeds 100 to
 # 3099 at the grid of 2026-12-30. A simulation whose first design gives no
 # cases draws another, so the cover is of the first draws.
-SEEDS = (1578, 1346, 428, 943, 1897, 241, 272, 119, 115)
+SEEDS = (1578, 1882, 2495, 3034, 2045, 977, 101, 212, 252)
 WEEKS = 8
 
 VOLATILE = ("seconds", "host")

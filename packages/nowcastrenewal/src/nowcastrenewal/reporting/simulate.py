@@ -41,8 +41,18 @@ from .effects import ReferenceFrame, weekday_profile
 from .expectation import ReportingExpectation
 from .observation import OBSERVATION, nb1_scale
 from .parameters import reporting_delay_parameters
-from .quality import ReportingQuality, burst_days, reporting_quality
-from .revisions import OverReportingBursts, Revisions, withdrawal_rates
+from .quality import (
+    ReportingQuality,
+    burst_days,
+    following,
+    reporting_quality,
+)
+from .revisions import (
+    OverReportingBursts,
+    Revisions,
+    one_offs,
+    withdrawal_rates,
+)
 
 __all__ = [
     "BURSTS",
@@ -219,10 +229,11 @@ def reporting_model(
 
 
 def revising(design: Mapping[str, Any]) -> bool:
-    """Whether reports are revised: `revisions` or `withdrawals`."""
+    """Whether reports are revised: any of the three factors."""
     return bool(
         design["revisions"] == "yes"
         or design.get("withdrawals", "none") == "some"
+        or design.get("one_offs", "none") == "yes"
     )
 
 
@@ -454,23 +465,23 @@ def over_reporting_bursts(
     excess stands are design-time draws; each burst's place and size
     (`burst_at`, `burst_mult`) are sampled. Where the reporting quality
     changes, a burst's place is where its draw (`burst_rank`, as
-    `burst_at`) falls in its stratum's level (`quality.burst_days`). None
-    if no stratum bursts.
+    `burst_at`) falls in its stratum's level (`quality.burst_days`). A
+    burst that follows one in a linked place (`burst_source`) starts
+    `burst_lag` days after it. None if no stratum bursts.
     """
     n = len(np.atleast_1d(values.get("burst_strata") or []))
     if not n:
         return None
     p = Parameters(grid)
-    if quality is None:
-        at = p("burst_at", n).tolist()
-    else:
-        rank = p("burst_at", n, site="burst_rank")
-        at = p.record(
-            "burst_at",
-            burst_days(
-                quality.level, values["burst_strata"], rank, frame.observed
-            ),
-        )
+    at = _problem_days(
+        p,
+        "burst",
+        values["burst_strata"],
+        values.get("burst_source") or [-1] * n,
+        values.get("burst_lag") or [0] * n,
+        frame,
+        quality,
+    )
     v = {
         "burst_at": at,
         "burst_mult": p("burst_mult", n).tolist(),
@@ -486,6 +497,35 @@ def over_reporting_bursts(
     )
     bursts.values = v
     return bursts
+
+
+def _problem_days(
+    p: Parameters,
+    kind: str,
+    strata: Any,
+    source: Any,
+    lag: Any,
+    frame: ReferenceFrame,
+    quality: ReportingQuality | None,
+) -> list[float]:
+    """Sample when each burst or one-off is, a share of the observed days.
+
+    With reporting quality the draw is `<kind>_rank`, where in the
+    stratum's level it falls (`burst_days`); those that follow another
+    start after it (`following`).
+    """
+    n = len(strata)
+    own = quality is None and all(s < 0 for s in source)
+    key = f"{kind}_at"
+    drawn = p(key, n, site=key if own else f"{kind}_rank")
+    at: list[float] = drawn.tolist()
+    if quality is not None:
+        at = burst_days(quality.level, strata, drawn, frame.observed)
+    if own:
+        return at
+    at = following(at, source, lag, frame.observed)
+    p.record(key, at)
+    return at
 
 
 BURSTS: Registry[OverReportingBursts | None] = Registry(
@@ -515,6 +555,8 @@ def report_revisions(
     place and span (`withdraw_at`, `withdraw_span`, one for all strata if
     they share their settings, else each its own) are sampled. With
     `correction_release` `cleans`, so is each clean's day (`clean_at`).
+    With `one_offs`, so are each one-off correction's day and size
+    (`one_off_at`, `one_off_size`).
     """
     if not revising(design):
         return None
@@ -554,6 +596,27 @@ def report_revisions(
     if n_cleans:
         v["clean_at"] = p("clean_at", n_cleans).tolist()
         cleans = _clean_days(v["clean_at"], frame, reports)
+    single = None
+    places = values.get("one_off_places") or []
+    if places:
+        first = [int(np.argmax(frame.place == q)) + 1 for q in places]
+        v["one_off_at"] = _problem_days(
+            p,
+            "one_off",
+            first,
+            values["one_off_source"],
+            values["one_off_lag"],
+            frame,
+            quality,
+        )
+        v["one_off_size"] = p("one_off_size", len(places)).tolist()
+        single = one_offs(
+            frame,
+            places,
+            [int(np.round(a * frame.observed)) for a in v["one_off_at"]],
+            values["one_off_back"],
+            v["one_off_size"],
+        )
     revisions = Revisions(
         name,
         over,
@@ -563,6 +626,7 @@ def report_revisions(
         reports=reports,
         level=None if quality is None else quality.level,
         cleans=cleans,
+        single=single,
     )
     revisions.values = v
     return revisions

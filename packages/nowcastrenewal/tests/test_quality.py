@@ -8,8 +8,12 @@ import pytest
 from numpyro import handlers
 
 from nowcastrenewal.reporting.effects import ReferenceFrame
-from nowcastrenewal.reporting.quality import ReportingQuality, burst_days
-from nowcastrenewal.reporting.revisions import Revisions, revise
+from nowcastrenewal.reporting.quality import (
+    ReportingQuality,
+    burst_days,
+    following,
+)
+from nowcastrenewal.reporting.revisions import Revisions, one_offs, revise
 
 G, T, D = 2, 60, 5
 
@@ -109,3 +113,30 @@ def test_a_clean_corrects_every_past_day_in_one_release() -> None:
     assert withdrawn[:30].sum() == 30
     assert all(withdrawn[t, t + 4] == 1 for t in range(30, 50))
     np.testing.assert_allclose(out.sum(axis=1), y[0].sum(axis=1))
+
+
+def test_a_one_off_corrects_one_place_in_one_release() -> None:
+    y = np.zeros((G, T, D))
+    y[:, : T - D] = 20.0
+    single = one_offs(_frame(), [1], [30], [14], [0.5])
+    rev = Revisions("revisions", 0.0, 0.0, 3.0, single=single)
+    with handlers.seed(rng_seed=0):
+        out = np.asarray(rev(counts=y))
+    withdrawn = np.where(out < 0, -out, 0).sum(axis=1)
+    assert withdrawn[0].sum() == 0
+    # About half a week's reports (100 a day), all on day 30.
+    assert withdrawn[1, 30] == pytest.approx(350, rel=0.2)
+    assert withdrawn[1].sum() == withdrawn[1, 30]
+    np.testing.assert_allclose(out.sum(axis=2), y.sum(axis=2))
+
+
+def test_overlapping_one_offs_and_one_past_the_end() -> None:
+    single = one_offs(_frame(), [0, 0, 1], [30, 25, 99], [14, 14, 9], [0.1] * 3)
+    np.testing.assert_array_equal(np.unique(single.due[0, 11:25]), [25])
+    np.testing.assert_array_equal(np.unique(single.due[0, 25:30]), [30])
+    assert single.rate[1].sum() == 0
+
+
+def test_a_problem_starts_after_the_one_it_follows() -> None:
+    at = following([0.2, 0.9, 0.5], [-1, 0, -1], [0, 30, 0], 100)
+    np.testing.assert_allclose(at, [0.2, 0.5, 0.5])

@@ -153,7 +153,7 @@ def test_delay_counts_slopes_take_either_sign(grid, sims):
 
 def test_bursts_are_rare_short_and_cluster_in_a_few_strata(grid, sims):
     with_bursts = [(d, v) for d, v in sims if d["bursts"] == "yes"]
-    assert abs(len(with_bursts) / len(sims) - 0.05) < 0.02
+    assert abs(len(with_bursts) / len(sims) - 0.1) < 0.02
     one = again = 0
     for d, v in sims:
         n = len(v["burst_strata"])
@@ -168,9 +168,13 @@ def test_bursts_are_rare_short_and_cluster_in_a_few_strata(grid, sims):
         assert all((s - 1) // n_a + 1 not in quiet for s in v["burst_strata"])
         assert all(1 <= k <= 7 for k in v["burst_keep"])
         assert all(k >= 2 for k in v["burst_days"])
-        strata = set(v["burst_strata"])
-        one += len(strata) == 1
-        again += n > len(strata)
+        own = [
+            s
+            for s, j in zip(v["burst_strata"], v["burst_source"], strict=True)
+            if j < 0
+        ]
+        one += len(set(own)) == 1
+        again += len(own) > len(set(own))
     # Mostly one stratum, and often more than one burst in it.
     assert one / len(with_bursts) > 0.5
     assert again / len(with_bursts) > 0.5
@@ -181,6 +185,43 @@ def test_bursts_are_rare_short_and_cluster_in_a_few_strata(grid, sims):
     lo, hi = np.quantile(mult, [0.05, 0.95])
     assert 1.3 < lo < 1.8
     assert 6 < hi < 8
+
+
+def test_problems_spread_to_other_places_with_cases_after_their_source(sims):
+    seen = 0
+    for d, v in sims:
+        n_a = d["n_ages"]
+        place = [(s - 1) // n_a + 1 for s in v["burst_strata"]]
+        for at, source, lag in (
+            (place, v["burst_source"], v["burst_lag"]),
+            (v["one_off_places"], v["one_off_source"], v["one_off_lag"]),
+        ):
+            assert len(at) == len(source) == len(lag)
+            for i, (s, days) in enumerate(zip(source, lag, strict=True)):
+                if s < 0:
+                    assert days == 0
+                    continue
+                seen += 1
+                assert d["problem_spread"] == "linked"
+                assert s < i
+                assert source[s] < 0
+                assert days >= 3
+                assert at[i] != at[s]
+                assert at[i] not in v["quiet_places"]
+        assert len(v["one_off_back"]) == len(v["one_off_places"])
+        assert bool(v["one_off_places"]) == (d["one_offs"] == "yes")
+    assert seen > 20
+
+
+def test_about_half_of_sims_have_no_corrections(sims):
+    none = [
+        d["withdrawals"] == "none"
+        and d["revisions"] == "no"
+        and d["bursts"] == "none"
+        and d["one_offs"] == "none"
+        for d, _ in sims
+    ]
+    assert 0.44 < np.mean(none) < 0.55
 
 
 def test_withdrawn_shares_are_beta_with_a_tail_of_sustained_rates(grid):

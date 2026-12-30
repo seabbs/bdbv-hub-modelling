@@ -291,17 +291,20 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Revisions are true of real data, so we apply them to the release triangle afterwards, in 15% of simulations.
   - In 5% of simulations reporting stops for good part way through.
   - Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.
-  - In half of simulations no reports are withdrawn.
-  - In the other half each stratum withdraws a share of its first reports over a segment of its observed reference dates, placed at a drawn point, so the segment is tied to no weekday.
+  - In three quarters of simulations no reports are withdrawn steadily.
+  - In the other quarter each stratum withdraws a share of its first reports over a segment of its observed reference dates, placed at a drawn point, so the segment is tied to no weekday.
   - The segment's length is a share of the observed dates drawn from a Beta(1, 0.35) distribution, with median 86%, over 90% in 45% of simulations and under 20% in 1 in 13.
   - The share withdrawn is drawn from a Beta(0.5, 12) distribution, with median 1.9% and above 30% in about 1 in 250 strata.
   - Most German states and age groups withdraw a few percent of their first reports over the development period (median 1.6%), as do the BDBV data (0.5% to 2.5% in the main provinces), but Bremen withdrew 22% to 51% each week for five weeks.
-  - In 5% of simulations there are short over-reporting bursts, in one stratum or a few and often more than one in each. A burst first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
+  - In 10% of simulations there are short over-reporting bursts, in one stratum or a few and often more than one in each. A burst first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
+  - In 15% of simulations there are one-off corrections, in one place or a few and often more than one in each.
+    In a single release the place withdraws errors reported over the weeks before, 7% to 54% of a week's reports (5% to 95%), as most of the German states' large corrections are.
+  - In a third of simulations a burst or a one-off correction is followed by one in one or more other places, a median of about two weeks later and three times as likely in a place of the same region.
   - The chance of a correction changes over calendar time by the shared menu (*Changes over time*) and is fixed in 28% of simulations.
-  - Withdrawals, revisions and bursts follow this one change together, so a system that has had many corrections lately is more likely to have more.
+  - Withdrawals, revisions, bursts and one-off corrections follow this one change together, so a system that has had many corrections lately is more likely to have more.
   - Strata share this change, mix it with their own or each follow their own, in a third of simulations each.
   - The segment of withdrawals is the same for every stratum where strata share their reporting settings, and otherwise each stratum's own.
-  - In a fifth of simulations corrections come in cleans, one or more releases that each correct every past day in every stratum at once, as the Ebola release of 15 November 2026 did.
+  - In a third of simulations withdrawals and revisions wait for a clean, one or more releases that each correct every past day in every stratum at once, as the Ebola release of 15 November 2026 did.
   - The mixture covers systems whose places are corrected on their own, as the German states are, systems corrected everywhere at once, as the Ebola provinces were, and systems between them or with no corrections.
   - Some cases are filed under a nearby reference day and moved later.
   - Corrections come on the system's next report day and can fall after the maximum reporting delay.

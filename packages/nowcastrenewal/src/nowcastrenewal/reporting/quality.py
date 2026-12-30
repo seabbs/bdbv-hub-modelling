@@ -31,7 +31,12 @@ from ..latent.parameters import span_weeks
 from .effects import ReferenceFrame, change_path
 from .structure import StructuredChange
 
-__all__ = ["ReportingQuality", "burst_days", "reporting_quality"]
+__all__ = [
+    "ReportingQuality",
+    "burst_days",
+    "following",
+    "reporting_quality",
+]
 
 
 def _kinds(change: str) -> tuple[str, ...]:
@@ -135,4 +140,26 @@ def burst_days(
         total = np.cumsum(level[int(s) - 1, :observed])
         day = int(np.searchsorted(total, float(u) * total[-1]))
         out.append(min(day, observed - 1) / observed)
+    return out
+
+
+def following(at: Any, source: Any, lag: Any, observed: int) -> list[float]:
+    """Return problems' starts, those that follow another moved after it.
+
+    Parameters
+    ----------
+    at : sequence of float
+        Each problem's own start, a share of the observed days.
+    source : sequence of int
+        The problem each follows, by position, itself an earlier one; -1
+        for a problem of its own.
+    lag : sequence of int
+        The days a problem starts after the one it follows.
+    observed : int
+        The observed days. A start past them never happens.
+    """
+    out = [float(a) for a in at]
+    for i, (s, days) in enumerate(zip(source, lag, strict=True)):
+        if s >= 0:
+            out[i] = out[s] + int(days) / observed
     return out

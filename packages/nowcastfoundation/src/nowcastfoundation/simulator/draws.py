@@ -356,6 +356,39 @@ def _sample(rng: np.random.Generator, x: Sequence[int], k: int) -> list[int]:
     return [int(x[i]) for i in rng.choice(len(x), k, replace=False)]
 
 
+SAME_REGION: Final = 3.0
+"""How many times as likely a problem spreads to a place of its region."""
+
+
+def _followers(
+    grid: Grid,
+    places: Sequence[int],
+    cases: Sequence[int],
+    region: Sequence[int],
+    rng: np.random.Generator,
+) -> list[tuple[int, int]]:
+    """Draw where problems spread: each one's source and its place.
+
+    The first problem of each place spreads to one or more other places
+    with cases, those of its region `SAME_REGION` times as likely.
+    """
+    out = []
+    for place in dict.fromkeys(places):
+        others = [p for p in cases if p != place]
+        if not others:
+            continue
+        w = np.array(
+            [
+                SAME_REGION if region[p - 1] == region[place - 1] else 1.0
+                for p in others
+            ]
+        )
+        k = min(len(others), draw_count(grid, "spread_places", rng))
+        to = rng.choice(len(others), k, replace=False, p=w / w.sum())
+        out += [(list(places).index(place), int(others[i])) for i in to]
+    return out
+
+
 def weekday_parts(grid: Grid, rng: np.random.Generator) -> list[dict[str, Any]]:
     """Draw a structured weekday pattern's parts and their days.
 
@@ -632,4 +665,38 @@ def draw_structure(
     v.update(_change_structure(grid, design, "quality", n_s, rng))
     cleans = design.get("correction_release", "own") == "cleans"
     v["n_cleans"] = int(dc("cleans")) if cleans else 0
+    # One-off corrections (`one_offs`): a few, usually one, places with
+    # cases, each with one or more.
+    hit: list[int] = []
+    if design.get("one_offs", "none") == "yes":
+        hit = _sample(rng, cases, min(len(cases), dc("one_off_places")))
+    per_place = dc("one_offs_per_place", len(hit))
+    v["one_off_places"] = [
+        p for p, k in zip(hit, per_place, strict=True) for _ in range(k)
+    ]
+    # Problems that spread (`problem_spread`): bursts and one-offs that
+    # follow another in a linked place, in the same stratum by age.
+    spread = design.get("problem_spread", "none") == "linked"
+    region = v["place_region"]
+
+    def spread_to(at: list[int]) -> tuple[list[int], list[int]]:
+        found = _followers(grid, at, cases, region, rng) if spread else []
+        return [s for s, _ in found], [p for _, p in found]
+
+    first = [(s - 1) // n_a + 1 for s in v["burst_strata"]]
+    source, to = spread_to(first)
+    v["burst_strata"] += [
+        (p - 1) * n_a + (v["burst_strata"][s] - 1) % n_a + 1
+        for s, p in zip(source, to, strict=True)
+    ]
+    v["burst_days"] += vec(dc("burst_days", len(to)))
+    v["burst_keep"] += vec(np.minimum(dc("burst_keep_days", len(to)), keep))
+    v["burst_source"] = [-1] * n_bursts + source
+    v["burst_lag"] = [0] * n_bursts + vec(dc("spread_days", len(to)))
+    n_own = len(v["one_off_places"])
+    source, to = spread_to(v["one_off_places"])
+    v["one_off_places"] += to
+    v["one_off_source"] = [-1] * n_own + source
+    v["one_off_lag"] = [0] * n_own + vec(dc("spread_days", len(to)))
+    v["one_off_back"] = vec(dc("one_off_back", n_own + len(to)))
     return v

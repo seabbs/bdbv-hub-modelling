@@ -974,6 +974,8 @@ LAYERS = [
             "revisions",
             "withdrawals",
             "correction_release",
+            "one_offs",
+            "problem_spread",
             "quality_change",
             "shocks",
             "bursts",

@@ -54,6 +54,8 @@ CELL = [
     "revisions",
     "withdrawals",
     "correction_release",
+    "one_offs",
+    "problem_spread",
     "quality_change",
     "quality_change_strata",
     "ascertainment_change",
