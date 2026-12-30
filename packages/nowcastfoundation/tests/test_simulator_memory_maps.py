@@ -48,7 +48,7 @@ def test_a_batch_checks_before_each_simulation(monkeypatch):
 
 
 class _Fake:
-    grid: dict = {}
+    grid = None
     seed = 1
     key = (1,)
 
