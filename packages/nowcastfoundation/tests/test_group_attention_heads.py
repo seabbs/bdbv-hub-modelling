@@ -119,18 +119,44 @@ def test_every_head_reads_one_mask_in_one_call(monkeypatch):
         assert mask.shape[1] == 1
 
 
-def test_places_are_numbered_within_their_block(monkeypatch):
-    # The queries widen by two columns a place of the largest block, not
-    # of every block in the pass.
+def _wanted(rows, ids):
+    """Return the columns the largest block needs, by its places."""
+    most = 0, 0
+    for g in set(ids):
+        place, parent = rows[0][ids == g], rows[1][ids == g]
+        parents = set(parent[parent >= 0]) & set(place)
+        several = {p for p in place if (place == p).sum() > 1}
+        got = len(parents | several), len(parents)
+        most = tuple(max(a, b) for a, b in zip(most, got, strict=True))
+    return max(most[0], 1) + max(most[1], 1)
+
+
+def test_columns_are_numbered_within_their_block(monkeypatch):
+    # The queries widen by the columns of the block that needs the most,
+    # not of every block in the pass.
     model = tiny_model()
     series_bias.attach(model)
     seen = _masks(monkeypatch)
     _step(model, train=False)
-    rows = two_block_rows()
     ids = ragged_inputs()["group_ids"].numpy()
-    most = max(len(set(rows[0][ids == g])) for g in set(ids))
+    want = _wanted(two_block_rows(), ids)
     extra = seen[0][0][-1] - model.config.d_kv
-    assert 2 * most + 1 <= extra < 2 * most + 1 + 8
+    assert want + 1 <= extra < want + 1 + 8
+
+
+def test_a_place_alone_and_without_children_has_no_column():
+    # A block of counts alone: one country, two regions, 40 leaves.
+    parent = [-1, 0, 0] + [1] * 20 + [2] * 20
+    n = len(parent)
+    rows = torch.stack([torch.arange(n), torch.tensor(parent)])
+    group = torch.ones(n, n, dtype=torch.bool)
+    columns = ga._PlaceColumns(rows, group).columns(torch.float32)
+    assert [c.shape for c in columns] == [(n, 3)] * 4
+    place, above, of, under = columns
+    names = ("up", "down")
+    want = series_bias.pair_masks(rows[0], rows[1], names)
+    torch.testing.assert_close(above @ place.T, want["up"].float())
+    torch.testing.assert_close(of @ under.T, want["down"].float())
 
 
 def test_autocast_keeps_the_result():

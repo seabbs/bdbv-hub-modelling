@@ -663,9 +663,9 @@ test = "packages/nowcastfoundation/tests/test_group_attention_heads.py::test_bia
 
 [equivalence.parts]
 "nowcastfoundation.group_attention:ALIGN" = ["", "26ce6c93da3d0688"]
-"nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "5d1ff6bae00592b0"]
-"nowcastfoundation.group_attention:_PlaceColumns" = ["", "1f5cdfe355c4cf44"]
-"nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "8ee577ee02a99eff"]
+"nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "c8e2aff9b9eb050f"]
+"nowcastfoundation.group_attention:_PlaceColumns" = ["", "3a19685786b35dda"]
+"nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "6a538a695fe09c49"]
 "nowcastfoundation.memory:HEAD_ELEMENTS" = ["9e8322c9d4e06d2e", ""]
 "nowcastfoundation.memory:heads_at_once" = ["051c901300e9a130", ""]
 
@@ -675,9 +675,9 @@ test = "packages/nowcastfoundation/tests/test_group_attention_heads.py::test_bia
 
 [equivalence.parts]
 "nowcastfoundation.group_attention:ALIGN" = ["", "26ce6c93da3d0688"]
-"nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "5d1ff6bae00592b0"]
-"nowcastfoundation.group_attention:_PlaceColumns" = ["", "1f5cdfe355c4cf44"]
-"nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "8ee577ee02a99eff"]
+"nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "c8e2aff9b9eb050f"]
+"nowcastfoundation.group_attention:_PlaceColumns" = ["", "3a19685786b35dda"]
+"nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "6a538a695fe09c49"]
 
 # The delay layer (`delay_layer`), which a run has only with `delay_lr`. A
 # run without one trains and forecasts bit for bit as it did. The entries

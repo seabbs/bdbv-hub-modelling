@@ -136,36 +136,56 @@ def group_mask(
 
 
 class _PlaceColumns:
-    """What every layer's biased attention shares, built once a pass.
+    """What every layer's biased attention shares, built once a pass."""
 
-    Places are numbered within their block, so the columns are as many
-    as the largest block's places.
-    """
-
-    def __init__(self, rows: Any, group: Any, attention_mask: Any) -> None:
+    def __init__(self, rows: Any, group: Any) -> None:
         self.rows, self.group = rows, group
-        self.attention_mask = attention_mask
-        self._columns: dict[Any, tuple[Any, Any]] = {}
+        self._columns: dict[Any, tuple[Any, Any, Any, Any]] = {}
         self._masks: dict[Any, Any] = {}
 
-    def columns(self, dtype: Any) -> tuple[Any, Any]:
-        """Return each row's place and its place's parent, one-hot."""
+    def _one_hot(self, kept: Any, block: Any, of: Any, dtype: Any) -> Any:
+        """Return each row's column of place `of`, for the places `kept`.
+
+        `block` is each place's. Columns are numbered within a block, so
+        there are as many as the most `kept` of one block. A row whose
+        place is not kept, or is -1, has none.
+        """
         import torch
         from torch.nn.functional import one_hot
+
+        at = kept.cumsum(0) - 1
+        first = torch.full((len(self.group),), len(kept), device=kept.device)
+        first = first.scatter_reduce(0, block[kept], at[kept], "amin")
+        at = torch.where(kept, at - first[block], 0)
+        width = int(at.max()) + 1
+        has = (of >= 0) & kept[of.clamp(min=0)]
+        found = one_hot(torch.where(has, at[of.clamp(min=0)], 0), width)
+        return (found * has[:, None]).to(dtype)
+
+    def columns(self, dtype: Any) -> tuple[Any, Any, Any, Any]:
+        """Return each row's place and its place's parent, one-hot, twice.
+
+        First over the places with more than one row or with children,
+        which a row can be biased towards, then over those with children
+        alone, whose own rows read their children's.
+        """
+        import torch
 
         if dtype not in self._columns:
             device = self.group.device
             place, parent = (r.to(device) for r in self.rows[:2])
+            n = int(place.max()) + 1
+            count = torch.bincount(place, minlength=n)
+            parents = torch.bincount(parent[parent >= 0], minlength=n)[:n] > 0
+            parents &= count > 0
             block = self.group.to(torch.uint8).argmax(1)  # its first row
-            first = torch.full_like(place, int(place.max()) + 1)
-            first = first.scatter_reduce(0, block, place, "amin")[block]
-            at = place - first
-            width = int(at.max()) + 1
-            has = parent >= 0
-            up = one_hot(torch.where(has, parent - first, 0), width)
+            block = torch.zeros_like(count).scatter(0, place, block)
+            read = (count > 1) | parents
             self._columns[dtype] = (
-                one_hot(at, width).to(dtype),
-                (up * has[:, None]).to(dtype),
+                self._one_hot(read, block, place, dtype),
+                self._one_hot(read, block, parent, dtype),
+                self._one_hot(parents, block, place, dtype),
+                self._one_hot(parents, block, parent, dtype),
             )
         return self._columns[dtype]
 
@@ -193,11 +213,12 @@ class HeadMask:
 
     It stands for the `(time, heads, rows, rows)` tensor `dense` returns
     in upstream's attention, which passes it on to PyTorch's scaled dot
-    product attention. There each key gains a column per place of its
-    block, set at the row's place, and one per place set at its parent.
-    Each query holds the head's biases in the same columns, so their
-    product adds each pair's bias to its score and every head reads one
-    mask of the keys it may see (`_PlaceColumns.mask`).
+    product attention. There each key gains columns set at the row's place
+    and columns set at its parent, for the places of its block a bias can
+    reach (`_PlaceColumns.columns`). Each query holds the head's biases in
+    the same columns, so their product adds each pair's bias to its score
+    and every head reads one mask of the keys it may see
+    (`_PlaceColumns.mask`).
 
     A row takes no bias from itself, which the columns would give it.
     Its own key is masked and stands instead as a last key, whose score
@@ -220,7 +241,7 @@ class HeadMask:
     def __getitem__(self, positions: slice) -> HeadMask:
         """Return the mask at `positions` alone, as upstream's last layer."""
         seen = self.attention_mask[:, positions]
-        shared = _PlaceColumns(self.shared.rows, self.shared.group, seen)
+        shared = _PlaceColumns(self.shared.rows, self.shared.group)
         return HeadMask(shared, seen, self.dtype, self.pairs, self.bias)
 
     def dense(self) -> Any:
@@ -267,7 +288,7 @@ class HeadMask:
         import torch
 
         tokens, heads, rows, width = query.shape
-        place, parent = self.shared.columns(query.dtype)
+        place, parent, of, under = self.shared.columns(query.dtype)
         scale = kwargs.pop("scale", None)
         scale = width**-0.5 if scale is None else scale
         bias = {
@@ -277,7 +298,7 @@ class HeadMask:
         none = query.new_zeros(heads, 1, 1)
         at_place = bias.get("delays", none) * place
         at_place = at_place + bias.get("up", none) * parent
-        ask = torch.cat([at_place, bias.get("down", none) * place], -1)
+        ask = torch.cat([at_place, bias.get("down", none) * of], -1)
         # A last column, 0 in every key but the last, holds the row's own
         # score. The kernels need widths that divide by `ALIGN`.
         fill = -(width + ask.shape[-1] + 1) % ALIGN
@@ -295,7 +316,7 @@ class HeadMask:
         key = torch.cat(
             [
                 key,
-                torch.cat([place, parent], -1).expand(*each, -1),
+                torch.cat([place, under], -1).expand(*each, -1),
                 key.new_zeros(*each, fill + 1),
             ],
             -1,
@@ -407,7 +428,7 @@ def _encoder_forward(
     time_mask = ((1.0 - attention_mask.to(dtype)) * low)[:, None, None, :]
     mask_dtype = _attention_dtype(self, inputs_embeds)
     shared = None if names else group_mask(group, attention_mask, mask_dtype)
-    columns = _PlaceColumns(rows, group, attention_mask)
+    columns = _PlaceColumns(rows, group)
     config = self.config
     time_logn, group_logn = _query_logn(
         group,
