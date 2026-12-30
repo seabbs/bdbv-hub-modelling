@@ -1880,14 +1880,15 @@ def publish_dashboard(
     Written where the run lives (`where`) and copied here, or written
     here, into `PUBLIC`. The check (`flowlib.dashboard.publish`) is told
     this machine's and the run's host's names and paths; a copy failing
-    it is not uploaded. It goes up, packed, as the `dashboard` release's
-    asset of `repo` (this checkout's GitHub repository by default),
-    unless `dry_run`.
+    it is not uploaded. It goes up, packed, to the `dashboard` release of
+    `repo` (this checkout's GitHub repository by default), unless
+    `dry_run`, as the copy this machine's `DASHBOARD_NAME` names.
     """
     import getpass
     import socket
 
     cfg = localconfig.read()
+    asset = publish.asset(cfg.get("DASHBOARD_NAME", ""))
     forbid = [
         getpass.getuser(),
         socket.gethostname(),
@@ -1915,7 +1916,7 @@ def publish_dashboard(
     if code := run(check, cwd=CHECKOUT).returncode:
         print("not uploaded: the public copy failed its check", file=sys.stderr)
         return code
-    packed = publish.archive(PUBLIC, PUBLIC.with_name(publish.ASSET))
+    packed = publish.archive(PUBLIC, PUBLIC.with_name(asset))
     if dry_run:
         print(f"checked and packed as {packed}; not uploaded (--dry-run)")
         return 0

@@ -93,6 +93,7 @@ task --list-all                                 # every task
 | Try the models | the [Getting started](https://samabbott.co.uk/bdbv-hub-modelling/getting-started/) page |
 | Simulate, fine-tune and score | `task workflow:all`, see the [workflow](workflow/README.md) |
 | Render the paper | `task paper`, see the [paper](paper/README.md) |
+| Look at our current training runs | the [training dashboards](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/), see [how to share one](docs/foundation/slurm.md#share-your-dashboard) |
 | Start and watch a run on the HPC | `task workflow:<run>`, `task workflow:status`, `task workflow:dashboard` |
 
 Some parts need extras:

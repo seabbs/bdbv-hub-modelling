@@ -534,3 +534,37 @@ def test_the_task_passes_its_options_and_restarts_only_when_asked():
     assert "--restart" in _dry("workflow:all", "RESTART=1")
     assert "CLUSTER= python3" in _dry("workflow:all", "LOCAL=1")
     assert "snakemake all" in _dry("workflow:this-machine")
+
+
+def test_the_public_dashboard_is_published_only_when_asked(monkeypatch):
+    made = []
+
+    class Copy:
+        def __init__(self, cmd, **_):
+            made.append(cmd[-1])
+
+        def poll(self):
+            return 0
+
+        def wait(self, *_):
+            return 0
+
+    now = [0.0]
+    monkeypatch.setattr(run_all.subprocess, "Popen", Copy)
+    monkeypatch.setattr(run_all.time, "monotonic", lambda: now[0])
+    off = run_all.Public({})
+    off.keep()
+    off.finish()
+    assert made == []
+    on = run_all.Public({"DASHBOARD_EVERY": "60"})
+    for minutes in (0, 5, 55, 60, 65):
+        now[0] = 60.0 * minutes
+        on.keep()
+    assert made == ["publish"] * 2
+    on.finish()
+    assert made == ["publish"] * 3
+
+
+def test_dashboard_every_must_be_minutes():
+    with pytest.raises(SystemExit, match="DASHBOARD_EVERY"):
+        run_all.Public({"DASHBOARD_EVERY": "hourly"})

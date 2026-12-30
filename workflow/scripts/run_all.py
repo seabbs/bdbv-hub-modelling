@@ -8,7 +8,8 @@ and does what is left:
 
 - not started: starts it, as `hpc.py train` does;
 - queued or running: serves the dashboard and waits, asking the host
-  once every five minutes over one ssh connection;
+  once every five minutes over one ssh connection. With
+  `DASHBOARD_EVERY` set it also publishes the dashboard (`Public`);
 - finished: brings the results home (`hpc.py results`) and builds the
   development paper (`task workflow:paper`);
 - failed or stopped: says so, and where to look. `--restart` starts it
@@ -19,9 +20,10 @@ and does what is left:
 Interrupted, it leaves a run on a cluster going, and the next call picks
 up from there. With CLUSTER empty the run trains here, in this process.
 
-It never reads the held-out data, uploads anything or submits to the hub:
-the paper is always the development one, the test round stays on the host
-and AUTO_RELEASE is off for what it starts.
+It never reads the held-out data or submits to the hub, and uploads only
+the dashboard's public copy, where `DASHBOARD_EVERY` asks for it: the
+paper is always the development one, the test round stays on the host and
+AUTO_RELEASE is off for what it starts.
 """
 
 from __future__ import annotations
@@ -152,6 +154,59 @@ class Dashboard:
             self.process.kill()
 
 
+class Public:
+    """The dashboard's public copy, published beside the wait.
+
+    Off unless `DASHBOARD_EVERY` in config/local.env gives the minutes
+    between copies. Each is made by `hpc.py publish` in a process of its
+    own, so it never holds up the wait, and one that fails is made again
+    at its next turn.
+    """
+
+    def __init__(self, cfg: Mapping[str, str]) -> None:
+        given = (cfg.get("DASHBOARD_EVERY") or "").strip()
+        try:
+            self.every = 60 * float(given or 0)
+        except ValueError:
+            raise SystemExit(
+                f"DASHBOARD_EVERY: {given!r} is not a number of minutes"
+            ) from None
+        self.process: subprocess.Popen[bytes] | None = None
+        self.last = float("-inf")
+
+    def busy(self) -> bool:
+        """Return whether a copy is being made."""
+        return self.process is not None and self.process.poll() is None
+
+    def keep(self) -> None:
+        """Start a copy if one is due and none is being made."""
+        now = time.monotonic()
+        if self.every <= 0 or self.busy() or now - self.last < self.every:
+            return
+        self.last = now
+        self.process = subprocess.Popen(
+            [sys.executable, "workflow/scripts/hpc.py", "publish"],
+            cwd=hpc.CHECKOUT,
+            stdin=subprocess.DEVNULL,
+        )
+
+    def finish(self) -> None:
+        """Make one last copy, of the finished run, and wait for it."""
+        if self.every <= 0:
+            return
+        if self.busy() and self.process is not None:
+            self.process.wait()
+        self.last = float("-inf")
+        self.keep()
+        if self.process is not None and self.process.wait():
+            print("The dashboard's last copy was not published.")
+
+    def stop(self) -> None:
+        """End a copy being made."""
+        if self.busy() and self.process is not None:
+            self.process.terminate()
+
+
 def explain(stage: str, found: Mapping[str, Any]) -> str:
     """Return why a run at `stage` is not carried on, and where to look."""
     record = found.get("record") or {}
@@ -251,6 +306,7 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
     here = hpc.where(cfg) is None
     runs, every = o.runs.split(), hpc.config_train_runs()
     dashboard = Dashboard(cfg)
+    public = Public(cfg)
     seen = False  # Its state was read, or it was started, by this call.
     started = False
     said = ""
@@ -282,12 +338,15 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
                     )
                 said, again, old = stage, 1, None
                 dashboard.keep()
+                public.keep()
                 time.sleep(EVERY)
                 continue
             asked = o.restart and stage != "coordinator" and not started
             unmade = stage == "finished" and unpapered(o, cfg, found)
             unseen = old is not None and found.get("record") == old
             if stage == "finished" and not (unmade or asked or unseen):
+                if said:  # It ended while this waited.
+                    public.finish()
                 return found
             if again:
                 again -= 1
@@ -320,6 +379,7 @@ def follow(o: argparse.Namespace, cfg: Mapping[str, str]) -> dict[str, Any]:
                 raise SystemExit(code)
     finally:
         dashboard.stop()
+        public.stop()
 
 
 def bring_home(found: Mapping[str, Any]) -> int:

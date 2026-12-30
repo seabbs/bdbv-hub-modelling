@@ -187,6 +187,18 @@ task workflow:results ROOT=bdbv-rounds-new
 - `results` copies into the laptop's own `ROOT`, and stops if a run of the same name there has other settings. Move that run aside first.
 - `REF` needs no controller to end first, as the checkout stays where it is.
 
+## Share your dashboard
+
+`task workflow:dashboard-publish` puts a copy of your run's dashboard on the project's site, without anything private.
+
+1. Set `DASHBOARD_NAME=<name>` in the laptop's `config/local.env`, a short name for your cluster.
+2. Sign `gh` in with an account that can write to the repository.
+3. Run `task workflow:dashboard-publish DRY_RUN=1` to check the copy, then again without `DRY_RUN=1` to upload it.
+
+It is at `https://samabbott.co.uk/bdbv-hub-modelling/dashboard/<name>/` a few minutes later, and [the dashboards page](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/) links it.
+Add `EVERY=60` to update it every hour until the run ends, in a terminal or tmux on a machine that stays awake.
+With `DASHBOARD_EVERY=60` in `config/local.env`, `task workflow:all` does it for you while it waits for the run.
+
 ## Settings
 
 Each goes in the cluster's `config/local.env`.
