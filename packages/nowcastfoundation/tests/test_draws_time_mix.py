@@ -39,9 +39,9 @@ def designs(grid):
     ]
 
 
-def test_withdrawals_are_none_or_some_in_about_half_each(designs) -> None:
+def test_withdrawals_are_some_in_about_a_quarter(designs) -> None:
     some = np.mean([d["withdrawals"] == "some" for d in designs])
-    assert 0.4 <= some <= 0.6
+    assert 0.2 <= some <= 0.3
     assert {d["withdrawals"] for d in designs} == {"none", "some"}
 
 
@@ -60,7 +60,7 @@ def test_withdrawal_segments_are_drawn_per_simulation(grid) -> None:
     # segment it is withdrawn over, as the model does.
     rng = np.random.default_rng(2)
     seen = []
-    for s in range(50):
+    for s in range(100):
         design = draws.draw_design(grid, np.random.default_rng(s), weeks=20)
         if design["withdrawals"] != "some":
             continue
