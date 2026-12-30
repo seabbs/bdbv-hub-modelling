@@ -156,15 +156,20 @@ def test_each_size_has_its_own_ebola_references(tmp_path):
         assert scores == ("reference-tiny" if tiny_run else "reference")
 
 
-def test_the_runs_train_in_speed_order_then_the_other_fine_tunes():
+def test_the_runs_train_on_simulations_first_then_on_real_data():
     config = yaml.safe_load(CONFIG.read_text())
     assert config["train_runs"] == [
         "tiny-finetuned",
         "mini-finetuned",
-        "finetuned",
         "nobiases",
-        "realdata",
+        "finetuned",
+        "nobiases-realdata",
         "realdata-finetuned",
+        "realdata",
+        "tiny-realdata-finetuned",
+        "tiny-realdata",
+        "mini-realdata-finetuned",
+        "mini-realdata",
     ]
 
 

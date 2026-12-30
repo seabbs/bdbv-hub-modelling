@@ -98,44 +98,45 @@ FORECAST: Final = Cost(fixed=100_000_000, per_token=27_500)
 tokens), besides its group mask (`mask_bytes`)."""
 
 MASKS_ALIVE: Final = 2
-"""Group masks a pass holds at once: the one a layer attends with and the
-next being built (`group_attention`)."""
+"""Group masks a pass is counted as holding at once (`group_attention`)."""
 
 
 HEADS: Final = {"tiny": 8, "mini": 8, "small": 12, "base": 16, "large": 24}
 """Each size's attention heads (its Hugging Face config's `num_heads`)."""
 
 HEAD_COPIES: Final = 3
-"""Tensors of the mask's shape for each head a training step's group
-attention layer holds at once in backward: the mask with its pair
-biases, the attention weights and their gradient. tiny's block of 7,137
+"""Tensors of the mask's shape counted for each head of a training
+step's group attention layer in backward. PyTorch's memory-efficient
+kernel holds none of them, so they are an upper bound, which covers the
+columns the queries and keys gain (`group_attention.HeadMask`). It was
+fitted to a mask, attention weights and gradient per head: tiny's block of 7,137
 series over 21 tokens on an A40 held two (34.6 GB) and asked 17.15 GB
 for a third; the A40 runs' highest measured peaks are 2.5 to 4 of them
 with the series' own cost."""
 
 
 HEAD_ELEMENTS: Final = 2**27
-"""Most elements of the group mask the heads attended together hold (268
+"""Most elements of the group mask the heads counted together hold (268
 MB at half precision), where more than one head fits (`heads_at_once`).
 All of base's heads fit in a step of 512 series over 27 tokens."""
 
 GROUP_COPIES: Final = 7
-"""Tensors of its mask's shape a group of heads holds at once in a
-training step's backward (`group_attention.HeadMask`): its mask, its
-scores, the attention weights and their gradients. Counted on the CPU at
-600 series: 3 to 4 at fp32, and 6 to 7 at bf16, as PyTorch's math kernel
-takes half precision at fp32."""
+"""Tensors of a mask's shape counted for each head in a training step's
+backward (`group_bytes`): a mask, scores, attention weights and their
+gradients, as PyTorch's math kernel holds. Counted on the CPU at 600
+series: 3 to 4 at fp32, and 6 to 7 at bf16, which that kernel takes at
+fp32. The memory-efficient kernel holds none."""
 
 LAYERS: Final = {"tiny": 4, "mini": 6, "small": 12, "base": 24, "large": 36}
 """Each size's encoder blocks (its Hugging Face config's `num_layers`)."""
 
 
 def heads_at_once(rows: int, tokens: int, heads: int) -> int:
-    """Return how many of `heads` the group attention attends together.
+    """Return how many of `heads` a step's masks are counted for together.
 
     As many as keep their masks, `(tokens, heads, rows, rows)`, within
-    `HEAD_ELEMENTS`, at least one: a small block's heads attend in one
-    call, a large one's each on its own, in the memory of one slice.
+    `HEAD_ELEMENTS`, at least one (`group_bytes`). The group attention
+    itself holds one mask for every head (`group_attention.HeadMask`).
     """
     slices = HEAD_ELEMENTS // max(1, tokens * rows * rows)
     return max(1, min(heads, slices))
@@ -144,12 +145,12 @@ def heads_at_once(rows: int, tokens: int, heads: int) -> int:
 def group_bytes(rows: int, tokens: int, precision: str, size: str) -> int:
     """Return the bytes a step with nothing recomputed gives its pairs.
 
-    `GROUP_COPIES` of the mask of the heads `size` attends together
-    (`heads_at_once`). Where that is all of them, each of its `LAYERS`
-    also holds its attention weights for backward; where it is not, each
-    group of heads is recomputed and none are held. With every head
-    together this is 992 bytes a pair and token on base at bf16, and an
-    A40's held step of 1,260 series and 8 tokens took about 835.
+    `GROUP_COPIES` of the mask of the heads counted together
+    (`heads_at_once`), and where that is all of `size`'s, its attention
+    weights in each of its `LAYERS`. The columns the queries and keys gain
+    (`group_attention.HeadMask`) grow with the series, not their square,
+    so they are in the cost per series and token the trainer measures
+    (`finetune.stream.MemoryRule`).
     """
     heads = HEADS[size]
     together = heads_at_once(rows, tokens, heads)

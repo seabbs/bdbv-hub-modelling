@@ -25,18 +25,28 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "realdata",
         "realdata-finetuned",
         "nobiases",
+        "nobiases-realdata",
         "tiny-finetuned",
         "mini-finetuned",
+        "tiny-realdata",
+        "tiny-realdata-finetuned",
+        "mini-realdata",
+        "mini-realdata-finetuned",
     ]
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    # The sizes by speed, then the other fine-tunes.
+    # The simulation fine-tunes, then the real-data ones.
     assert runs.trained(cfg, found) == [
         "tiny-finetuned",
         "mini-finetuned",
-        "finetuned",
         "nobiases",
-        "realdata",
+        "finetuned",
+        "nobiases-realdata",
         "realdata-finetuned",
+        "realdata",
+        "tiny-realdata-finetuned",
+        "tiny-realdata",
+        "mini-realdata-finetuned",
+        "mini-realdata",
     ]
 
 

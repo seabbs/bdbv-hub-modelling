@@ -101,19 +101,18 @@ def test_passes_match_the_main_run_s_series_within_a_cap():
     assert fr.choose_passes(1000, 82040, 20) == 20
     assert fr.choose_passes(10000, 82040, 20) == 8
     assert fr.choose_passes(200000, 82040, 20) == 1
+    # With no series to aim at, the cap is the number of passes.
+    assert fr.choose_passes(1000, None, 20) == 20
 
 
 def test_the_target_is_the_series_of_the_checkpoint_given(tmp_path):
     import json
 
-    import pytest
-
     settings = tmp_path / "settings.json"
     settings.write_text(json.dumps({"series": 5_400_000, "steps": 91234}))
     assert fr.target_series(settings, None) == 5_400_000
     assert fr.target_series(None, 1_000) == 1_000
-    with pytest.raises(SystemExit, match="--series-from or --target-series"):
-        fr.target_series(None, None)
+    assert fr.target_series(None, None) is None
     assert not hasattr(fr, "TARGET_STEPS")
 
 

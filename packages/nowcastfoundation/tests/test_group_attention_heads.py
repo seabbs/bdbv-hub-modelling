@@ -1,4 +1,4 @@
-"""The per-head group mask, built and attended with a few heads at a time."""
+"""A bias per head, carried in the queries and keys under one mask."""
 
 import copy
 
@@ -9,10 +9,9 @@ pytest.importorskip("chronos.chronos3")
 
 from chronos_toy import ragged_inputs, tiny_model, two_block_rows  # noqa: E402
 from test_group_attention import _set_bias  # noqa: E402
-from torch.utils._python_dispatch import TorchDispatchMode  # noqa: E402
 
 from nowcastfoundation import group_attention as ga  # noqa: E402
-from nowcastfoundation import memory, series_bias  # noqa: E402
+from nowcastfoundation import series_bias  # noqa: E402
 
 
 def _step(model, train=True):
@@ -42,14 +41,45 @@ def _full(monkeypatch):
     monkeypatch.setattr(GroupSelfAttention, "forward", dense)
 
 
+def _masks(monkeypatch):
+    """Record the mask and queries of each biased attention call."""
+    seen = []
+    real = torch.nn.functional.scaled_dot_product_attention
+
+    def spy(query, *args, **kwargs):
+        if not isinstance(kwargs.get("attn_mask"), ga.HeadMask):
+            return real(query, *args, **kwargs)
+
+        def attention(q, *a, **k):
+            seen.append((q.shape, k["attn_mask"]))
+            return real(q, *a, **k)
+
+        return kwargs.pop("attn_mask")._attend(
+            attention, query, *args, **kwargs
+        )
+
+    monkeypatch.setattr(
+        torch.nn.functional, "scaled_dot_product_attention", spy
+    )
+    return seen
+
+
+PAIR_SETS = [series_bias.PAIRS, ("delays",), ("up", "down")]
+
+
+@pytest.mark.parametrize("pairs", PAIR_SETS)
+@pytest.mark.parametrize("recompute", [None, 1])
 @pytest.mark.parametrize("train", [False, True])
-@pytest.mark.parametrize("heads", [1, 2, 3, 4])
-def test_heads_in_groups_give_the_full_mask_s_result(monkeypatch, heads, train):
+def test_biases_in_the_queries_give_the_full_mask_s_result(
+    monkeypatch, train, recompute, pairs
+):
     model = tiny_model()
-    series_bias.attach(model)
+    series_bias.attach(model, pairs)
+    ga.install(model, recompute)
     _set_bias(model)
-    whole = copy.deepcopy(model)
-    monkeypatch.setattr(memory, "heads_at_once", lambda *_: heads)
+    whole = tiny_model()
+    series_bias.attach(whole, pairs)
+    whole.load_state_dict(model.state_dict())
     got, grads = _step(model, train)
     _full(monkeypatch)
     want, full = _step(whole, train)
@@ -61,52 +91,75 @@ def test_heads_in_groups_give_the_full_mask_s_result(monkeypatch, heads, train):
             )
 
 
-@pytest.mark.parametrize("recompute", [None, 1])
-def test_no_step_holds_more_than_one_group_of_heads(monkeypatch, recompute):
+def test_a_strong_bias_keeps_the_full_mask_s_result(monkeypatch):
+    # A trained bias passes 3, where a row's own entry, which has none,
+    # is a small share of its place's.
     model = tiny_model()
     series_bias.attach(model)
-    ga.install(model, recompute)
-    rows = two_block_rows().shape[1]
-    heads = model.config.num_heads
-    monkeypatch.setattr(memory, "heads_at_once", lambda *_: 1)
-    seen = []
-
-    class Sizes(TorchDispatchMode):
-        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
-            out = func(*args, **(kwargs or {}))
-            for t in out if isinstance(out, (tuple, list)) else [out]:
-                if isinstance(t, torch.Tensor) and t.shape[-2:] == (rows, rows):
-                    seen.append(t.numel() // rows**2)
-            return out
-
-    with Sizes():
-        _step(model)
-    tokens = 48 // 16 + 2
-    assert max(seen) == tokens  # one head's scores
-    assert max(seen) < tokens * heads
+    with torch.no_grad():
+        for p in getattr(model, series_bias.BIAS_MODULE).parameters():
+            p.fill_(12.0)
+    whole = copy.deepcopy(model)
+    got, _ = _step(model, train=False)
+    _full(monkeypatch)
+    want, _ = _step(whole, train=False)
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
 
 
-def test_heads_that_fit_together_are_not_recomputed(monkeypatch):
-    import torch.utils.checkpoint as tc
-
+def test_every_head_reads_one_mask_in_one_call(monkeypatch):
     model = tiny_model()
     series_bias.attach(model)
-    calls = []
-    real = tc.checkpoint
-
-    def spy(*args, **kwargs):
-        calls.append(1)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(tc, "checkpoint", spy)
-    _step(model)
-    assert not calls
-    monkeypatch.setattr(memory, "heads_at_once", lambda *_: 2)
-    _step(model)
-    assert len(calls) == 2 * model.config.num_layers
+    _set_bias(model)
+    seen = _masks(monkeypatch)
+    _step(model, train=False)
+    assert len(seen) == model.config.num_layers
+    for shape, mask in seen:
+        assert shape[1] == model.config.num_heads
+        assert mask.dtype == torch.bool
+        assert mask.shape[1] == 1
 
 
-def test_autocast_keeps_the_grouped_result():
+def _wanted(rows, ids):
+    """Return the columns the largest block needs, by its places."""
+    most = 0, 0
+    for g in set(ids):
+        place, parent = rows[0][ids == g], rows[1][ids == g]
+        parents = set(parent[parent >= 0]) & set(place)
+        several = {p for p in place if (place == p).sum() > 1}
+        got = len(parents | several), len(parents)
+        most = tuple(max(a, b) for a, b in zip(most, got, strict=True))
+    return max(most[0], 1) + max(most[1], 1)
+
+
+def test_columns_are_numbered_within_their_block(monkeypatch):
+    # The queries widen by the columns of the block that needs the most,
+    # not of every block in the pass.
+    model = tiny_model()
+    series_bias.attach(model)
+    seen = _masks(monkeypatch)
+    _step(model, train=False)
+    ids = ragged_inputs()["group_ids"].numpy()
+    want = _wanted(two_block_rows(), ids)
+    extra = seen[0][0][-1] - model.config.d_kv
+    assert want + 1 <= extra < want + 1 + 8
+
+
+def test_a_place_alone_and_without_children_has_no_column():
+    # A block of counts alone: one country, two regions, 40 leaves.
+    parent = [-1, 0, 0] + [1] * 20 + [2] * 20
+    n = len(parent)
+    rows = torch.stack([torch.arange(n), torch.tensor(parent)])
+    group = torch.ones(n, n, dtype=torch.bool)
+    columns = ga._PlaceColumns(rows, group).columns(torch.float32)
+    assert [c.shape for c in columns] == [(n, 3)] * 4
+    place, above, of, under = columns
+    names = ("up", "down")
+    want = series_bias.pair_masks(rows[0], rows[1], names)
+    torch.testing.assert_close(above @ place.T, want["up"].float())
+    torch.testing.assert_close(of @ under.T, want["down"].float())
+
+
+def test_autocast_keeps_the_result():
     model = tiny_model()
     series_bias.attach(model)
     _set_bias(model)

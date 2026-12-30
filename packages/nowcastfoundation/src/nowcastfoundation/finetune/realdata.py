@@ -9,10 +9,10 @@ with the simulation fine-tune's recipe
 (`finetune.stream`: its LoRA, series bias, optimiser and batches packed
 by size). It trains in passes over every training block, each pass
 shuffled with its own seed, with the learning rate falling linearly to
-zero over the passes. The passes are as many as give the series the
-fine-tuned run trained on, read from its final checkpoint
-(`--series-from`, or a number, `--target-series`), whatever batch either
-trains at, at most `--max-passes` (`choose_passes`). The
+zero over the passes. It makes `--max-passes` passes, or
+with `--series-from` (a checkpoint) or `--target-series` (a number) only
+as many as give those series, whatever batch either trains at
+(`choose_passes`). The
 blocks of the last `--validation-dates` German nowcast dates validate:
 their loss is logged and they are not trained on. Every earlier German
 date trains, its blocks' targets on the days of the validation targets
@@ -138,27 +138,25 @@ def block_counts(blocks: Sequence[dict[str, Any]]) -> dict[str, int]:
     return {d: sum(b.get("data") == d for b in blocks) for d in DATASETS}
 
 
-def choose_passes(per_pass: int, target: int, most: int) -> int:
-    """Return the passes whose series come nearest `target`, 1 to `most`."""
+def choose_passes(per_pass: int, target: int | None, most: int) -> int:
+    """Return the passes whose series come nearest `target`, 1 to `most`.
+
+    With no `target`, `most`.
+    """
+    if target is None:
+        return int(most)
     return int(min(most, max(1, round(target / max(1, per_pass)))))
 
 
-def target_series(settings: Path | str | None, given: int | None) -> int:
-    """Return the series the passes aim at.
+def target_series(settings: Path | str | None, given: int | None) -> int | None:
+    """Return the series the passes aim at, None for no aim.
 
     The `series` trained by the checkpoint whose `settings` are given,
     else `given`.
-
-    Raises
-    ------
-    SystemExit
-        If neither is given.
     """
     if settings is not None:
         return int(json.loads(Path(settings).read_text())["series"])
-    if given is None:
-        raise SystemExit("give --series-from or --target-series")
-    return int(given)
+    return None if given is None else int(given)
 
 
 def pass_plans(
@@ -518,7 +516,8 @@ def main() -> None:
         f"{masked} training target cells masked on {span} "
         f"({emptied} blocks wholly), on {device} "
         f"at {precision} ({args.precision}); "
-        f"{passes} passes of {sizes.sum()} series ({target} aimed at), "
+        f"{passes} passes of {sizes.sum()} series "
+        f"({target or 'none'} aimed at), "
         f"about {len(one)} steps each, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )

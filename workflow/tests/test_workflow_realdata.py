@@ -28,8 +28,9 @@ def test_the_real_data_run_is_the_recipe_on_real_data():
     assert real.ft["layout"] == "ragged"
     # Checkpoints at thousandths of the whole training: 1/8 to all.
     assert real.ft["prefixes"][-1] == 1000
-    # They train last, after the other fine-tunes.
-    assert runs.trained(cfg, found)[-2:] == ["realdata", "realdata-finetuned"]
+    # The real-data runs train last, after every simulation fine-tune.
+    kinds = [found[r].real for r in runs.trained(cfg, found)]
+    assert kinds == sorted(kinds)
 
 
 def _alone(tmp_path, run="realdata"):
@@ -54,8 +55,7 @@ def test_the_real_trainer_takes_the_run_s_recipe():
     assert "--series-bias" in opts
     assert "--bias-lr" in opts
     assert "--prefixes 125 250 500 1000" in opts
-    # Passes to the series the main run trained on, read from its final
-    # checkpoint (an input) at run time: no number in the config.
+    # A set number of passes, no series to aim at.
     assert "--target" not in opts
     assert "target_steps" not in found["realdata"].ft
     assert "--max-passes 20" in opts
@@ -158,20 +158,20 @@ def test_the_trainer_resumes_each_checkpoint_from_the_one_before(tmp_path):
     }
 
 
-def _final_settings(run):
-    return f"{run.train}/n{max(run.ft['prefixes'])}/settings.json"
-
-
-def test_the_real_run_takes_its_series_from_the_fine_tuned_run():
-    # Its passes aim at the series the fine-tuned run trained on, read
-    # from that run's final checkpoint: whatever batch either trains at.
-    _, found = _found()
-    real = found["realdata"]
-    assert real.ft["series_from"] == "finetuned"
-    assert "steps_from" not in real.ft
-    assert runs.series_source(real, found) == (
-        _final_settings(found["finetuned"])
-    )
+def test_the_real_runs_train_a_set_number_of_passes(tmp_path):
+    # No run's checkpoint sets their passes, so realdata trains with no
+    # other run's checkpoint as an input.
+    cfg, found = _found()
+    real = [r for r in runs.trained(cfg, found) if found[r].real]
+    assert real
+    for name in real:
+        assert "series_from" not in found[name].ft
+        assert found[name].ft["max_passes"] == 20
+        assert runs.series_source(found[name], found) is None
+    out = _alone(tmp_path)
+    assert out.returncode == 0, out.stderr + out.stdout
+    assert _jobs_of(out, "train_real")
+    assert not _jobs_of(out, "train_segment")
 
 
 def test_the_real_trainer_reads_the_final_checkpoint_it_is_given(tmp_path):
@@ -182,19 +182,49 @@ def test_the_real_trainer_reads_the_final_checkpoint_it_is_given(tmp_path):
     assert "--series-from" not in runs.real_trainer_options(found["realdata"])
 
 
-def test_the_real_run_trains_after_the_fine_tuned_run(tmp_path):
-    # Every real checkpoint takes the fine-tuned run's final checkpoint
-    # as an input, so it trains after it, to its steps.
-    out = _alone(tmp_path)
-    assert out.returncode == 0, out.stderr + out.stdout
+def test_with_two_at_once_real_data_trains_beside_base():
+    # Each run follows the one two before it. Base and the first real-data
+    # run follow simulation fine-tunes faster than base, and nothing waits
+    # on base but the runs in its own turn.
+    cfg, found = _found()
+    order = runs.trained(cfg, found)
+
+    def waits(name):
+        rank = order.index(name)
+        return {order[i] for i in range(rank - 2, -1, -2)}
+
+    assert waits("finetuned") == {"mini-finetuned"}
+    assert waits("nobiases-realdata") == {"nobiases", "tiny-finetuned"}
+    for name in ("realdata", "tiny-realdata", "mini-realdata"):
+        assert "finetuned" not in waits(name)
+
+
+@pytest.mark.parametrize("size", ["tiny", "mini"])
+def test_the_smaller_sizes_train_on_real_data_as_base_does(size):
+    # Each size's pair is base's: its own blocks, cut for its size, and
+    # its own simulation fine-tune as the start.
     _, found = _found()
-    final = _final_settings(found["finetuned"]).replace("/data", "")
-    shells = [j["shell"] for j in _jobs_of(out, "train_real")]
-    assert shells
-    assert all(final in s for s in shells)
-    segments = _jobs_of(out, "train_segment")
-    assert segments
-    assert all("run=finetuned" in j["wildcards"] for j in segments)
+    raw, tuned = found[f"{size}-realdata"], found[f"{size}-realdata-finetuned"]
+    for run, base in ((raw, "realdata"), (tuned, "realdata-finetuned")):
+        assert run.real
+        assert run.size == size
+        ft, there = run.ft, found[base].ft
+        differ = {k for k in {*ft, *there} if ft.get(k) != there.get(k)}
+        assert differ <= {"size", "note", "start_from", "blocks_from"}
+    assert "start_from" not in raw.ft
+    assert tuned.ft["start_from"] == f"{size}-finetuned"
+    blocks = runs.real_blocks(raw, found)
+    assert runs.real_blocks(tuned, found) == blocks
+    assert blocks != runs.real_blocks(found["realdata"], found)
+
+
+def test_the_run_with_no_biases_goes_on_to_real_data_as_base_does():
+    _, found = _found()
+    ft, there = found["nobiases-realdata"].ft, found["realdata-finetuned"].ft
+    differ = {k for k in {*ft, *there} if ft.get(k) != there.get(k)}
+    assert differ == {"series_bias", "start_from", "note"}
+    assert ft["start_from"] == "nobiases"
+    assert not ft["series_bias"]
 
 
 def test_the_second_arm_differs_from_the_first_in_its_start_alone():
@@ -209,7 +239,6 @@ def test_the_second_arm_differs_from_the_first_in_its_start_alone():
     assert tuned.ft["start_from"] == "finetuned"
     # The same files, not a second cut.
     assert runs.real_blocks(tuned, found) == runs.real_blocks(raw, found)
-    assert runs.series_source(tuned, found) == runs.series_source(raw, found)
     record = f"{found['finetuned'].train}/selected.json"
     opts = runs.real_trainer_options(tuned, start=record)
     start = f"--start-from {found['finetuned'].train}"

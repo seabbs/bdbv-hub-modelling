@@ -508,10 +508,10 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step with more series than the training GPU holds without recomputation recomputes each layer in the backward pass rather than storing its activations.
   This changes memory and speed but not the trained model.
-- Each head has its own group mask, so in a large block the group attention runs over a few heads at a time, which gives the same result in less memory.
+- Each head's biases enter as extra columns of its queries and keys, set at a row's place and at its parent, for the places of the block with several series or with children, so every head reads one group mask, which gives the same result, to rounding, in less time.
 - A forecast too large for the GPU in one pass runs each layer's steps within a series a chunk of series at a time, which changes memory and speed but not the forecasts.
 - The block limit, the series a step holds without recomputation and the series a forecast pass packs all follow one model of GPU memory per series and time step, fitted to measured peaks.
-- In a training step the model also counts three tensors the size of a layer's attention mask for every attention head (the mask, the attention weights and their gradient), which grow with the square of the series.
+- In a training step the model also counts, as an upper bound, three tensors the size of a layer's attention mask for every attention head, which grow with the square of the series.
 - A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run unless another process holds the memory, so no block is dropped.
 - Before training, the trainer runs the steps this model predicts to need the most memory once each and stops if one does not fit, which leaves the trained model unchanged.
 - The block limit and the training precision follow the GPU, so a GPU with more memory cuts fewer views and changes the trained model.
@@ -556,12 +556,15 @@ Its lagged series stopped at 40 days, as the simulated blocks' stop at $T$ (*Lag
 The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
-Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the series the synthetic reporting model's run trained on by its last checkpoint, at most 20, with the learning rate falling linearly to zero.
+Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in 20 passes through the blocks, with the learning rate falling linearly to zero.
 
 To test whether the simulation fine-tune is a better start for this training than pretrained Chronos-3, we repeated it from the synthetic reporting model (Synthetic reporting, then real data, `foundation_finetuned_real`).
 The adapter and the attention biases started as those of the synthetic reporting model's reported checkpoint.
 The real-data training was identical: the same blocks, validation dates, number of passes, learning rates, random seed and choice of the reported checkpoint.
 This model therefore had more training in total, as it had also had the simulation training.
+
+We repeated both fine-tunes with Chronos-3 tiny and mini, each on blocks cut for its size and, for the second, from that size's own simulation fine-tune.
+We also repeated the second with no attention biases, from the simulation fine-tune trained without them.
 
 ### Baselines
 
