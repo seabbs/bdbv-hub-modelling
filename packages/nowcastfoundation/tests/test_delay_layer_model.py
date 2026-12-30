@@ -121,7 +121,7 @@ def test_the_layer_trains_at_its_own_rate_beside_the_adapter():
     ]
     names = {id(p): n for n, p in model.named_parameters() if p.requires_grad}
     ours = {names[id(p)].rsplit(".", 1)[-1] for p in groups[2]["params"]}
-    assert ours == {"label", "read", "delay", "write"}
+    assert ours == {"label"}
     assert sum(len(g["params"]) for g in groups) == len(names)
 
 

@@ -40,88 +40,67 @@ def test_a_lag_with_nothing_known_has_no_delay():
     assert delay_layer.lag_days(np.empty((0, 10)), 1).shape == (0,)
 
 
-def layer(width: int = 8):
-    pytest.importorskip("torch")
-    return delay_layer.layer(width, hidden=4)
-
-
 def batch():
-    """Two places of a count row and two lags each, 3 tokens, 8 wide."""
+    """A count row and three lags, 3 tokens, 8 wide."""
     import torch
 
-    x = torch.randn(6, 3, 8, generator=torch.Generator().manual_seed(1))
-    place = torch.tensor([0, 1, 0, 0, 1, 1])
-    days = torch.tensor([np.nan, np.nan, 0.0, 7.0, 0.0, 7.0])
-    return x, torch.ones(6, 3, dtype=torch.bool), place, days
+    x = torch.randn(4, 3, 8, generator=torch.Generator().manual_seed(1))
+    days = torch.tensor([np.nan, 0.0, 7.0, 30.0])
+    return x, torch.ones(4, 3, dtype=torch.bool), days
 
 
-def trained(module):
+def layer(trained: bool = False):
     import torch
 
-    with torch.no_grad():
-        for p in module.parameters():
-            p.add_(0.1)
+    module = delay_layer.layer(8)
+    if trained:
+        rng = torch.Generator().manual_seed(2)
+        with torch.no_grad():
+            module.label.add_(torch.randn(module.label.shape, generator=rng))
     return module
 
 
 def test_a_new_layer_changes_nothing():
-    import torch
-
-    x, seen, place, days = batch()
-    assert torch.equal(layer()(x, seen, place, days), x)
-
-
-def test_a_count_row_reads_its_own_place_s_lags_alone():
-    import torch
-
-    x, seen, place, days = batch()
-    module = trained(layer())
-    before = module(x, seen, place, days)
-    moved = x.clone()
-    moved[4] = moved[4].flip(-1)  # A lag of place 1.
-    after = module(moved, seen, place, days)
-    assert torch.equal(before[0], after[0])
-    assert not torch.allclose(before[1], after[1])
+    torch = pytest.importorskip("torch")
+    x, seen, days = batch()
+    assert torch.equal(layer()(x, seen, days), x)
 
 
-def test_the_order_of_a_place_s_lags_does_not_matter():
-    import torch
-
-    x, seen, place, days = batch()
-    module = trained(layer())
-    order = torch.tensor([0, 1, 5, 3, 4, 2])
-    out = module(x[order], seen, place[order], days[order])
-    torch.testing.assert_close(out, module(x, seen, place, days)[order])
-
-
-def test_tokens_with_nothing_known_are_not_read():
-    import torch
-
-    x, seen, place, days = batch()
-    module = trained(layer())
-    seen[3, 2] = False
-    before = module(x, seen, place, days)
-    moved = x.clone()
-    moved[3, 2] += 5.0
-    after = module(moved, seen, place, days)
-    assert torch.equal(before[0], after[0])
+def test_each_lag_row_gets_its_own_delay_s_label_and_counts_get_none():
+    torch = pytest.importorskip("torch")
+    x, seen, days = batch()
+    added = layer(True)(x, seen, days) - x
+    assert torch.equal(added[0], torch.zeros(3, 8))
+    # One label a row, the same at every token.
+    torch.testing.assert_close(added[1:, 0], added[1:, 2])
+    assert not torch.allclose(added[1], added[2])
+    assert not torch.allclose(added[2], added[3])
 
 
-def test_rows_with_no_lags_pass_through():
-    import torch
+def test_the_labels_follow_the_rows_in_any_order():
+    torch = pytest.importorskip("torch")
+    x, seen, days = batch()
+    module, order = layer(True), torch.tensor([3, 0, 2, 1])
+    torch.testing.assert_close(
+        module(x[order], seen, days[order]), module(x, seen, days)[order]
+    )
 
-    x, seen, place, _ = batch()
-    none = torch.full((6,), torch.nan)
-    assert torch.equal(trained(layer())(x, seen, place, none), x)
+
+def test_tokens_not_attended_to_are_not_labelled():
+    torch = pytest.importorskip("torch")
+    x, seen, days = batch()
+    seen[2, 1] = False
+    out = layer(True)(x, seen, days)
+    assert torch.equal(out[2, 1], x[2, 1])
+    assert not torch.equal(out[2, 0], x[2, 0])
 
 
 def test_the_layer_works_in_fp32_and_keeps_the_dtype_given():
-    import torch
-
-    x, seen, place, days = batch()
-    module = trained(layer())
+    torch = pytest.importorskip("torch")
+    x, seen, days = batch()
+    module = layer(True)
     with torch.autocast("cpu", dtype=torch.bfloat16):
-        out = module(x.to(torch.bfloat16), seen, place, days)
+        out = module(x.to(torch.bfloat16), seen, days)
     assert out.dtype == torch.bfloat16
     out.float().sum().backward()
-    assert all(p.grad.dtype == torch.float32 for p in module.parameters())
+    assert module.label.grad.dtype == torch.float32

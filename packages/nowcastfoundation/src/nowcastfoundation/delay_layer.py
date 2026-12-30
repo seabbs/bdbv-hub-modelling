@@ -3,20 +3,14 @@ r"""A layer that tells the model each lag row's delay.
 
 Chronos-3 reads a block's rows as a set, so a lag row does not say which
 delay it holds. The layer sits between the input embedding and the first
-encoder layer. It adds a learned label for its delay to each lag row,
-then reads each place's lag rows through a small feed-forward layer and
-adds their mean to the place's count rows:
+encoder layer, and adds a learned label for its delay to each lag row:
 
-.. math::
+.. math:: x_l \leftarrow x_l + f(d_l) A
 
-    x_l &\leftarrow x_l + f(d_l) A \\
-    x_c &\leftarrow x_c + \operatorname{mean}_{l}
-        \operatorname{gelu}(\operatorname{norm}(x_l) R + f(d_l) D) W
-
-for lag rows :math:`l` with delay :math:`d_l` in days, count rows
-:math:`c` of the same place and features :math:`f` of the delay
-(`features`). Only tokens the model attends to are read. :math:`A` and :math:`W`
-start at zero, so a model with a new layer starts as one without it.
+for lag row :math:`l` with delay :math:`d_l` in days and features
+:math:`f` of the delay (`features`), at the tokens the model attends to.
+:math:`A` starts at zero, so a model with a new layer starts as one
+without it. Count rows get nothing added.
 
 A lag's delay is read from its own series (`lag_days`), so it does not
 depend on the order of the rows, and grouped lags take the delay of their
@@ -33,7 +27,6 @@ import numpy as np
 
 __all__ = [
     "FEATURES",
-    "HIDDEN",
     "MODULE",
     "adapter_has",
     "attach",
@@ -47,9 +40,6 @@ __all__ = [
 
 MODULE: Final = "delay_layer"
 """Name of the layer in a model, PEFT's `modules_to_save` entry."""
-
-HIDDEN: Final = 64
-"""Width of the feed-forward layer that reads the lag rows."""
 
 FEATURES: Final = 6
 """Number of features of a delay (`features`)."""
@@ -87,50 +77,30 @@ def features(days: Any) -> Any:
     )
 
 
-def layer(width: int, hidden: int = HIDDEN) -> Any:
+def layer(width: int) -> Any:
     """Return a new layer for a model of `width`, in fp32."""
     import torch
     from torch import nn
-    from torch.nn import functional
-
-    rng = torch.Generator().manual_seed(0)
-
-    def drawn(rows: int) -> Any:
-        return nn.Parameter(
-            torch.randn(rows, hidden, generator=rng) / rows**0.5
-        )
 
     class DelayLayer(nn.Module):
-        """Labels lag rows by delay and reads them into count rows."""
+        """Labels each lag row by its delay."""
 
         def __init__(self) -> None:
             super().__init__()
             self.label = nn.Parameter(torch.zeros(FEATURES, width))
-            self.read = drawn(width)
-            self.delay = drawn(FEATURES)
-            self.write = nn.Parameter(torch.zeros(hidden, width))
 
-        def forward(self, x: Any, seen: Any, place: Any, days: Any) -> Any:
-            """Return tokens `x`, `[rows, tokens, width]`, with delays read.
+        def forward(self, x: Any, seen: Any, days: Any) -> Any:
+            """Return tokens `x`, `[rows, tokens, width]`, labelled.
 
-            `seen` marks the tokens attended to, `place` numbers each
-            row's place and `days` is each lag row's delay, NaN for a
-            count row or a lag with no value.
+            `seen` marks the tokens attended to and `days` is each lag
+            row's delay, NaN for a count row or a lag with no value.
             """
-            place = place.to(x.device)
             days = days.to(x.device, torch.float32)
             lag = ~torch.isnan(days)
             with torch.autocast(x.device.type, enabled=False):
-                f = features(days.nan_to_num()) * lag[:, None]
-                w = (seen.to(x.device) & lag[:, None])[..., None].float()
-                z = functional.layer_norm(x.float(), x.shape[-1:]) @ self.read
-                z = functional.gelu(z + (f @ self.delay)[:, None]) * w
-                n = int(place.max()) + 1
-                total = z.new_zeros(n, *z.shape[1:]).index_add(0, place, z)
-                count = w.new_zeros(n, *w.shape[1:]).index_add(0, place, w)
-                mean = (total / count.clamp(min=1))[place] @ self.write
-                label = (f @ self.label)[:, None] * w
-                added = label + mean * ~lag[:, None, None]
+                label = features(days.nan_to_num()) @ self.label
+                at = seen.to(x.device) & lag[:, None]
+                added = label[:, None] * at[..., None]
             return x + added.to(x.dtype)
 
     return DelayLayer()
@@ -149,26 +119,24 @@ def installed(model: Any) -> bool:
 
 
 def read(model: Any, embedding: Any) -> Any:
-    """Return a batch's `embedding` with its delays read by the layer.
+    """Return a batch's `embedding` with its lag rows labelled.
 
     The embedding as given for a model without the layer. Rows repeated in
-    turn are read as the group attention reads them.
+    turn are labelled as the group attention reads them.
 
     Raises
     ------
     ValueError
-        If the batch's rows have no places or delays
-        (`series_bias.assigned`).
+        If the batch's rows have no delays (`series_bias.assigned`).
     """
     from nowcastfoundation import series_bias
 
     if not hasattr(model, MODULE):
         return embedding
-    state = getattr(model, series_bias.STATE)
-    rows, days = state["rows"], state.get("days")
-    if rows is None or days is None:
+    days = getattr(model, series_bias.STATE).get("days")
+    if days is None:
         raise ValueError(
-            "the delay layer needs each row's place and delay: assign them "
+            "the delay layer needs each row's delay: assign them "
             "(series_bias.assigned)"
         )
     x = embedding.inputs_embeds
@@ -176,7 +144,6 @@ def read(model: Any, embedding: Any) -> Any:
     added = getattr(model, MODULE)(
         x,
         embedding.attention_mask > 0,
-        rows[0].repeat_interleave(times),
         days.repeat_interleave(times),
     )
     return embedding._replace(inputs_embeds=added)
@@ -221,7 +188,6 @@ def settings(lr: float | None) -> dict[str, Any]:
         return {}
     return {
         MODULE: {
-            "hidden": HIDDEN,
             "features": FEATURES,
             "init": "zero",
             "learning_rate": lr,

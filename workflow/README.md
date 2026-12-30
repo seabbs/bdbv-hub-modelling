@@ -919,6 +919,9 @@ A run can also change what the fine-tune trains, with these `finetune` settings:
 
 `VARIANT=update-size` compares them on Chronos-3 tiny.
 
+`delay_lr` adds the delay layer, which tells the model each lag row's delay, and is its learning rate (`null`: no layer).
+`VARIANT=delay-layer` trains it at every size, on simulations, on real data and on both.
+
 On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref and `ROOT=<folder there>` to run in another folder ([a run in a new folder](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/#a-run-in-a-new-folder)):
 
 ```sh
