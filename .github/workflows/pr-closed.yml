@@ -1,13 +1,13 @@
 name: Clean up after a PR
 
 # When a pull request closes or merges, stops its running workflows,
-# deletes its Actions caches and main's superseded ones, and removes its
-# docs preview from gh-pages.
-# pull_request_target runs even when the pull request has merge
-# conflicts, which pull_request does not. It never checks out the pull
-# request's code.
+# deletes its Actions caches and main's superseded ones, and removes the
+# docs previews of closed pull requests from gh-pages.
+# GitHub blocks pull_request_target on public repositories by default.
+# pull_request does not run for a pull request closed with merge
+# conflicts, so each run clears every closed one's preview.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -29,6 +29,7 @@ jobs:
           gh run list -R "$GITHUB_REPOSITORY" --branch "$BRANCH" \
             --event pull_request -L 100 --json databaseId,status \
             -q '.[] | select(.status != "completed") | .databaseId' |
+            grep -vx "$GITHUB_RUN_ID" |
             xargs -r -n 1 gh run cancel -R "$GITHUB_REPOSITORY" || true
 
   caches:
@@ -63,18 +64,47 @@ jobs:
             xargs -r -n 1 gh cache delete -R "$GITHUB_REPOSITORY" || true
 
   remove:
-    name: Remove its preview
+    name: Remove closed previews
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # The preview deploy's group, so a removal waits for a deploy to end.
-    concurrency: preview-refs/pull/${{ github.event.number }}/merge
+    needs: cancel
+    concurrency: remove-previews
     permissions:
       contents: write
-      pull-requests: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
         with:
-          action: remove
-          preview-branch: gh-pages
-          umbrella-dir: pr-preview
+          ref: gh-pages
+          filter: blob:none
+          sparse-checkout: .nojekyll
+          sparse-checkout-cone-mode: false
+      # Only a preview whose pull request is known to be closed goes. A
+      # push that loses a race with a deploy starts again from the new
+      # gh-pages head.
+      - name: Remove them from gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for try in 1 2 3 4 5; do
+            git fetch -q --depth 1 origin gh-pages
+            git reset -q --hard FETCH_HEAD
+            for dir in $(git ls-tree --name-only HEAD pr-preview/); do
+              state=$(gh pr view "${dir##*/pr-}" -R "$GITHUB_REPOSITORY" \
+                --json state -q .state || echo OPEN)
+              if [ "$state" != OPEN ]; then
+                git rm -rq --cached --sparse "$dir"
+              fi
+            done
+            if git diff --cached --quiet; then
+              echo "No closed pull request has a preview"
+              exit 0
+            fi
+            git commit -q -m "Remove the previews of closed pull requests"
+            git push -q origin HEAD:gh-pages && exit 0
+            echo "::warning::gh-pages moved (try $try); trying again"
+            sleep 10
+          done
+          exit 1

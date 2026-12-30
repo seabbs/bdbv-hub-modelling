@@ -82,3 +82,22 @@ def test_a_closed_pull_request_s_caches_are_deleted() -> None:
     assert job["permissions"]["actions"] == "write"
     steps = yaml.safe_dump(job["steps"])
     assert "refs/pull/${{ github.event.number }}/merge" in steps
+
+
+def test_the_clean_up_runs_on_a_trigger_github_allows() -> None:
+    # GitHub blocks pull_request_target on public repositories by default.
+    path = GITHUB / "workflows" / "pr-closed.yml"
+    workflow = yaml.safe_load(path.read_text())
+    assert workflow[True] == {"pull_request": {"types": ["closed"]}}
+    # Its own run is one of the pull request's running workflows.
+    (cancel,) = workflow["jobs"]["cancel"]["steps"]
+    assert "$GITHUB_RUN_ID" in cancel["run"]
+
+
+def test_a_closed_pull_request_clears_every_closed_one_s_preview() -> None:
+    path = GITHUB / "workflows" / "pr-closed.yml"
+    steps = yaml.safe_load(path.read_text())["jobs"]["remove"]["steps"]
+    script = "\n".join(s.get("run", "") for s in steps)
+    assert "pr-preview/" in script
+    assert "OPEN" in script
+    assert "--force" not in script
