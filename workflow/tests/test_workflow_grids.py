@@ -14,22 +14,22 @@ TABLE = CONFIG["grid_rounds"]
 RETIRED = CONFIG["retired_rounds"]
 
 
-def test_the_grid_has_rounds_69_to_80():
+def test_the_grid_has_rounds_81_to_92():
     # Ten training rounds for 8,000 simulations, of the simulator's
     # version 2.
-    assert TABLE["rounds"] == [70, 71, 72, 73, 75, 76, 77, 78, 79, 80]
-    assert grids.owner(80, TABLE) == grids.GRID
-    assert TABLE["validation_round"] == 69
+    assert TABLE["rounds"] == [82, 83, 84, 85, 87, 88, 89, 90, 91, 92]
+    assert grids.owner(92, TABLE) == grids.GRID
+    assert TABLE["validation_round"] == 81
     # Never trained on or monitored, and scored only for the final model.
-    assert TABLE["test_round"] == 74
-    assert grids.owner(74, TABLE) == grids.GRID
+    assert TABLE["test_round"] == 86
+    assert grids.owner(86, TABLE) == grids.GRID
 
 
 def test_earlier_versions_rounds_are_retired():
-    assert (RETIRED["first"], RETIRED["last"]) == (9, 68)
-    for r in (9, 20, 33, 44, 45, 56, 57, 62, 68):
+    assert (RETIRED["first"], RETIRED["last"]) == (9, 80)
+    for r in (9, 20, 33, 44, 45, 56, 57, 68, 69, 74, 80):
         assert grids.owner(r, TABLE, RETIRED) == grids.RETIRED
-    assert grids.owner(69, TABLE, RETIRED) == grids.GRID
+    assert grids.owner(81, TABLE, RETIRED) == grids.GRID
     assert grids.owner(8, TABLE, RETIRED) is None
 
 
@@ -65,18 +65,18 @@ def test_rounds_are_unset_by_default():
 
 
 def test_all_rounds_are_the_grid_s_own_once_each():
-    assert grids.all_rounds(TABLE) == list(range(69, 81))
-    assert grids.all_rounds({**TABLE, "topup_round": 81})[-1] == 81
+    assert grids.all_rounds(TABLE) == list(range(81, 93))
+    assert grids.all_rounds({**TABLE, "topup_round": 93})[-1] == 93
     bare = {"rounds": [2, 1], "validation_round": 1}
     assert grids.all_rounds(bare) == [1, 2]
 
 
 def test_a_retired_round_is_never_released():
-    grids.check_release([69, 70, 74, 4], TABLE, RETIRED)
+    grids.check_release([81, 82, 86, 4], TABLE, RETIRED)
     with pytest.raises(ValueError, match="round 45 is an earlier grid's"):
-        grids.check_release([69, 45], TABLE, RETIRED)
+        grids.check_release([81, 45], TABLE, RETIRED)
     with pytest.raises(ValueError, match="round 57 is an earlier grid's"):
-        grids.check_release([69, 57], TABLE, RETIRED)
+        grids.check_release([81, 57], TABLE, RETIRED)
 
 
 def test_the_config_names_no_grid_version():

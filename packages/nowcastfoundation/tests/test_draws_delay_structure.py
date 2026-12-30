@@ -181,13 +181,13 @@ def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
 
 def test_withdrawn_shares_are_beta_with_a_tail_of_sustained_rates(grid):
     # Mostly a few percent of first reports withdrawn, as most German
-    # strata and BDBV, with tens of percent in some, as Bremen's.
+    # strata and BDBV, with tens of percent in few, as Bremen's.
     d = grid["distributions"]["withdraw_share"]
     assert d["dist"] == "beta"
     share = stats.beta(d["a"], d["b"], d["lower"], d["upper"] - d["lower"])
     lo, mid, hi = share.ppf([0.05, 0.5, 0.95])
-    assert 0.01 < mid < 0.06
-    assert 0.2 < hi < 0.4
+    assert 0.015 < mid < 0.02
+    assert 0.1 < hi < 0.2
     # The sampler draws the same distribution, within (0, 1).
     x = draws.draw_setting(grid, "withdraw_share", draws.generator(2), 200_000)
     q = np.quantile(x, [0.05, 0.5, 0.95])
@@ -214,7 +214,7 @@ def test_pooled_withdrawn_shares_stay_within_zero_and_one(grid):
     shares = np.asarray(shares)
     assert shares.min() > 0
     assert shares.max() < 1
-    assert 0.02 < np.median(shares) < 0.06
+    assert 0.01 < np.median(shares) < 0.03
 
 
 def test_ascertainment_changes_are_drawn_by_stratum(grid, sims):

@@ -101,7 +101,7 @@ def test_the_paper_s_realism_reads_the_grid_s_rounds(tmp_path, target):
     # a failed glob at run time.
     block = out.stdout.split("rule sim_realism:", 1)[1]
     inputs = re.search(r"^\s+input: (.*)$", block, re.M)[1]
-    assert re.search(r"/rounds/r70/sims/settings-\d+\.csv", inputs)
+    assert re.search(r"/rounds/r82/sims/settings-\d+\.csv", inputs)
 
 
 def test_the_paper_s_disease_table_is_a_workflow_output(tmp_path):

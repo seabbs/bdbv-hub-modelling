@@ -308,13 +308,13 @@ factors:
     fixed_days: 3
     weekly: 3
   # Revisions that file a few percent of reports under a nearby day and
-  # move them back later, in 30% of sims.
+  # move them back later, in 15% of sims.
   revisions:
-    'no': 7
+    'no': 17
     'yes': 3
   # Over-reporting withdrawn later: none in half of sims; in the other
   # half each stratum withdraws a share of its first reports
-  # (`withdraw_share`, mostly a few percent, tens of percent in some) over
+  # (`withdraw_share`, mostly a few percent, tens of percent in few) over
   # a segment of its observed days whose length (a share of them) and
   # place are drawn (`withdraw_span`, `withdraw_at`), so it is tied to no
   # weekday and mostly covers most of the series, after about one to
@@ -349,9 +349,9 @@ factors:
     'no': 3
     'yes': 1
   # Reporting that stops for good `report_stop_at` of the way through
-  # (pauses that resume are `shocks: outage`). In a tenth of sims.
+  # (pauses that resume are `shocks: outage`). In 5% of sims.
   report_stop:
-    'no': 9
+    'no': 19
     'yes': 1
   # Noise on the delay by stratum: static on every parameter
   # (`strata`), smooth over time on the spread in each stratum
@@ -1029,11 +1029,11 @@ distributions:
   withdraw_share:
     dist: beta
     a: 0.5
-    b: 6.0
+    b: 12.0
     lower: 0.0
     upper: 1.0
     layer: reporting
-    why: the share of first reports withdrawn over a segment, median 3.9% and up to 28% (95%), above 30% in about 1 in 25 (as Bremen's 22-51% a week); most German strata and BDBV withdraw a few percent
+    why: the share of first reports withdrawn over a segment, median 1.9% and up to 15% (95%), as most German strata (median 1.6%) and BDBV (0.5-2.5%), above 30% in about 1 in 250 (as Bremen's 22-51% a week)
   withdraw_at:
     dist: beta
     a: 1.0
@@ -1045,11 +1045,11 @@ distributions:
   withdraw_span:
     dist: beta
     a: 1.0
-    b: 0.6
+    b: 0.35
     lower: 0.0
     upper: 1.0
     layer: reporting
-    why: the segment's share of the observed days, median 69%, over 90% in a quarter of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 8 (as Bremen's five weeks)
+    why: the segment's share of the observed days, median 86%, over 90% in 45% of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 13 (as Bremen's five weeks)
   noise_days:
     dist: lognormal
     median: 7.0

@@ -108,31 +108,31 @@ synthetic:
   # `rounds_dir`). Each is `<seed>-<n>` of that round's seeds; `main` is
   # the main figure's example and each pick has its label.
   examples:
-    # TO RE-PICK once round 70 is simulated: these are round 58's picks
-    # moved to the same batch and simulation in round 70 (simulator
+    # TO RE-PICK once round 82 is simulated: these are round 58's picks
+    # moved to the same batch and simulation in round 82 (simulator
     # version 2), so their labels are not yet true of them.
-    round: 70
-    main: 37039-0012
+    round: 82
+    main: 38239-0012
     picks:
-      - [37002-0007, Multi-wave]
-      - [37039-0010, Large endemic outbreak]
-      - [37002-0019, Small sharp outbreak]
-      - [37039-0013, Most reported on the day]
-      - [37002-0003, Long delays]
-      - [37002-0011, Delay slowdown]
-      - [37039-0016, Walking delay with revisions]
-      - [37002-0006, Strong weekday effect]
-      - [37002-0013, Outages and withdrawals]
-      - [37002-0010, Over-reporting bursts]
-      - [37039-0015, Weekly reporting]
-      - [37002-0002, Fixed report days by place]
+      - [38202-0007, Multi-wave]
+      - [38239-0010, Large endemic outbreak]
+      - [38202-0019, Small sharp outbreak]
+      - [38239-0013, Most reported on the day]
+      - [38202-0003, Long delays]
+      - [38202-0011, Delay slowdown]
+      - [38239-0016, Walking delay with revisions]
+      - [38202-0006, Strong weekday effect]
+      - [38202-0013, Outages and withdrawals]
+      - [38202-0010, Over-reporting bursts]
+      - [38239-0015, Weekly reporting]
+      - [38202-0002, Fixed report days by place]
   # The simulations of each run's seeds, whose settings give the grid's
   # realised values.
   simulations:
-    development: $ROOT/rounds/r69/sims
+    development: $ROOT/rounds/r81/sims
     # The run's test round's folder under the rounds folder (ROOT in
     # config/local.env), held out whole (workflow config `grid_rounds`).
-    paper: $ROOT/rounds/r74/sims
+    paper: $ROOT/rounds/r86/sims
   # The synthetic runner's forecasts of them, with its
   # observations and factors beside them.
   forecasts:
@@ -294,25 +294,25 @@ evidence:
 
 # Data the development runs use.
 development:
-  # The run's validation round 69, 40 batches of 20 (seeds 36900 to
-  # 36939), for checking the setup.
+  # The run's validation round 81, 40 batches of 20 (seeds 38100 to
+  # 38139), for checking the setup.
   synthetic_seeds: [
-    36900, 36901, 36902, 36903, 36904, 36905, 36906, 36907, 36908, 36909,
-    36910, 36911, 36912, 36913, 36914, 36915, 36916, 36917, 36918, 36919,
-    36920, 36921, 36922, 36923, 36924, 36925, 36926, 36927, 36928, 36929,
-    36930, 36931, 36932, 36933, 36934, 36935, 36936, 36937, 36938, 36939,
+    38100, 38101, 38102, 38103, 38104, 38105, 38106, 38107, 38108, 38109,
+    38110, 38111, 38112, 38113, 38114, 38115, 38116, 38117, 38118, 38119,
+    38120, 38121, 38122, 38123, 38124, 38125, 38126, 38127, 38128, 38129,
+    38130, 38131, 38132, 38133, 38134, 38135, 38136, 38137, 38138, 38139,
   ]
 
 # Data kept out of every development run.
 # Only the `paper` target reads them.
 heldout:
   # Outbreaks simulated with seeds the fine-tune never saw: the run's
-  # test round 74, 40 batches of 20 (seeds 37400 to 37439).
+  # test round 86, 40 batches of 20 (seeds 38600 to 38639).
   synthetic_seeds: [
-    37400, 37401, 37402, 37403, 37404, 37405, 37406, 37407, 37408, 37409,
-    37410, 37411, 37412, 37413, 37414, 37415, 37416, 37417, 37418, 37419,
-    37420, 37421, 37422, 37423, 37424, 37425, 37426, 37427, 37428, 37429,
-    37430, 37431, 37432, 37433, 37434, 37435, 37436, 37437, 37438, 37439,
+    38600, 38601, 38602, 38603, 38604, 38605, 38606, 38607, 38608, 38609,
+    38610, 38611, 38612, 38613, 38614, 38615, 38616, 38617, 38618, 38619,
+    38620, 38621, 38622, 38623, 38624, 38625, 38626, 38627, 38628, 38629,
+    38630, 38631, 38632, 38633, 38634, 38635, 38636, 38637, 38638, 38639,
   ]
   # First held-out German nowcast date.
   # The benchmark's dates run from 2021-11-22 to 2022-04-29.

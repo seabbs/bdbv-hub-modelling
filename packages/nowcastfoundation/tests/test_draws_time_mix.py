@@ -48,10 +48,10 @@ def test_withdrawals_are_none_or_some_in_about_half_each(designs) -> None:
 def test_withdrawn_share_prior_reaches_sustained_rates(grid) -> None:
     d = grid["distributions"]["withdraw_share"]
     prior = stats.beta(d["a"], d["b"], d["lower"], d["upper"] - d["lower"])
-    # Mostly a few percent, as most German strata and BDBV, but tens of
-    # percent in some, as Bremen's ~30% over weeks.
-    assert 0.01 < prior.median() < 0.06
-    assert prior.sf(0.3) > 0.02
+    # Mostly one or two percent, as most German strata and BDBV, and tens
+    # of percent in few, as Bremen's ~30% over weeks.
+    assert 0.015 < prior.median() < 0.02
+    assert 0.002 < prior.sf(0.3) < 0.006
     assert prior.ppf(0.99) < 0.7
 
 
@@ -96,8 +96,8 @@ def test_withdrawal_segments_span_most_of_the_series_in_most_sims(grid):
     Bremen's five weeks, are kept."""
     d = grid["distributions"]["withdraw_span"]
     prior = stats.beta(d["a"], d["b"])
-    assert prior.median() > 0.5
-    assert prior.sf(0.9) > 0.15
+    assert prior.median() > 0.8
+    assert prior.sf(0.9) > 0.4
     assert prior.cdf(0.2) > 0.05
 
 

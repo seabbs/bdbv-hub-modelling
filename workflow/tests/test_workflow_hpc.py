@@ -335,18 +335,18 @@ def test_results_bring_the_rounds_simulations_home(tmp_path):
     # them: counts, settings and latent paths alike.
     got = hpc.rsync_results("hpc", "/r", tmp_path)
     rounds = [a for a in got if a.startswith("--exclude=/rounds/")]
-    assert rounds == ["--exclude=/rounds/r74/"]
+    assert rounds == ["--exclude=/rounds/r86/"]
     # Archive mode keeps the HPC's file times, so nothing older reruns.
     assert "-az" in got
 
 
 def test_results_never_bring_the_test_round(tmp_path):
-    assert hpc.config_test_round() == 74
+    assert hpc.config_test_round() == 86
     got = hpc.rsync_results("hpc", "/r", tmp_path)
     filters = [a for a in got if a.startswith(("--include", "--exclude"))]
-    assert filters[0] == "--exclude=/rounds/r74/"
+    assert filters[0] == "--exclude=/rounds/r86/"
     one = hpc.rsync_results("hpc", "/r", tmp_path, run="tiny")
-    assert "--exclude=/rounds/r74/" in one
+    assert "--exclude=/rounds/r86/" in one
 
 
 def test_the_test_round_is_read_from_the_config(tmp_path):

@@ -328,7 +328,7 @@ def test_the_stage_plans_nothing_held_out(plan):
     ]
     assert shells
     assert not [x for x in shells if "--held-out" in x]
-    held = re.compile(r"/r74/|\b374[0-3]\d\b")
+    held = re.compile(r"/r86/|\b386[0-3]\d\b")
     lines = [
         x
         for x in plan.splitlines()
