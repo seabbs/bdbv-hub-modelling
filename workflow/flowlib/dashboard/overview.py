@@ -58,22 +58,31 @@ REFERENCE_MODEL = "randomwalknowcast"
 GROUPS: dict[str, str] = {
     "overall": "Overall mean",
     "validation": "Synthetic validation",
-    "germany": "Germany mean",
+    "germany": "Germany mean, 7-day",
     "ebola": "Ebola mean",
-    "germany:national": "Germany national",
-    "germany:age": "Germany by age",
-    "germany:states": "Germany by state",
+    "germany:national:daily": "Germany national, daily",
+    "germany:national": "Germany national, 7-day",
+    "germany:age:daily": "Germany by age, daily",
+    "germany:age": "Germany by age, 7-day",
+    "germany:states:daily": "Germany by state, daily",
+    "germany:states": "Germany by state, 7-day",
     "ebola:national": "Ebola national",
     "ebola:provinces": "Ebola provinces",
 }
-"""The groups, in page order: the means, then the score tables' levels."""
+"""The groups, in page order: the means, then the score tables' levels.
+
+Germany's levels are each on the daily counts and on the 7-day sums.
+"""
 
 MEANS: dict[str, tuple[str, ...]] = {
     "germany": ("germany:national", "germany:age", "germany:states"),
     "ebola": ("ebola:national", "ebola:provinces"),
     "overall": ("validation", "germany", "ebola"),
 }
-"""The groups each mean is over, equally weighted, in the order made."""
+"""The groups each mean is over, equally weighted, in the order made.
+
+Germany's is over the 7-day sums, the hub's target, alone.
+"""
 
 ROWS = ("overall", "validation", "germany", "ebola")
 """The groups of the chart's first row; the others are its second."""
@@ -93,6 +102,10 @@ SCORES = {
 
 MISSING = {
     "validation": "no random walk nowcast on the validation simulations yet",
+    **{
+        f"germany:{level}:daily": "no finished unit's daily counts yet"
+        for level in ("national", "age", "states")
+    },
 }
 """Why a group has no values where its tables do not give them."""
 
@@ -103,7 +116,10 @@ RUN_TABLE = "reports/checkpoint-scores.csv"
 """A run's own German table (workflow rule run_table)."""
 
 GERMAN_TARGET = "7day"
-"""The German view scored: the hub's 7-day sums."""
+"""The view of a German row that names none: the hub's 7-day sums."""
+
+GERMAN_GROUPS = {"7day": "", "daily": ":daily"}
+"""The German views scored: each one's suffix on its level's group."""
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -259,11 +275,20 @@ def checkpoint(run: str, n: Any, model: str = nowcasts.RUN_MODEL) -> str | None:
     return f"{key}#{got}"
 
 
-def _german_row(row: Mapping[str, str], rule: str) -> bool:
+def _german_target(row: Mapping[str, Any]) -> str:
+    return row.get("target") or GERMAN_TARGET
+
+
+def _german_group(row: Mapping[str, Any]) -> str:
+    """Return a German row's group: its level's, on its view."""
+    return f"germany:{row.get('level')}{GERMAN_GROUPS[_german_target(row)]}"
+
+
+def _german_row(row: Mapping[str, Any], rule: str) -> bool:
     return (
         row.get("study") == "germany"
         and row.get("rule") == rule
-        and (row.get("target") or GERMAN_TARGET) == GERMAN_TARGET
+        and _german_target(row) in GERMAN_GROUPS
         and not (row.get("layout") or "").strip()
     )
 
@@ -280,9 +305,9 @@ def german(
     """Add Germany's values: each run's own table, then the cache's.
 
     A run with no table yet has its finished units' (`partial.german`),
-    which give every run's scores with their parts. `values` are by part
-    of the horizons (`HORIZONS`); a table's rows are nowcasts unless they
-    say (`horizons`).
+    which give every run's scores with their parts and its daily counts.
+    `values` are by part of the horizons (`HORIZONS`); a table's rows are
+    nowcasts unless they say (`horizons`).
     """
 
     def part(row: Mapping[str, Any]) -> _Values:
@@ -302,14 +327,13 @@ def german(
 
         for row in [*finished, *table]:
             if _german_row(row, rule):
-                level = f"germany:{row.get('level')}"
-                part(row).score(level, series_of(row), row, "wis")
+                part(row).score(_german_group(row), series_of(row), row, "wis")
         for row in [*table, *finished]:
             if not _german_row(row, rule):
                 continue
             series = series_of(row)
             part(row).add(
-                f"germany:{row.get('level')}",
+                _german_group(row),
                 series,
                 row.get("rel_log_wis"),
                 row.get("rel_wis"),
@@ -327,9 +351,9 @@ def german(
             series = checkpoint(
                 series, row.get("outbreaks"), row.get("model", "")
             )
-        part(row).score(f"germany:{row.get('level')}", series, row, "wis")
+        part(row).score(_german_group(row), series, row, "wis")
         part(row).add(
-            f"germany:{row.get('level')}",
+            _german_group(row),
             series,
             row.get("rel_log_wis"),
             row.get("rel_wis"),
@@ -553,7 +577,7 @@ def payload(
                 "row": 0 if g in ROWS else 1,
                 "score": (
                     "geometric mean of "
-                    + ", ".join(GROUPS[p] for p in MEANS[g])
+                    + "; ".join(GROUPS[p] for p in MEANS[g])
                     if g in MEANS
                     else SCORES[g.split(":")[0]]
                 ),

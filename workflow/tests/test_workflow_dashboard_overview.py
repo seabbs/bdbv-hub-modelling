@@ -173,8 +173,11 @@ def test_the_groups_are_the_means_then_the_tables_levels(tmp_path):
         "ebola",
     ]
     assert [g["key"] for g in got["groups"] if g["row"] == 1] == [
+        "germany:national:daily",
         "germany:national",
+        "germany:age:daily",
         "germany:age",
+        "germany:states:daily",
         "germany:states",
         "ebola:national",
         "ebola:provinces",
@@ -509,7 +512,7 @@ def test_values_can_be_relative_to_zero_shot_on_a_nowcast(tmp_path):
     assert got["reference"] == ON_NOWCAST
     assert got["values"]["germany:national"]["a#400"] == [1.6, 30]
     assert got["values"]["germany:national"]["rw"] == [2.0, 30]
-    # Ebola's tables do not score it: nothing to scale to.
+    # These Ebola tables have no value for it: nothing to scale to.
     assert "ebola:national" not in got["values"]
 
 
@@ -535,6 +538,60 @@ def test_the_scores_themselves_have_their_parts(tmp_path, monkeypatch):
     # A CRPS has no parts, and a mean of levels no score of its own.
     assert got["values"]["ebola:national"]["a#400"] == [1.0, 21, None]
     assert not {g["key"] for g in got["groups"]} & set(overview.MEANS)
+
+
+@needs_node
+def test_german_daily_counts_and_7_day_sums_are_their_own_groups(
+    tmp_path, monkeypatch
+):
+    rs, refs, cache = _fixture(tmp_path)
+    rows = [
+        {
+            **_german(level, "foundation_zeroshot", "n400", 400, value),
+            "target": target,
+            "horizons": part,
+            "wis": value * 4,
+            "log_wis": value * 3,
+        }
+        for level in GERMAN
+        for target, value in (("daily", 2.0), ("7day", 0.6), ("other", 9.0))
+        for part in overview.HORIZONS
+    ]
+    monkeypatch.setattr(overview.partial, "german", lambda *_: rows)
+    data = overview.payload(rs[1:], refs, cache, [], "R")
+    names = {g["key"]: g["label"] for g in data["groups"]}
+    assert names["germany:national:daily"] == "Germany national, daily"
+    assert names["germany:national"] == "Germany national, 7-day"
+    for part in overview.HORIZONS:
+        view = _node("overviewPart", data, part)
+        scores = _node("overviewScores", view, "log")["values"]
+        for level in GERMAN:
+            daily, sums = f"germany:{level}:daily", f"germany:{level}"
+            assert view["values"][daily] == {"b#400": [2.0, 30]}
+            assert view["values"][sums] == {"b#400": [0.6, 30]}
+            assert scores[daily]["b#400"][0] == 6.0
+            assert scores[sums]["b#400"][0] == 1.8
+        # The mean is over the 7-day sums alone, and says so.
+        assert view["values"]["germany"] == {"b#400": [0.6, 90]}
+    assert names["germany"] == "Germany mean, 7-day"
+    by = {g["key"]: g["score"] for g in data["groups"]}
+    assert "daily" not in by["germany"]
+    assert "7-day" in by["overall"]
+
+
+def test_a_row_with_no_target_is_the_7_day_sums(tmp_path):
+    rs, refs, cache = _fixture(tmp_path)
+    path = tmp_path / "a" / "reports" / "checkpoint-scores.csv"
+    path.write_text(path.read_text().replace(",7day,", ",,"))
+    got = overview.payload(rs, refs, cache, [], "R")["values"]
+    assert got["germany:national"]["a#400"] == [0.8, 30]
+    assert "germany:national:daily" not in got
+
+
+@needs_node
+def test_groups_are_wide_enough_for_their_names():
+    for width in (300, 640, 900):
+        assert width / _node("overviewFit", 8, 1, width)["per"] >= 84
 
 
 @needs_node

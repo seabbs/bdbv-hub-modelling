@@ -426,7 +426,9 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
         "n400": scores("n400", "foundation_zeroshot", 1.0, days),
     }
     monkeypatch.setattr(
-        partial, "_german_scores", lambda _, lb, *__: got.get(lb)
+        partial,
+        "_german_scores",
+        lambda _, lb, __, target: got.get(lb) if target == "7day" else None,
     )
     rows = partial.german(run, cache, "mini")
     # Forecasts alone here: a part of the horizons, and over them all.
@@ -452,6 +454,45 @@ def test_german_rows_come_from_the_finished_units(tmp_path, monkeypatch):
     # Nothing to compare with yet.
     got["reference-mini"] = None
     assert partial.german(run, cache, "mini") == []
+
+
+def test_german_rows_are_of_each_target_with_its_own_cells(
+    tmp_path, monkeypatch
+):
+    import pandas as pd
+
+    from nowcastgermany import checkpoint as ck
+
+    run, cache = tmp_path / "r", tmp_path / "cache"
+    units = run / "scores" / "germany-days"
+    (units / "n100").mkdir(parents=True)
+    (units / "n100.done").touch()
+    ends = {"7day": ["2022-01-09"], "daily": ["2022-01-08", "2022-01-09"]}
+    wis = {"7day": 1.0, "daily": 6.0}
+
+    def scores(_folder, label, _on_disk, target):
+        tuned = label == "n100"
+        return pd.DataFrame(
+            {
+                "level": "national",
+                "origin": "2022-01-01",
+                "location": "DE",
+                "target_end_date": ends[target],
+                "horizon": 3,
+                "model": "foundation_zeroshot" if tuned else ck.BASELINE,
+                "checkpoint": label if tuned else "zero-shot",
+                "wis": wis[target] if tuned else 2.0,
+                "log_wis": wis[target] if tuned else 2.0,
+            }
+        )
+
+    monkeypatch.setattr(partial, "_german_scores", scores)
+    got = {
+        r["target"]: (r["rel_log_wis"], r["n"])
+        for r in partial.german(run, cache, "mini")
+        if r["checkpoint"] == "n100" and r["horizons"] == "all"
+    }
+    assert got == {"7day": (0.5, 1), "daily": (3.0, 2)}
 
 
 def test_a_german_unit_s_scores_are_kept_across_builds(tmp_path):
@@ -499,3 +540,45 @@ def test_a_german_unit_is_scored_on_both_scales(tmp_path, monkeypatch):
     got = partial._german_scores(tmp_path, "n1", None)
     assert got["wis"].iloc[0] == 10.0
     assert np.isclose(got["log_wis"].iloc[0], np.log(21 / 11))
+
+
+def _unit_rows(target, value):
+    """Return one day's forecast of view `target`: `value` for a truth of 10."""
+    import pandas as pd
+
+    from nowcastgermany import evaluation as de
+
+    levels = sorted({*de.QUANTILE_LEVELS, *de.OUTER_LEVELS})
+    return pd.DataFrame(
+        {
+            "model": "foundation",
+            "target": target,
+            "origin": "2021-12-01",
+            "location": "DE",
+            "target_end_date": "2021-12-01",
+            "horizon": 0,
+            "quantile": levels,
+            "value": value,
+            "truth": 10.0,
+            "truth_vintage": "2022-01-10",
+        }
+    )
+
+
+def test_a_german_unit_s_two_views_are_scored_and_kept_apart(tmp_path):
+    # Read from the unit's own file, scored, then read back as kept.
+    import pandas as pd
+
+    unit, kept = tmp_path / "n1", tmp_path / "kept"
+    unit.mkdir()
+    pd.concat([_unit_rows("7day", 70.0), _unit_rows("daily", 13.0)]).to_csv(
+        unit / "2021-12-01.csv.gz", index=False
+    )
+    for _ in range(2):
+        partial._GERMAN.clear()
+        got = {
+            t: partial._german_scores(unit, "n1", kept, t)["wis"].iloc[0]
+            for t in ("7day", "daily")
+        }
+        assert got == pytest.approx({"7day": 60.0, "daily": 3.0})
+    assert len(list(kept.iterdir())) == 2

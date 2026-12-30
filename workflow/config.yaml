@@ -468,14 +468,19 @@ hub_rounds:
 ft_check:
   # The BDBV foundation-model check (rules/report.smk, bdbvhub.ftcheck):
   # every hub release forecast by each model, scored together with
-  # pairwise relative skill scaled to `reference`. `models` are made once
-  # per code change and reused; `finetuned` reruns alone for each
+  # pairwise relative skill scaled to `reference`. `models` are the
+  # reference models, shared with `ebola_dev`, made once per code change
+  # and reused; `finetuned` reruns alone for each
   # checkpoint, `checkpoint`, or
   # packages/nowcastfoundation/config/finetune.toml's when empty. A
   # checkpoint is its spec, `slots-<hash>` for one with the series bias,
   # for example slots-08f3982239a3.
   reference: randomwalknowcast
-  models: [randomwalknowcast, foundation_zeroshot]
+  models: &reference_models
+    - randomwalknowcast
+    - foundation_zeroshot
+    - foundation_zeroshot_complete
+    - foundation_zeroshot_baselinenowcast
   finetuned: foundation
   checkpoint: ""
   # The jobs each model's forecasts of the releases are made in, by
@@ -488,8 +493,7 @@ ebola_dev:
   # dashboard's unit folder (its `ebola` dataset reads the same one).
   unit: &ebola_unit ebola-hub
   reference: randomwalknowcast
-  models:
-    [randomwalknowcast, foundation_zeroshot, foundation_zeroshot_complete]
+  models: *reference_models
   # The jobs each model's forecasts of the development releases are made
   # in, by release, then joined by the forecast itself, which reuses them.
   shards: 6
