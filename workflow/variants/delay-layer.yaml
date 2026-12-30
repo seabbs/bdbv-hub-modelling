@@ -1,8 +1,7 @@
 # A variant of workflow/config.yaml (flowlib.variants): does a layer that
 # tells the model each lag row's delay help (nowcastfoundation.delay_layer)?
-# For each Chronos-3 size, the simulation fine-tune, real data on top of it
-# and real data alone, each the repository's run of the same name with the
-# layer added and nothing else changed. `VARIANT=delay-layer`.
+# The base simulation fine-tune with the layer added and nothing else
+# changed. `VARIANT=delay-layer`.
 finetune:
   delay_lr: 1.0e-4
 runs:
@@ -10,12 +9,4 @@ runs:
   nobiases: {delay_lr: null}
   nobiases-realdata: {delay_lr: null}
 train_runs:
-  - tiny-finetuned
-  - mini-finetuned
-  - tiny-realdata
-  - tiny-realdata-finetuned
-  - mini-realdata
-  - mini-realdata-finetuned
   - finetuned
-  - realdata
-  - realdata-finetuned

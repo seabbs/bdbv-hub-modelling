@@ -100,7 +100,7 @@ and $-\infty$ where row $j$ is not observed or belongs to another block packed i
 #### Delay layer
 
 The model reads a block's rows as a set, and nothing in a lagged series says which delay it holds.
-A further set of runs adds a layer that tells it (*Delay layer against none*).
+A further run adds a layer that tells it (*Delay layer against none*).
 The reported models do not have it.
 
 - The layer adds a learned label for its delay to each token of a lagged series, between the input embedding and the first encoder layer:
@@ -1539,8 +1539,8 @@ Ebola hub: the ablation's reported checkpoint against the synthetic reporting mo
 
 ### Delay layer against none
 
-- We repeated the simulation fine-tune, real data alone and real data after the simulation fine-tune with the delay layer (Methods, *Delay layer*), for Chronos-3 tiny, mini and base.
-- Each run is otherwise the one without the layer: the same blocks, simulations, learning rates of the adapter and biases, passes and choice of the reported checkpoint.
+- We repeated the simulation fine-tune of Chronos-3 base with the delay layer (Methods, *Delay layer*).
+- The run is otherwise the one without the layer: the same blocks, simulations, learning rates of the adapter and biases, and choice of the reported checkpoint.
 - The layer trains at a learning rate of $10^{-4}$, falling linearly to zero with the others.
 - Results: @placeholder.
 
