@@ -26,6 +26,7 @@ a simulation's draws do not depend on the others'.
 from __future__ import annotations
 
 import datetime as dt
+import gc
 import platform
 import socket
 import sys
@@ -71,6 +72,12 @@ LATENT = (
 )
 """The latent file's columns: each outbreak's whole path (`location`
 `all`), or each independent stratum's."""
+
+MAPS = Path("/proc/self/maps")
+"""This process's memory maps, one a line (Linux)."""
+
+MAP_LIMIT = Path("/proc/sys/vm/max_map_count")
+"""The most memory maps a process may hold (Linux)."""
 
 START = dt.date(2026, 1, 3)
 """A series' first day with offset 0."""
@@ -346,6 +353,27 @@ def _n_days(values: Mapping[str, Any]) -> int:
     return frame_days(int(values["weeks"]), int(values["max_delay"]))
 
 
+def _free_programs() -> None:
+    """Drop JAX's compiled programs once they fill half the memory maps.
+
+    Each simulation compiles programs for its own shapes, and each takes
+    memory maps. Linux ends a process that passes `vm.max_map_count` (an
+    LLVM "Cannot allocate memory" error). The draws do not change. A host
+    without the limit keeps them.
+    """
+    try:
+        limit = int(MAP_LIMIT.read_text())
+        with MAPS.open("rb") as lines:
+            used = sum(1 for _ in lines)
+    except OSError:
+        return
+    if used > limit // 2:
+        import jax
+
+        jax.clear_caches()  # type: ignore[no-untyped-call]
+        gc.collect()
+
+
 def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
     """Run one draw of each job through the joint model.
 
@@ -358,6 +386,7 @@ def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
     grid = batch.grid
     out = []
     for j in jobs:
+        _free_programs()
         key = int(generator(batch.seed, *j.key, LATENT_KEY).integers(2**31 - 1))
         try:
             latent, counts, added = outbreak.simulate_outbreak(
