@@ -695,7 +695,7 @@ Figure&nbsp;4: Held-out synthetic data, our models: forecasts against the truth 
 </figcaption>
 </figure>
 </div>
-<p>On the development simulations, the synthetic reporting model scored pending relative to the random walk nowcast, against 1.18 for zero-shot Chronos-3 on the reporting triangle and 1.01 on complete data. The synthetic reporting model [outperformed / matched] zero-shot Chronos-3 and the random walk nowcast, [most at short horizons / across horizons] (<a href="#fig-synthetic" class="quarto-xref">Figure&nbsp;4</a>). The scores for each data aggregation and level are in the Supporting Information (<em>Held-out synthetic data</em>).</p>
+<p>On the development simulations, the synthetic reporting model scored pending relative to the random walk nowcast, against 1.51 for zero-shot Chronos-3 on the reporting triangle and 1.21 on complete data. The synthetic reporting model [outperformed / matched] zero-shot Chronos-3 and the random walk nowcast, [most at short horizons / across horizons] (<a href="#fig-synthetic" class="quarto-xref">Figure&nbsp;4</a>). The scores for each data aggregation and level are in the Supporting Information (<em>Held-out synthetic data</em>).</p>
 </section>
 <section id="performance-on-the-german-covid-19-hospitalisation-nowcast-hub" class="level3">
 <h3 class="anchored" data-anchor-id="performance-on-the-german-covid-19-hospitalisation-nowcast-hub">Performance on the German COVID-19 hospitalisation nowcast hub</h3>
@@ -770,7 +770,7 @@ Figure&nbsp;8: Ebola forecasting hub, every hub submission with ours, scored by 
 </section>
 <section id="sensitivity-analyses-1" class="level3">
 <h3 class="anchored" data-anchor-id="sensitivity-analyses-1">Sensitivity analyses</h3>
-<p>Given the random walk nowcast’s median as complete counts, zero-shot Chronos-3 scored 0.81 on the development simulations and pending on the German development period, relative to the random walk nowcast. The synthetic reporting model on the same input scored pending and pending, against pending and pending on the reporting triangle.</p>
+<p>Given the random walk nowcast’s median as complete counts, zero-shot Chronos-3 scored 0.94 on the development simulations and pending on the German development period, relative to the random walk nowcast. The synthetic reporting model on the same input scored pending and pending, against pending and pending on the reporting triangle.</p>
 <p>On the Ebola test rounds, zero-shot Chronos-3 and the synthetic reporting model given the random walk nowcast’s median and the synthetic reporting model on the reporting triangle scored pending, pending and pending.</p>
 <p>Fine-tuning on real data instead of simulations changed the German held-out score by [X] and the Ebola score after 2026-11-08 by [X] (Supporting Information, <em>Real-data fine-tune against synthetic</em>). Fine-tuning on real data from the synthetic reporting model instead of from pretrained Chronos-3 changed these scores by [X] and [X].</p>
 <p>Relative to the synthetic reporting model on the development simulations and the German development period, the ablation without the attention biases scored pending and pending (Supporting Information, <em>Attention biases against none</em>). During development, the German development score at each run’s reported checkpoint changed by (not yet available) without the attention biases.</p>
@@ -788,7 +788,7 @@ Figure&nbsp;8: Ebola forecasting hub, every hub submission with ours, scored by 
 <ul>
 <li>We aimed to combine the forecasting of a foundation time series model with the delay handling of nowcasting methods, without specialist configuration.</li>
 <li>Fine-tuned on simulations alone, Chronos-3 base [beat / matched / fell short of] this aim.</li>
-<li>On held-out simulations it scored pending relative to the random walk nowcast, against 1.18 for zero-shot Chronos-3 on the reporting triangle and 1.01 on complete data.</li>
+<li>On held-out simulations it scored pending relative to the random walk nowcast, against 1.51 for zero-shot Chronos-3 on the reporting triangle and 1.21 on complete data.</li>
 <li>Fine-tuned Chronos-3 tiny and mini scored <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> and <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span> (Supporting Information, <em>Model size</em>).</li>
 <li>On the German nowcast hub it scored [X] relative to the random walk nowcast, ranking [X] of [X] models.</li>
 <li>On the Ebola hub it scored [X] as submitted from its first submission, in real time, ranking [X] of [X] submissions.</li>

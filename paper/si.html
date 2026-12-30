@@ -324,14 +324,14 @@ y^{(k)}_{p,t} = \sum_{s=t-k+1}^{t} y_{p,s},
 </ul></li>
 <li><strong>Changes over time.</strong>
 <ul>
-<li>R(t), ascertainment, the infection-to-reference delay and the reporting delay change over time in the same way, from one implementation with scales of their own.</li>
+<li>R(t), ascertainment, the infection-to-reference delay, the reporting delay and the chance of a correction change over time in the same way, from one implementation with scales of their own.</li>
 <li>Each draws from one menu of four components: a trend over the series, smooth variation, steps on random days and a periodic term.</li>
 <li>Smooth variation is an AR(1) on knots a week apart, with a time scale of about 2 to 9 weeks (5% to 95%), read linearly between the knots and through a Gaussian kernel with a standard deviation of 5 days.</li>
 <li>The knots fall on a drawn weekday, so the variation moves a little every day and bends on no fixed weekday.</li>
 <li>A step falls on a drawn day, and a simulation with steps has one or more, a mean of 1.4.</li>
 <li>Each component is on or off independently with its own chance (<a href="#tbl-sim-temporal" class="quarto-xref">Table&nbsp;1</a>), so a process can be fixed, vary smoothly, step while it varies smoothly, or combine any of them.</li>
 <li>A process is fixed when no component is on, and the shares of all the combinations sum to one.</li>
-<li>Strata share a process’s pattern in 57% of simulations, mix it with a pattern of their own in 29% and follow their own in 14%, and the strata can share the pattern for part of the series and then diverge, or the reverse.</li>
+<li>Strata share a process’s pattern in 57% of simulations, mix it with a pattern of their own in 29% and follow their own in 14%, and the strata can share the pattern for part of the series and then diverge, or the reverse. For the chance of a correction the three are equally likely and there is no switch.</li>
 <li>R(t) differs in three ways. Its trend is the slow fall in R(t) we draw outside endemic settings, its steps are the shifts in R(t), some of which react to effective R and so are applied in the renewal, and its periodic changes are the oscillating path, so it has no periodic component. Its places relate through the place structure of layer 5, which adds lagged and nested places to shared, related and independent ones. Endemic outbreaks always vary smoothly, as R(t) walks around 1.</li>
 <li>The reporting delay adds a slowdown, longer delays for a few weeks, as under reporting strain.</li>
 </ul></li>
@@ -399,6 +399,15 @@ Table&nbsp;1: Chance of each component of change over time by process. Component
 <td>10%</td>
 <td>40%</td>
 <td>3.5%</td>
+</tr>
+<tr class="odd">
+<td>Chance of a correction</td>
+<td>15%</td>
+<td>50%</td>
+<td>30%</td>
+<td>5%</td>
+<td>28%</td>
+<td>15%</td>
 </tr>
 </tbody>
 </table>
@@ -497,14 +506,23 @@ Table&nbsp;1: Chance of each component of change over time by process. Component
 <li><strong>Shocks, revisions and errors.</strong>
 <ul>
 <li>Reporting shocks add backlogs or outages.</li>
-<li>Revisions are true of real data, so we apply them to the release triangle afterwards, in a drawn share of simulations.</li>
+<li>Revisions are true of real data, so we apply them to the release triangle afterwards, in 15% of simulations.</li>
+<li>In 5% of simulations reporting stops for good part way through.</li>
 <li>Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.</li>
-<li>In half of simulations no reports are withdrawn.</li>
-<li>In the other half each stratum withdraws a share of its first reports over a segment of its observed reference dates, placed at a drawn point, so the segment is tied to no weekday.</li>
-<li>The segment’s length is a share of the observed dates drawn from a Beta(1, 0.6) distribution, with median 69%, over 90% in a quarter of simulations and under 20% in 1 in 8.</li>
-<li>The share withdrawn is drawn from a Beta(0.5, 6) distribution, with median 3.9% and above 30% in about 1 in 25 strata.</li>
+<li>In three quarters of simulations no reports are withdrawn steadily.</li>
+<li>In the other quarter each stratum withdraws a share of its first reports over a segment of its observed reference dates, placed at a drawn point, so the segment is tied to no weekday.</li>
+<li>The segment’s length is a share of the observed dates drawn from a Beta(1, 0.35) distribution, with median 86%, over 90% in 45% of simulations and under 20% in 1 in 13.</li>
+<li>The share withdrawn is drawn from a Beta(0.5, 12) distribution, with median 1.9% and above 30% in about 1 in 250 strata.</li>
 <li>Most German states and age groups withdraw a few percent of their first reports over the development period (median 1.6%), as do the BDBV data (0.5% to 2.5% in the main provinces), but Bremen withdrew 22% to 51% each week for five weeks.</li>
-<li>In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen’s hospitalisations in January 2022.</li>
+<li>In 10% of simulations there are short over-reporting bursts, in one stratum or a few and often more than one in each. A burst first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen’s hospitalisations in January 2022.</li>
+<li>In 15% of simulations there are one-off corrections, in one place or a few and often more than one in each. In a single release the place withdraws errors reported over the weeks before, 7% to 54% of a week’s reports (5% to 95%), as most of the German states’ large corrections are.</li>
+<li>In a third of simulations a burst or a one-off correction is followed by one in one or more other places, a median of about two weeks later and three times as likely in a place of the same region.</li>
+<li>The chance of a correction changes over calendar time by the shared menu (<em>Changes over time</em>) and is fixed in 28% of simulations.</li>
+<li>Withdrawals, revisions, bursts and one-off corrections follow this one change together, so a system that has had many corrections lately is more likely to have more.</li>
+<li>Strata share this change, mix it with their own or each follow their own, in a third of simulations each.</li>
+<li>The segment of withdrawals is the same for every stratum where strata share their reporting settings, and otherwise each stratum’s own.</li>
+<li>In a third of simulations withdrawals and revisions wait for a clean, one or more releases that each correct every past day in every stratum at once, as the Ebola release of 15 November 2026 did.</li>
+<li>The mixture covers systems whose places are corrected on their own, as the German states are, systems corrected everywhere at once, as the Ebola provinces were, and systems between them or with no corrections.</li>
 <li>Some cases are filed under a nearby reference day and moved later.</li>
 <li>Corrections come on the system’s next report day and can fall after the maximum reporting delay.</li>
 <li>The target is still the count as reported <span class="math inline">\(T\)</span> days after the reference date (<em>Loss</em>), and a lagged series can then fall from one delay to the next.</li>
@@ -656,6 +674,16 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 <tr class="odd">
 <td><code>delay_change_strata</code></td>
 <td><code>shared</code> (57%), <code>related</code> (29%), <code>independent</code> (14%)</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><code>problem_spread</code></td>
+<td><code>none</code> (67%), <code>linked</code> (33%)</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><code>quality_change_strata</code></td>
+<td><code>shared</code>, <code>related</code>, <code>independent</code></td>
 <td></td>
 </tr>
 <tr class="even">
@@ -1245,12 +1273,12 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </tr>
 <tr class="odd">
 <td><code>revisions</code></td>
-<td><code>no</code> (70%), <code>yes</code> (30%)</td>
+<td><code>no</code> (85%), <code>yes</code> (15%)</td>
 <td></td>
 </tr>
 <tr class="even">
 <td><code>withdrawals</code></td>
-<td><code>none</code>, <code>some</code></td>
+<td><code>none</code> (75%), <code>some</code> (25%)</td>
 <td></td>
 </tr>
 <tr class="odd">
@@ -1260,12 +1288,22 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </tr>
 <tr class="even">
 <td><code>report_stop</code></td>
-<td><code>no</code> (90%), <code>yes</code> (10%)</td>
+<td><code>no</code> (95%), <code>yes</code> (5%)</td>
 <td></td>
 </tr>
 <tr class="odd">
 <td><code>bursts</code></td>
-<td><code>none</code> (95%), <code>yes</code> (5%)</td>
+<td><code>none</code> (90%), <code>yes</code> (10%)</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><code>one_offs</code></td>
+<td><code>none</code> (85%), <code>yes</code> (15%)</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><code>correction_release</code></td>
+<td><code>own</code> (67%), <code>cleans</code> (33%)</td>
 <td></td>
 </tr>
 <tr class="even">
@@ -1305,8 +1343,8 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </tr>
 <tr class="odd">
 <td><code>withdraw_share</code></td>
-<td>Beta(0.5, 6)</td>
-<td>the share of first reports withdrawn over a segment, median 3.9% and up to 28% (95%), above 30% in about 1 in 25 (as Bremen’s 22-51% a week); most German strata and BDBV withdraw a few percent</td>
+<td>Beta(0.5, 12)</td>
+<td>the share of first reports withdrawn over a segment, median 1.9% and up to 15% (95%), as most German strata (median 1.6%) and BDBV (0.5-2.5%), above 30% in about 1 in 250 (as Bremen’s 22-51% a week)</td>
 </tr>
 <tr class="even">
 <td><code>withdraw_at</code></td>
@@ -1315,8 +1353,8 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </tr>
 <tr class="odd">
 <td><code>withdraw_span</code></td>
-<td>Beta(1, 0.6)</td>
-<td>the segment’s share of the observed days, median 69%, over 90% in a quarter of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 8 (as Bremen’s five weeks)</td>
+<td>Beta(1, 0.35)</td>
+<td>the segment’s share of the observed days, median 86%, over 90% in 45% of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 13 (as Bremen’s five weeks)</td>
 </tr>
 <tr class="even">
 <td><code>burst_at</code></td>
@@ -1329,41 +1367,76 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 <td>a burst’s first report at about 1.5 to 7 times the final count (5-95%), as Bremen’s 5 to 7</td>
 </tr>
 <tr class="even">
+<td><code>quality_trend</code></td>
+<td>LogNormal(median 0.7, sdlog 0.5)</td>
+<td>the chance of a correction rises or falls by about x1.4 to x5 (5-95%) over the series</td>
+</tr>
+<tr class="odd">
+<td><code>quality_smooth_sd</code></td>
+<td>LogNormal(median 0.8, sdlog 0.4)</td>
+<td>the log chance of a correction varies smoothly with an sd of 0.4 to 1.5 (5-95%), so a system has good and bad spells</td>
+</tr>
+<tr class="even">
+<td><code>quality_step</code></td>
+<td>LogNormal(median 1.4, sdlog 0.4)</td>
+<td>a step of about x2 to x15 (5-95%) in the chance of a correction, as a problem that starts or is fixed</td>
+</tr>
+<tr class="odd">
+<td><code>quality_periodic</code></td>
+<td>LogNormal(median 0.5, sdlog 0.4)</td>
+<td>a periodic change of about x1.3 to x2.6 (5-95%) in the chance of a correction</td>
+</tr>
+<tr class="even">
+<td><code>one_off_at</code></td>
+<td>Beta(1.2, 1.2) on [0.05, 0.98]</td>
+<td>one-off corrections anywhere but the first days</td>
+</tr>
+<tr class="odd">
+<td><code>one_off_size</code></td>
+<td>LogNormal(median 0.2, sdlog 0.6)</td>
+<td>a one-off withdraws about 7 to 54% of a week’s reports (5-95%), as the German states’ large ones</td>
+</tr>
+<tr class="even">
+<td><code>clean_at</code></td>
+<td>Beta(1.5, 1.5)</td>
+<td>a clean may fall anywhere in the series, less often at its ends</td>
+</tr>
+<tr class="odd">
 <td><code>revise_move</code></td>
 <td>Beta(0.6, 19.4)</td>
 <td>a few percent of counts filed under a nearby day</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>revise_keep</code></td>
 <td>LogNormal(median 14, sdlog 0.5)</td>
 <td>errors corrected after about one to five weeks</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><strong>Release layer, at fine-tune time</strong></td>
 <td></td>
 <td></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>start</code></td>
 <td>15% of blocks; at Uniform(0, 1) of the time from the first report to the cut-off</td>
 <td>releases that begin after the outbreak, so the first kept release fills in earlier onsets, as the Ebola hub’s first release did</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>no_lags</code></td>
 <td>5% of blocks</td>
 <td>counts alone, as when only the latest data are at hand</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>lag_jitter</code></td>
 <td>10% of blocks; lag count times Normal(1, 0.05), rounded</td>
 <td>lag counts near the rule’s, so the model does not rely on its exact value</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>lag_patterns</code></td>
 <td>10% of blocks, and 33% of other systems over the block limit, by a low memory option: <code>widening</code> (34%), <code>equal</code> (33%), <code>tail</code> (33%); <code>tail</code> keeps Uniform(0.25, 0.75) of the lags</td>
 <td>lags grouped into fewer series, so large blocks need less memory</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>cadences</code> (daily)</td>
 <td><code>daily</code> (47%), <code>weekly</code> (33%), <code>daily_gaps</code> (10%), <code>weekdays</code> (10%)</td>
 <td>release cadences of the daily blocks</td>
@@ -1377,8 +1450,8 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </section>
 <section id="the-held-out-synthetic-set" class="level4">
 <h4 class="anchored" data-anchor-id="the-held-out-synthetic-set">The held-out synthetic set</h4>
-<p>The held-out set is simulated from the grid config <code>packages/nowcastfoundation/config/finetune/grid.yaml</code> with seeds 37400 to 37439, 20 simulations each. We evaluate draw 1 of each simulation, so the outbreaks are independent. The fine-tune never trains on these seeds. The workflow config records the seeds. The synthetic runner runs the models on the set.</p>
-<p>The held-out set was reserved for the final evaluation. No model was scored on it during development. We checked the pipeline on the validation round seeds 36900 to 36939, whose forecasts are not results.</p>
+<p>The held-out set is simulated from the grid config <code>packages/nowcastfoundation/config/finetune/grid.yaml</code> with seeds 38600 to 38639, 20 simulations each. We evaluate draw 1 of each simulation, so the outbreaks are independent. The fine-tune never trains on these seeds. The workflow config records the seeds. The synthetic runner runs the models on the set.</p>
+<p>The held-out set was reserved for the final evaluation. No model was scored on it during development. We checked the pipeline on the validation round seeds 38100 to 38139, whose forecasts are not results.</p>
 <section id="protocol" class="level5">
 <h5 class="anchored" data-anchor-id="protocol">Protocol</h5>
 <p>Each outbreak is released weekly, on one weekday from Wednesday to Saturday drawn from its id, and a release’s cut-off is its origin. Each outbreak has 4 origins, spread evenly from its 6th release to the last release at least its longest delay plus 5 weeks before its last report. Each forecast covers weeks -4 to 3 from the week of the cut-off, as weekly totals by onset week for the country and each stratum. Scores use rolling truth, the count reported D days after the end of a target week, with D the outbreak’s own 98% reporting delay in whole days, and are relative to <code>randomwalknowcast</code>.</p>
@@ -2269,125 +2342,125 @@ Table&nbsp;8: Held-out synthetic data: mean scores, coverage and number of forec
 <td>synthetic</td>
 <td>epinowcast</td>
 <td>wis</td>
-<td>8.47</td>
-<td>0.0913</td>
-<td>0.0618</td>
-<td>0.509</td>
-<td>0.88</td>
-<td>989</td>
-<td>0.562</td>
-<td>0.652</td>
-<td>0.225</td>
-<td>0.221</td>
-<td>0.117</td>
-<td>0.262</td>
-<td>0.219</td>
-<td>0.17</td>
-<td>0.562</td>
-<td>0.652</td>
+<td>13.8</td>
+<td>0.105</td>
+<td>0.218</td>
+<td>0.501</td>
+<td>0.859</td>
+<td>1057</td>
+<td>0.725</td>
+<td>0.738</td>
+<td>0.3</td>
+<td>0.344</td>
+<td>0.0816</td>
+<td>0.298</td>
+<td>0.328</td>
+<td>0.112</td>
+<td>0.725</td>
+<td>0.738</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
 <td>Zero-shot (reporting triangle)</td>
 <td>wis</td>
-<td>17.8</td>
-<td>0.164</td>
-<td>0.299</td>
-<td>0.347</td>
-<td>0.649</td>
-<td>989</td>
-<td>1.18</td>
-<td>1.17</td>
-<td>0.3</td>
-<td>0.738</td>
-<td>0.143</td>
-<td>0.288</td>
-<td>0.631</td>
-<td>0.253</td>
-<td>1.18</td>
-<td>1.17</td>
+<td>28.6</td>
+<td>0.192</td>
+<td>0.415</td>
+<td>0.28</td>
+<td>0.591</td>
+<td>1057</td>
+<td>1.51</td>
+<td>1.35</td>
+<td>0.355</td>
+<td>1.02</td>
+<td>0.134</td>
+<td>0.297</td>
+<td>0.817</td>
+<td>0.233</td>
+<td>1.51</td>
+<td>1.35</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Zero-shot (baselinenowcast)</td>
 <td>wis</td>
-<td>12.2</td>
-<td>0.142</td>
-<td>-0.0923</td>
-<td>0.516</td>
-<td>0.873</td>
-<td>989</td>
-<td>0.812</td>
-<td>1.01</td>
-<td>0.342</td>
-<td>0.223</td>
-<td>0.247</td>
-<td>0.414</td>
-<td>0.244</td>
-<td>0.354</td>
-<td>0.812</td>
-<td>1.01</td>
+<td>17.8</td>
+<td>0.138</td>
+<td>0.000842</td>
+<td>0.518</td>
+<td>0.881</td>
+<td>1057</td>
+<td>0.939</td>
+<td>0.969</td>
+<td>0.406</td>
+<td>0.333</td>
+<td>0.201</td>
+<td>0.389</td>
+<td>0.295</td>
+<td>0.285</td>
+<td>0.939</td>
+<td>0.969</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
 <td>Zero-shot (complete data)</td>
 <td>wis</td>
-<td>15.2</td>
-<td>0.183</td>
-<td>-0.272</td>
-<td>0.417</td>
-<td>0.781</td>
-<td>989</td>
-<td>1.01</td>
-<td>1.31</td>
-<td>0.364</td>
-<td>0.234</td>
-<td>0.41</td>
-<td>0.431</td>
-<td>0.257</td>
-<td>0.617</td>
-<td>1.01</td>
-<td>1.31</td>
+<td>23</td>
+<td>0.179</td>
+<td>-0.209</td>
+<td>0.429</td>
+<td>0.795</td>
+<td>1057</td>
+<td>1.21</td>
+<td>1.25</td>
+<td>0.438</td>
+<td>0.35</td>
+<td>0.423</td>
+<td>0.434</td>
+<td>0.292</td>
+<td>0.526</td>
+<td>1.21</td>
+<td>1.25</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Random walk</td>
 <td>wis</td>
-<td>17.2</td>
-<td>0.174</td>
-<td>-0.19</td>
-<td>0.538</td>
-<td>0.921</td>
-<td>989</td>
-<td>1.14</td>
-<td>1.24</td>
-<td>0.565</td>
-<td>0.298</td>
-<td>0.279</td>
-<td>0.593</td>
-<td>0.236</td>
-<td>0.412</td>
-<td>1.14</td>
-<td>1.24</td>
+<td>24.4</td>
+<td>0.179</td>
+<td>-0.149</td>
+<td>0.521</td>
+<td>0.927</td>
+<td>1057</td>
+<td>1.29</td>
+<td>1.25</td>
+<td>0.686</td>
+<td>0.311</td>
+<td>0.289</td>
+<td>0.591</td>
+<td>0.264</td>
+<td>0.4</td>
+<td>1.29</td>
+<td>1.25</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>15.1</td>
-<td>0.14</td>
-<td>0.0233</td>
-<td>0.654</td>
-<td>0.973</td>
-<td>989</td>
+<td>19</td>
+<td>0.143</td>
+<td>0.131</td>
+<td>0.617</td>
+<td>0.951</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.562</td>
-<td>0.291</td>
-<td>0.146</td>
-<td>0.537</td>
-<td>0.249</td>
-<td>0.214</td>
+<td>0.569</td>
+<td>0.296</td>
+<td>0.135</td>
+<td>0.534</td>
+<td>0.298</td>
+<td>0.168</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -2433,7 +2506,7 @@ Table&nbsp;9: Held-out synthetic data: WIS relative to the random walk nowcast f
 <tr class="odd">
 <td>epinowcast</td>
 <td></td>
-<td>0.562</td>
+<td>0.725</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2444,20 +2517,20 @@ Table&nbsp;9: Held-out synthetic data: WIS relative to the random walk nowcast f
 </tr>
 <tr class="even">
 <td>Zero-shot (reporting triangle)</td>
-<td>1.22</td>
-<td>1.18</td>
-<td>1.18</td>
-<td>1.34</td>
-<td>1.06</td>
-<td>1.21</td>
-<td>1.36</td>
-<td>1.48</td>
-<td>1.13</td>
+<td>1.45</td>
+<td>1.51</td>
+<td>1.55</td>
+<td>1.46</td>
+<td>1.37</td>
+<td>1.26</td>
+<td>1.41</td>
+<td>1.29</td>
+<td>1.44</td>
 </tr>
 <tr class="odd">
 <td>Zero-shot (baselinenowcast)</td>
 <td></td>
-<td>0.812</td>
+<td>0.939</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2468,20 +2541,20 @@ Table&nbsp;9: Held-out synthetic data: WIS relative to the random walk nowcast f
 </tr>
 <tr class="even">
 <td>Zero-shot (complete data)</td>
-<td>1.1</td>
-<td>1.01</td>
-<td>1.13</td>
-<td>1.12</td>
-<td>1.01</td>
-<td>0.886</td>
-<td>1.11</td>
+<td>1.18</td>
+<td>1.21</td>
+<td>1.2</td>
+<td>1.07</td>
 <td>1.3</td>
-<td>1.25</td>
+<td>1.04</td>
+<td>1.07</td>
+<td>1.1</td>
+<td>1.1</td>
 </tr>
 <tr class="odd">
 <td>Random walk</td>
 <td></td>
-<td>1.14</td>
+<td>1.29</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2524,17 +2597,17 @@ Table&nbsp;10: The share of evaluated outbreaks in each level of each grid facto
 <tbody>
 <tr class="odd">
 <td>Process</td>
-<td>growth</td>
+<td>renewal_3</td>
 <td>0.375</td>
 </tr>
 <tr class="even">
 <td>Process</td>
-<td>renewal_3</td>
+<td>renewal_7</td>
 <td>0.25</td>
 </tr>
 <tr class="odd">
 <td>Process</td>
-<td>renewal_7</td>
+<td>growth</td>
 <td>0.25</td>
 </tr>
 <tr class="even">
@@ -2544,42 +2617,32 @@ Table&nbsp;10: The share of evaluated outbreaks in each level of each grid facto
 </tr>
 <tr class="odd">
 <td>Gt shape</td>
-<td>gamma_0.3</td>
+<td>gamma_1</td>
 <td>0.375</td>
 </tr>
 <tr class="even">
-<td>Gt shape</td>
-<td>gamma_0.6</td>
-<td>0.25</td>
-</tr>
-<tr class="odd">
 <td>Gt shape</td>
 <td>lognormal_0.6</td>
-<td>0.25</td>
-</tr>
-<tr class="even">
-<td>Gt shape</td>
-<td>gamma_1</td>
-<td>0.125</td>
+<td>0.375</td>
 </tr>
 <tr class="odd">
-<td>Trajectory</td>
-<td>flat</td>
-<td>0.375</td>
+<td>Gt shape</td>
+<td>gamma_0.3</td>
+<td>0.25</td>
 </tr>
 <tr class="even">
 <td>Trajectory</td>
 <td>decline</td>
-<td>0.25</td>
+<td>0.375</td>
 </tr>
 <tr class="odd">
 <td>Trajectory</td>
-<td>fall_rise</td>
-<td>0.125</td>
+<td>growth</td>
+<td>0.375</td>
 </tr>
 <tr class="even">
 <td>Trajectory</td>
-<td>rise_fall_gradual</td>
+<td>flat</td>
 <td>0.125</td>
 </tr>
 <tr class="odd">
@@ -2589,62 +2652,62 @@ Table&nbsp;10: The share of evaluated outbreaks in each level of each grid facto
 </tr>
 <tr class="even">
 <td>Delay family</td>
-<td>gamma</td>
-<td>0.5</td>
+<td>lognormal</td>
+<td>0.375</td>
 </tr>
 <tr class="odd">
 <td>Delay family</td>
-<td>lognormal</td>
-<td>0.25</td>
+<td>exponential</td>
+<td>0.375</td>
 </tr>
 <tr class="even">
 <td>Delay family</td>
-<td>exponential</td>
+<td>gamma</td>
+<td>0.25</td>
+</tr>
+<tr class="odd">
+<td>Delay form</td>
+<td>both</td>
+<td>0.5</td>
+</tr>
+<tr class="even">
+<td>Delay form</td>
+<td>parametric</td>
 <td>0.25</td>
 </tr>
 <tr class="odd">
 <td>Delay form</td>
 <td>non_parametric</td>
-<td>0.5</td>
-</tr>
-<tr class="even">
-<td>Delay form</td>
-<td>both</td>
 <td>0.25</td>
 </tr>
+<tr class="even">
+<td>Delay change</td>
+<td>drift</td>
+<td>0.5</td>
+</tr>
 <tr class="odd">
-<td>Delay form</td>
-<td>parametric</td>
+<td>Delay change</td>
+<td>step</td>
 <td>0.25</td>
 </tr>
 <tr class="even">
 <td>Delay change</td>
 <td>static</td>
-<td>0.375</td>
+<td>0.125</td>
 </tr>
 <tr class="odd">
 <td>Delay change</td>
 <td>periodic</td>
-<td>0.25</td>
-</tr>
-<tr class="even">
-<td>Delay change</td>
-<td>step</td>
-<td>0.25</td>
-</tr>
-<tr class="odd">
-<td>Delay change</td>
-<td>walk</td>
 <td>0.125</td>
 </tr>
 <tr class="even">
 <td>Reporting</td>
-<td>daily</td>
+<td>weekdays</td>
 <td>0.625</td>
 </tr>
 <tr class="odd">
 <td>Reporting</td>
-<td>weekdays</td>
+<td>daily</td>
 <td>0.375</td>
 </tr>
 <tr class="even">
@@ -2659,17 +2722,17 @@ Table&nbsp;10: The share of evaluated outbreaks in each level of each grid facto
 </tr>
 <tr class="even">
 <td>Observation</td>
-<td>negbin</td>
-<td>0.5</td>
+<td>negbin1d</td>
+<td>0.375</td>
 </tr>
 <tr class="odd">
 <td>Observation</td>
-<td>poisson</td>
-<td>0.25</td>
+<td>negbin</td>
+<td>0.375</td>
 </tr>
 <tr class="even">
 <td>Observation</td>
-<td>negbin1d</td>
+<td>poisson</td>
 <td>0.25</td>
 </tr>
 <tr class="odd">
@@ -2679,18 +2742,13 @@ Table&nbsp;10: The share of evaluated outbreaks in each level of each grid facto
 </tr>
 <tr class="even">
 <td>Strata</td>
-<td>places_ages</td>
-<td>0.25</td>
+<td>ages</td>
+<td>0.375</td>
 </tr>
 <tr class="odd">
 <td>Strata</td>
 <td>single</td>
 <td>0.25</td>
-</tr>
-<tr class="even">
-<td>Strata</td>
-<td>ages</td>
-<td>0.125</td>
 </tr>
 </tbody>
 </table>
@@ -2796,988 +2854,988 @@ Table&nbsp;11: Held-out synthetic data scores by horizon. Illustrative, dummy da
 <td>epinowcast</td>
 <td>wis</td>
 <td>-28</td>
-<td>3.7</td>
-<td>0.0485</td>
-<td>0.0979</td>
-<td>0.529</td>
-<td>0.846</td>
-<td>136</td>
-<td>0.826</td>
-<td>0.864</td>
-<td>0.272</td>
-<td>0.385</td>
-<td>0.169</td>
-<td>0.323</td>
-<td>0.303</td>
-<td>0.238</td>
-<td>0.826</td>
-<td>0.864</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>-21</td>
-<td>3.65</td>
-<td>0.0495</td>
-<td>0.133</td>
-<td>0.5</td>
-<td>0.882</td>
-<td>136</td>
-<td>0.762</td>
-<td>0.848</td>
-<td>0.276</td>
-<td>0.4</td>
-<td>0.0858</td>
-<td>0.307</td>
-<td>0.369</td>
-<td>0.172</td>
-<td>0.762</td>
-<td>0.848</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>-14</td>
-<td>4.01</td>
-<td>0.0448</td>
-<td>0.0857</td>
-<td>0.56</td>
-<td>0.91</td>
-<td>134</td>
-<td>0.763</td>
-<td>0.742</td>
-<td>0.271</td>
-<td>0.367</td>
-<td>0.125</td>
-<td>0.315</td>
-<td>0.295</td>
-<td>0.132</td>
-<td>0.763</td>
-<td>0.742</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>-7</td>
-<td>5.74</td>
+<td>8.27</td>
 <td>0.0566</td>
-<td>0.0553</td>
-<td>0.534</td>
-<td>0.863</td>
-<td>131</td>
-<td>0.903</td>
-<td>0.773</td>
-<td>0.283</td>
-<td>0.414</td>
-<td>0.206</td>
-<td>0.305</td>
-<td>0.252</td>
-<td>0.216</td>
-<td>0.903</td>
-<td>0.773</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>0</td>
-<td>7.73</td>
-<td>0.093</td>
-<td>0.0275</td>
-<td>0.448</td>
-<td>0.848</td>
-<td>125</td>
-<td>0.605</td>
-<td>0.705</td>
-<td>0.244</td>
-<td>0.211</td>
-<td>0.15</td>
-<td>0.269</td>
-<td>0.239</td>
-<td>0.196</td>
-<td>0.605</td>
-<td>0.705</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>7</td>
-<td>11.8</td>
-<td>0.124</td>
-<td>0.00171</td>
-<td>0.462</td>
-<td>0.897</td>
-<td>117</td>
-<td>0.473</td>
-<td>0.544</td>
-<td>0.187</td>
-<td>0.162</td>
-<td>0.123</td>
-<td>0.224</td>
-<td>0.18</td>
-<td>0.14</td>
-<td>0.473</td>
-<td>0.544</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>14</td>
-<td>13.6</td>
-<td>0.144</td>
-<td>-0.0133</td>
-<td>0.606</td>
-<td>0.917</td>
-<td>109</td>
-<td>0.491</td>
-<td>0.551</td>
-<td>0.243</td>
-<td>0.161</td>
-<td>0.0866</td>
-<td>0.256</td>
-<td>0.15</td>
-<td>0.145</td>
-<td>0.491</td>
-<td>0.551</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>21</td>
-<td>22.3</td>
-<td>0.216</td>
-<td>0.0871</td>
-<td>0.416</td>
-<td>0.881</td>
-<td>101</td>
-<td>0.495</td>
-<td>0.645</td>
-<td>0.2</td>
-<td>0.195</td>
-<td>0.1</td>
-<td>0.244</td>
-<td>0.218</td>
-<td>0.183</td>
-<td>0.495</td>
-<td>0.645</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>-28</td>
-<td>7.26</td>
-<td>0.0902</td>
-<td>0.383</td>
-<td>0.287</td>
-<td>0.566</td>
-<td>136</td>
-<td>1.62</td>
-<td>1.61</td>
-<td>0.284</td>
-<td>1.18</td>
-<td>0.156</td>
-<td>0.293</td>
-<td>1.05</td>
-<td>0.266</td>
-<td>1.62</td>
-<td>1.61</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>-21</td>
-<td>9.16</td>
-<td>0.0923</td>
-<td>0.525</td>
-<td>0.309</td>
-<td>0.559</td>
-<td>136</td>
-<td>1.91</td>
-<td>1.58</td>
-<td>0.303</td>
-<td>1.58</td>
-<td>0.0308</td>
-<td>0.293</td>
-<td>1.19</td>
-<td>0.0959</td>
-<td>1.91</td>
-<td>1.58</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>-14</td>
-<td>7.09</td>
-<td>0.0806</td>
-<td>0.409</td>
-<td>0.343</td>
-<td>0.664</td>
-<td>134</td>
-<td>1.35</td>
-<td>1.33</td>
-<td>0.287</td>
-<td>0.989</td>
-<td>0.0735</td>
-<td>0.298</td>
-<td>0.892</td>
-<td>0.145</td>
-<td>1.35</td>
-<td>1.33</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>-7</td>
-<td>13.5</td>
-<td>0.126</td>
-<td>0.487</td>
-<td>0.244</td>
-<td>0.55</td>
-<td>131</td>
-<td>2.13</td>
-<td>1.73</td>
-<td>0.342</td>
-<td>1.67</td>
-<td>0.119</td>
-<td>0.308</td>
-<td>1.26</td>
-<td>0.156</td>
-<td>2.13</td>
-<td>1.73</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>0</td>
-<td>15.4</td>
-<td>0.162</td>
-<td>0.184</td>
-<td>0.376</td>
-<td>0.672</td>
-<td>125</td>
-<td>1.2</td>
-<td>1.23</td>
-<td>0.297</td>
-<td>0.704</td>
-<td>0.202</td>
-<td>0.294</td>
-<td>0.629</td>
-<td>0.303</td>
-<td>1.2</td>
-<td>1.23</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>7</td>
-<td>23.1</td>
-<td>0.219</td>
-<td>0.166</td>
-<td>0.402</td>
-<td>0.769</td>
-<td>117</td>
-<td>0.929</td>
-<td>0.964</td>
-<td>0.262</td>
-<td>0.558</td>
-<td>0.109</td>
-<td>0.257</td>
-<td>0.47</td>
-<td>0.237</td>
-<td>0.929</td>
-<td>0.964</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>14</td>
-<td>26.4</td>
-<td>0.279</td>
-<td>0.0949</td>
-<td>0.431</td>
-<td>0.743</td>
-<td>109</td>
-<td>0.952</td>
-<td>1.07</td>
-<td>0.307</td>
-<td>0.445</td>
-<td>0.201</td>
-<td>0.299</td>
-<td>0.456</td>
-<td>0.313</td>
-<td>0.952</td>
-<td>1.07</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>21</td>
-<td>50.7</td>
-<td>0.338</td>
-<td>0.00386</td>
-<td>0.426</td>
-<td>0.723</td>
-<td>101</td>
-<td>1.12</td>
-<td>1.01</td>
-<td>0.317</td>
-<td>0.672</td>
-<td>0.135</td>
-<td>0.288</td>
-<td>0.438</td>
-<td>0.28</td>
-<td>1.12</td>
-<td>1.01</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>-28</td>
-<td>4.17</td>
-<td>0.0623</td>
-<td>-0.156</td>
-<td>0.574</td>
-<td>0.868</td>
-<td>136</td>
-<td>0.93</td>
-<td>1.11</td>
 <td>0.357</td>
-<td>0.219</td>
-<td>0.353</td>
-<td>0.43</td>
-<td>0.22</td>
-<td>0.461</td>
-<td>0.93</td>
-<td>1.11</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>-21</td>
-<td>4.56</td>
-<td>0.0697</td>
-<td>-0.208</td>
-<td>0.426</td>
-<td>0.868</td>
-<td>136</td>
-<td>0.951</td>
-<td>1.19</td>
-<td>0.342</td>
-<td>0.19</td>
-<td>0.419</td>
-<td>0.409</td>
-<td>0.233</td>
-<td>0.553</td>
-<td>0.951</td>
-<td>1.19</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>-14</td>
-<td>4.56</td>
-<td>0.0639</td>
-<td>-0.114</td>
-<td>0.537</td>
-<td>0.888</td>
-<td>134</td>
-<td>0.868</td>
-<td>1.06</td>
-<td>0.356</td>
-<td>0.188</td>
-<td>0.324</td>
-<td>0.425</td>
-<td>0.224</td>
-<td>0.409</td>
-<td>0.868</td>
-<td>1.06</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>-7</td>
-<td>5.85</td>
-<td>0.0759</td>
-<td>-0.0402</td>
-<td>0.565</td>
-<td>0.87</td>
-<td>131</td>
-<td>0.919</td>
-<td>1.04</td>
-<td>0.394</td>
-<td>0.247</td>
-<td>0.278</td>
-<td>0.449</td>
-<td>0.242</td>
-<td>0.347</td>
-<td>0.919</td>
-<td>1.04</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>0</td>
-<td>12.2</td>
-<td>0.146</td>
-<td>-0.0608</td>
-<td>0.528</td>
-<td>0.832</td>
-<td>125</td>
-<td>0.953</td>
-<td>1.1</td>
-<td>0.36</td>
-<td>0.283</td>
-<td>0.31</td>
-<td>0.431</td>
-<td>0.279</td>
-<td>0.394</td>
-<td>0.953</td>
-<td>1.1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>7</td>
-<td>17.5</td>
-<td>0.227</td>
-<td>-0.115</td>
-<td>0.427</td>
-<td>0.846</td>
-<td>117</td>
-<td>0.702</td>
-<td>1</td>
-<td>0.285</td>
-<td>0.166</td>
-<td>0.251</td>
-<td>0.369</td>
-<td>0.241</td>
-<td>0.391</td>
-<td>0.702</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>14</td>
-<td>24.4</td>
-<td>0.27</td>
-<td>0.0279</td>
-<td>0.468</td>
-<td>0.917</td>
-<td>109</td>
-<td>0.879</td>
-<td>1.03</td>
-<td>0.404</td>
-<td>0.279</td>
-<td>0.195</td>
-<td>0.428</td>
-<td>0.323</td>
-<td>0.284</td>
-<td>0.879</td>
-<td>1.03</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>21</td>
-<td>32.7</td>
-<td>0.293</td>
-<td>-0.0319</td>
-<td>0.604</td>
-<td>0.901</td>
-<td>101</td>
-<td>0.725</td>
-<td>0.874</td>
-<td>0.318</td>
-<td>0.207</td>
-<td>0.2</td>
-<td>0.415</td>
-<td>0.176</td>
-<td>0.283</td>
-<td>0.725</td>
-<td>0.874</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>-28</td>
-<td>6.53</td>
-<td>0.0921</td>
-<td>-0.419</td>
-<td>0.346</td>
-<td>0.735</td>
-<td>136</td>
-<td>1.46</td>
-<td>1.64</td>
-<td>0.34</td>
-<td>0.0658</td>
-<td>1.05</td>
-<td>0.432</td>
-<td>0.126</td>
-<td>1.08</td>
-<td>1.46</td>
-<td>1.64</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>-21</td>
-<td>6.42</td>
-<td>0.0903</td>
-<td>-0.391</td>
-<td>0.397</td>
-<td>0.721</td>
-<td>136</td>
-<td>1.34</td>
-<td>1.55</td>
-<td>0.337</td>
-<td>0.0695</td>
-<td>0.933</td>
-<td>0.41</td>
-<td>0.147</td>
-<td>0.991</td>
-<td>1.34</td>
-<td>1.55</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>-14</td>
-<td>6.24</td>
-<td>0.0878</td>
-<td>-0.434</td>
-<td>0.366</td>
-<td>0.739</td>
-<td>134</td>
-<td>1.19</td>
-<td>1.45</td>
-<td>0.342</td>
-<td>0.0439</td>
-<td>0.802</td>
-<td>0.431</td>
-<td>0.0808</td>
-<td>0.942</td>
-<td>1.19</td>
-<td>1.45</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>-7</td>
-<td>7.1</td>
-<td>0.0956</td>
-<td>-0.318</td>
-<td>0.481</td>
-<td>0.794</td>
-<td>131</td>
-<td>1.12</td>
-<td>1.31</td>
-<td>0.38</td>
-<td>0.115</td>
-<td>0.621</td>
-<td>0.448</td>
-<td>0.123</td>
-<td>0.736</td>
-<td>1.12</td>
-<td>1.31</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>0</td>
-<td>13.4</td>
-<td>0.162</td>
-<td>-0.199</td>
-<td>0.432</td>
-<td>0.832</td>
-<td>125</td>
-<td>1.05</td>
-<td>1.23</td>
-<td>0.374</td>
-<td>0.219</td>
-<td>0.461</td>
-<td>0.451</td>
-<td>0.255</td>
-<td>0.522</td>
-<td>1.05</td>
-<td>1.23</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>7</td>
-<td>21.5</td>
-<td>0.242</td>
-<td>-0.118</td>
-<td>0.402</td>
-<td>0.872</td>
-<td>117</td>
-<td>0.866</td>
-<td>1.07</td>
-<td>0.318</td>
-<td>0.235</td>
-<td>0.312</td>
-<td>0.388</td>
-<td>0.221</td>
-<td>0.458</td>
-<td>0.866</td>
-<td>1.07</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>14</td>
-<td>31.2</td>
-<td>0.362</td>
-<td>-0.102</td>
-<td>0.468</td>
-<td>0.771</td>
-<td>109</td>
-<td>1.12</td>
-<td>1.39</td>
-<td>0.406</td>
-<td>0.327</td>
-<td>0.392</td>
-<td>0.452</td>
-<td>0.341</td>
-<td>0.594</td>
-<td>1.12</td>
-<td>1.39</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>21</td>
-<td>38.3</td>
 <td>0.434</td>
-<td>-0.0934</td>
-<td>0.465</td>
-<td>0.802</td>
-<td>101</td>
-<td>0.849</td>
-<td>1.29</td>
-<td>0.369</td>
-<td>0.275</td>
-<td>0.206</td>
-<td>0.439</td>
-<td>0.35</td>
-<td>0.504</td>
-<td>0.849</td>
-<td>1.29</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>-28</td>
-<td>6.11</td>
-<td>0.0812</td>
-<td>-0.355</td>
-<td>0.449</td>
-<td>0.86</td>
-<td>136</td>
-<td>1.36</td>
-<td>1.45</td>
-<td>0.475</td>
-<td>0.18</td>
-<td>0.709</td>
-<td>0.577</td>
-<td>0.114</td>
-<td>0.756</td>
-<td>1.36</td>
-<td>1.45</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>-21</td>
-<td>5.41</td>
-<td>0.0799</td>
-<td>-0.342</td>
-<td>0.544</td>
-<td>0.897</td>
-<td>136</td>
-<td>1.13</td>
-<td>1.37</td>
-<td>0.488</td>
-<td>0.0665</td>
-<td>0.575</td>
-<td>0.578</td>
-<td>0.0589</td>
-<td>0.732</td>
-<td>1.13</td>
-<td>1.37</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>-14</td>
-<td>6.31</td>
-<td>0.0804</td>
-<td>-0.291</td>
-<td>0.522</td>
-<td>0.933</td>
-<td>134</td>
-<td>1.2</td>
-<td>1.33</td>
-<td>0.481</td>
-<td>0.118</td>
-<td>0.6</td>
-<td>0.579</td>
-<td>0.122</td>
-<td>0.63</td>
-<td>1.2</td>
-<td>1.33</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>-7</td>
-<td>8.32</td>
-<td>0.103</td>
-<td>-0.217</td>
-<td>0.511</td>
-<td>0.916</td>
-<td>131</td>
-<td>1.31</td>
-<td>1.41</td>
-<td>0.519</td>
-<td>0.124</td>
-<td>0.666</td>
-<td>0.616</td>
-<td>0.183</td>
-<td>0.608</td>
-<td>1.31</td>
-<td>1.41</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>0</td>
-<td>13.8</td>
-<td>0.172</td>
-<td>-0.044</td>
-<td>0.592</td>
-<td>0.944</td>
-<td>125</td>
-<td>1.08</td>
-<td>1.31</td>
-<td>0.548</td>
-<td>0.248</td>
-<td>0.286</td>
-<td>0.613</td>
-<td>0.258</td>
-<td>0.435</td>
-<td>1.08</td>
-<td>1.31</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>7</td>
-<td>25.6</td>
-<td>0.26</td>
-<td>-0.0962</td>
-<td>0.487</td>
-<td>0.932</td>
-<td>117</td>
-<td>1.03</td>
-<td>1.14</td>
-<td>0.498</td>
-<td>0.32</td>
-<td>0.212</td>
-<td>0.533</td>
-<td>0.272</td>
-<td>0.34</td>
-<td>1.03</td>
-<td>1.14</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>14</td>
-<td>42.7</td>
-<td>0.322</td>
-<td>-0.0565</td>
-<td>0.606</td>
-<td>0.954</td>
-<td>109</td>
-<td>1.54</td>
-<td>1.23</td>
-<td>0.733</td>
-<td>0.6</td>
-<td>0.206</td>
-<td>0.623</td>
-<td>0.324</td>
-<td>0.287</td>
-<td>1.54</td>
-<td>1.23</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>21</td>
-<td>40.8</td>
-<td>0.385</td>
-<td>-0.023</td>
-<td>0.624</td>
-<td>0.95</td>
-<td>101</td>
-<td>0.904</td>
-<td>1.15</td>
-<td>0.548</td>
-<td>0.208</td>
-<td>0.148</td>
-<td>0.611</td>
-<td>0.236</td>
+<td>0.791</td>
+<td>129</td>
+<td>1.05</td>
+<td>1</td>
+<td>0.279</td>
+<td>0.719</td>
+<td>0.0533</td>
 <td>0.301</td>
-<td>0.904</td>
-<td>1.15</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>-28</td>
-<td>4.48</td>
-<td>0.0561</td>
-<td>-0.00493</td>
-<td>0.662</td>
-<td>0.985</td>
-<td>136</td>
-<td>1</td>
-<td>1</td>
-<td>0.516</td>
-<td>0.319</td>
-<td>0.165</td>
-<td>0.556</td>
-<td>0.227</td>
-<td>0.216</td>
-<td>1</td>
+<td>0.61</td>
+<td>0.0903</td>
+<td>1.05</td>
 <td>1</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
-<td>Random walk nowcast</td>
+<td>epinowcast</td>
 <td>wis</td>
 <td>-21</td>
-<td>4.79</td>
-<td>0.0583</td>
-<td>0.0237</td>
-<td>0.676</td>
-<td>0.963</td>
-<td>136</td>
-<td>1</td>
-<td>1</td>
-<td>0.528</td>
-<td>0.27</td>
-<td>0.202</td>
-<td>0.554</td>
-<td>0.22</td>
-<td>0.226</td>
-<td>1</td>
-<td>1</td>
+<td>7.47</td>
+<td>0.0558</td>
+<td>0.29</td>
+<td>0.422</td>
+<td>0.785</td>
+<td>135</td>
+<td>0.897</td>
+<td>0.857</td>
+<td>0.268</td>
+<td>0.543</td>
+<td>0.0861</td>
+<td>0.281</td>
+<td>0.46</td>
+<td>0.117</td>
+<td>0.897</td>
+<td>0.857</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
-<td>Random walk nowcast</td>
+<td>epinowcast</td>
 <td>wis</td>
 <td>-14</td>
-<td>5.26</td>
-<td>0.0604</td>
-<td>0.0505</td>
-<td>0.709</td>
-<td>0.978</td>
-<td>134</td>
-<td>1</td>
-<td>1</td>
-<td>0.54</td>
-<td>0.296</td>
-<td>0.165</td>
-<td>0.573</td>
-<td>0.248</td>
-<td>0.18</td>
-<td>1</td>
-<td>1</td>
+<td>6.91</td>
+<td>0.0519</td>
+<td>0.241</td>
+<td>0.475</td>
+<td>0.856</td>
+<td>139</td>
+<td>0.802</td>
+<td>0.824</td>
+<td>0.271</td>
+<td>0.466</td>
+<td>0.0662</td>
+<td>0.303</td>
+<td>0.428</td>
+<td>0.0936</td>
+<td>0.802</td>
+<td>0.824</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
-<td>Random walk nowcast</td>
+<td>epinowcast</td>
 <td>wis</td>
 <td>-7</td>
-<td>6.36</td>
-<td>0.0731</td>
-<td>0.0578</td>
-<td>0.695</td>
-<td>0.985</td>
-<td>131</td>
-<td>1</td>
-<td>1</td>
-<td>0.579</td>
-<td>0.277</td>
-<td>0.145</td>
-<td>0.573</td>
-<td>0.258</td>
-<td>0.17</td>
-<td>1</td>
-<td>1</td>
+<td>8.67</td>
+<td>0.065</td>
+<td>0.262</td>
+<td>0.549</td>
+<td>0.866</td>
+<td>142</td>
+<td>0.875</td>
+<td>0.864</td>
+<td>0.298</td>
+<td>0.522</td>
+<td>0.0552</td>
+<td>0.322</td>
+<td>0.472</td>
+<td>0.0699</td>
+<td>0.875</td>
+<td>0.864</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
-<td>Random walk nowcast</td>
+<td>epinowcast</td>
 <td>wis</td>
 <td>0</td>
 <td>12.8</td>
-<td>0.132</td>
-<td>0.0118</td>
-<td>0.656</td>
-<td>0.976</td>
-<td>125</td>
-<td>1</td>
-<td>1</td>
-<td>0.553</td>
-<td>0.269</td>
-<td>0.178</td>
-<td>0.55</td>
+<td>0.105</td>
 <td>0.237</td>
+<td>0.507</td>
+<td>0.864</td>
+<td>140</td>
+<td>0.696</td>
+<td>0.763</td>
+<td>0.276</td>
+<td>0.348</td>
+<td>0.072</td>
+<td>0.292</td>
+<td>0.404</td>
+<td>0.0664</td>
+<td>0.696</td>
+<td>0.763</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>7</td>
+<td>16.9</td>
+<td>0.143</td>
+<td>0.143</td>
+<td>0.553</td>
+<td>0.894</td>
+<td>132</td>
+<td>0.672</td>
+<td>0.72</td>
+<td>0.301</td>
+<td>0.27</td>
+<td>0.102</td>
+<td>0.296</td>
+<td>0.317</td>
+<td>0.107</td>
+<td>0.672</td>
+<td>0.72</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>14</td>
+<td>23</td>
+<td>0.18</td>
+<td>0.119</td>
+<td>0.54</td>
+<td>0.919</td>
+<td>124</td>
+<td>0.731</td>
+<td>0.683</td>
+<td>0.346</td>
+<td>0.27</td>
+<td>0.114</td>
+<td>0.295</td>
+<td>0.24</td>
+<td>0.148</td>
+<td>0.731</td>
+<td>0.683</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>21</td>
+<td>29.5</td>
+<td>0.209</td>
+<td>0.0613</td>
+<td>0.534</td>
+<td>0.905</td>
+<td>116</td>
+<td>0.617</td>
+<td>0.65</td>
+<td>0.295</td>
+<td>0.257</td>
+<td>0.0653</td>
+<td>0.301</td>
+<td>0.224</td>
+<td>0.125</td>
+<td>0.617</td>
+<td>0.65</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>-28</td>
+<td>17.3</td>
+<td>0.116</td>
+<td>0.733</td>
+<td>0.155</td>
+<td>0.364</td>
+<td>129</td>
+<td>2.2</td>
+<td>2.05</td>
+<td>0.281</td>
+<td>1.9</td>
+<td>0.02</td>
+<td>0.272</td>
+<td>1.75</td>
+<td>0.0303</td>
+<td>2.2</td>
+<td>2.05</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>-21</td>
+<td>16.3</td>
+<td>0.104</td>
+<td>0.646</td>
+<td>0.193</td>
+<td>0.496</td>
+<td>135</td>
+<td>1.96</td>
+<td>1.6</td>
+<td>0.26</td>
+<td>1.65</td>
+<td>0.0553</td>
+<td>0.241</td>
+<td>1.32</td>
+<td>0.0398</td>
+<td>1.96</td>
+<td>1.6</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>-14</td>
+<td>15.5</td>
+<td>0.107</td>
+<td>0.607</td>
+<td>0.281</td>
+<td>0.511</td>
+<td>139</td>
+<td>1.8</td>
+<td>1.71</td>
+<td>0.275</td>
+<td>1.5</td>
+<td>0.028</td>
+<td>0.28</td>
+<td>1.34</td>
+<td>0.085</td>
+<td>1.8</td>
+<td>1.71</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>-7</td>
+<td>15.4</td>
+<td>0.106</td>
+<td>0.514</td>
+<td>0.282</td>
+<td>0.613</td>
+<td>142</td>
+<td>1.56</td>
+<td>1.42</td>
+<td>0.298</td>
+<td>1.16</td>
+<td>0.0988</td>
+<td>0.298</td>
+<td>1.03</td>
+<td>0.0868</td>
+<td>1.56</td>
+<td>1.42</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>0</td>
+<td>25.2</td>
+<td>0.177</td>
+<td>0.261</td>
+<td>0.357</td>
+<td>0.7</td>
+<td>140</td>
+<td>1.37</td>
+<td>1.29</td>
+<td>0.3</td>
+<td>0.956</td>
+<td>0.118</td>
+<td>0.286</td>
+<td>0.813</td>
+<td>0.19</td>
+<td>1.37</td>
+<td>1.29</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>7</td>
+<td>38.2</td>
+<td>0.26</td>
+<td>0.151</td>
+<td>0.326</td>
+<td>0.652</td>
+<td>132</td>
+<td>1.52</td>
+<td>1.31</td>
+<td>0.352</td>
+<td>0.92</td>
+<td>0.253</td>
+<td>0.302</td>
+<td>0.621</td>
+<td>0.39</td>
+<td>1.52</td>
+<td>1.31</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>14</td>
+<td>52.4</td>
+<td>0.325</td>
+<td>0.218</td>
+<td>0.339</td>
+<td>0.702</td>
+<td>124</td>
+<td>1.67</td>
+<td>1.23</td>
+<td>0.466</td>
+<td>1.05</td>
+<td>0.149</td>
+<td>0.303</td>
+<td>0.681</td>
+<td>0.249</td>
+<td>1.67</td>
+<td>1.23</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>21</td>
+<td>54.7</td>
+<td>0.387</td>
+<td>0.139</td>
+<td>0.31</td>
+<td>0.707</td>
+<td>116</td>
+<td>1.15</td>
+<td>1.2</td>
+<td>0.371</td>
+<td>0.647</td>
+<td>0.129</td>
+<td>0.314</td>
+<td>0.594</td>
+<td>0.294</td>
+<td>1.15</td>
+<td>1.2</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>-28</td>
+<td>6.62</td>
+<td>0.0538</td>
+<td>-0.0365</td>
+<td>0.504</td>
+<td>0.845</td>
+<td>129</td>
+<td>0.843</td>
+<td>0.953</td>
+<td>0.324</td>
+<td>0.281</td>
+<td>0.237</td>
+<td>0.358</td>
+<td>0.23</td>
+<td>0.365</td>
+<td>0.843</td>
+<td>0.953</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>-21</td>
+<td>5.9</td>
+<td>0.0496</td>
+<td>-0.0553</td>
+<td>0.585</td>
+<td>0.911</td>
+<td>135</td>
+<td>0.709</td>
+<td>0.762</td>
+<td>0.305</td>
+<td>0.185</td>
+<td>0.218</td>
+<td>0.331</td>
+<td>0.183</td>
+<td>0.249</td>
+<td>0.709</td>
+<td>0.762</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>-14</td>
+<td>7</td>
+<td>0.0604</td>
+<td>-0.0676</td>
+<td>0.525</td>
+<td>0.885</td>
+<td>139</td>
+<td>0.812</td>
+<td>0.96</td>
+<td>0.322</td>
+<td>0.241</td>
+<td>0.25</td>
+<td>0.368</td>
 <td>0.213</td>
+<td>0.378</td>
+<td>0.812</td>
+<td>0.96</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>-7</td>
+<td>9.56</td>
+<td>0.0792</td>
+<td>-0.0244</td>
+<td>0.465</td>
+<td>0.866</td>
+<td>142</td>
+<td>0.964</td>
+<td>1.05</td>
+<td>0.359</td>
+<td>0.314</td>
+<td>0.291</td>
+<td>0.401</td>
+<td>0.305</td>
+<td>0.348</td>
+<td>0.964</td>
+<td>1.05</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>0</td>
+<td>14.9</td>
+<td>0.117</td>
+<td>0.0595</td>
+<td>0.571</td>
+<td>0.9</td>
+<td>140</td>
+<td>0.816</td>
+<td>0.85</td>
+<td>0.355</td>
+<td>0.359</td>
+<td>0.102</td>
+<td>0.378</td>
+<td>0.307</td>
+<td>0.166</td>
+<td>0.816</td>
+<td>0.85</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>7</td>
+<td>24.4</td>
+<td>0.189</td>
+<td>0.0128</td>
+<td>0.492</td>
+<td>0.879</td>
+<td>132</td>
+<td>0.974</td>
+<td>0.952</td>
+<td>0.409</td>
+<td>0.345</td>
+<td>0.221</td>
+<td>0.391</td>
+<td>0.296</td>
+<td>0.265</td>
+<td>0.974</td>
+<td>0.952</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>14</td>
+<td>31.2</td>
+<td>0.236</td>
+<td>0.0694</td>
+<td>0.556</td>
+<td>0.935</td>
+<td>124</td>
+<td>0.992</td>
+<td>0.897</td>
+<td>0.489</td>
+<td>0.342</td>
+<td>0.161</td>
+<td>0.399</td>
+<td>0.288</td>
+<td>0.21</td>
+<td>0.992</td>
+<td>0.897</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>21</td>
+<td>49</td>
+<td>0.365</td>
+<td>0.0628</td>
+<td>0.431</td>
+<td>0.819</td>
+<td>116</td>
+<td>1.02</td>
+<td>1.13</td>
+<td>0.435</td>
+<td>0.372</td>
+<td>0.218</td>
+<td>0.406</td>
+<td>0.348</td>
+<td>0.38</td>
+<td>1.02</td>
+<td>1.13</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>-28</td>
+<td>9.12</td>
+<td>0.0801</td>
+<td>-0.422</td>
+<td>0.388</td>
+<td>0.698</td>
+<td>129</td>
+<td>1.16</td>
+<td>1.42</td>
+<td>0.327</td>
+<td>0.108</td>
+<td>0.725</td>
+<td>0.394</td>
+<td>0.139</td>
+<td>0.885</td>
+<td>1.16</td>
+<td>1.42</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>-21</td>
+<td>9.87</td>
+<td>0.0792</td>
+<td>-0.361</td>
+<td>0.356</td>
+<td>0.733</td>
+<td>135</td>
+<td>1.19</td>
+<td>1.22</td>
+<td>0.308</td>
+<td>0.116</td>
+<td>0.761</td>
+<td>0.348</td>
+<td>0.146</td>
+<td>0.723</td>
+<td>1.19</td>
+<td>1.22</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>-14</td>
+<td>9.79</td>
+<td>0.0819</td>
+<td>-0.327</td>
+<td>0.432</td>
+<td>0.827</td>
+<td>139</td>
+<td>1.14</td>
+<td>1.3</td>
+<td>0.324</td>
+<td>0.124</td>
+<td>0.689</td>
+<td>0.393</td>
+<td>0.13</td>
+<td>0.78</td>
+<td>1.14</td>
+<td>1.3</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>-7</td>
+<td>12.2</td>
+<td>0.101</td>
+<td>-0.266</td>
+<td>0.423</td>
+<td>0.746</td>
+<td>142</td>
+<td>1.23</td>
+<td>1.35</td>
+<td>0.349</td>
+<td>0.16</td>
+<td>0.725</td>
+<td>0.421</td>
+<td>0.195</td>
+<td>0.729</td>
+<td>1.23</td>
+<td>1.35</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>0</td>
+<td>19.8</td>
+<td>0.174</td>
+<td>-0.122</td>
+<td>0.464</td>
+<td>0.807</td>
+<td>140</td>
+<td>1.08</td>
+<td>1.27</td>
+<td>0.375</td>
+<td>0.303</td>
+<td>0.404</td>
+<td>0.429</td>
+<td>0.315</td>
+<td>0.524</td>
+<td>1.08</td>
+<td>1.27</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>7</td>
+<td>27.4</td>
+<td>0.241</td>
+<td>-0.0514</td>
+<td>0.439</td>
+<td>0.864</td>
+<td>132</td>
+<td>1.09</td>
+<td>1.22</td>
+<td>0.443</td>
+<td>0.337</td>
+<td>0.313</td>
+<td>0.445</td>
+<td>0.372</td>
+<td>0.399</td>
+<td>1.09</td>
+<td>1.22</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>14</td>
+<td>41</td>
+<td>0.34</td>
+<td>-0.03</td>
+<td>0.468</td>
+<td>0.823</td>
+<td>124</td>
+<td>1.3</td>
+<td>1.29</td>
+<td>0.513</td>
+<td>0.387</td>
+<td>0.403</td>
+<td>0.45</td>
+<td>0.333</td>
+<td>0.508</td>
+<td>1.3</td>
+<td>1.29</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>21</td>
+<td>62</td>
+<td>0.376</td>
+<td>-0.0553</td>
+<td>0.466</td>
+<td>0.871</td>
+<td>116</td>
+<td>1.3</td>
+<td>1.17</td>
+<td>0.504</td>
+<td>0.542</td>
+<td>0.252</td>
+<td>0.455</td>
+<td>0.317</td>
+<td>0.396</td>
+<td>1.3</td>
+<td>1.17</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>-28</td>
+<td>8.85</td>
+<td>0.0703</td>
+<td>-0.252</td>
+<td>0.512</td>
+<td>0.899</td>
+<td>129</td>
+<td>1.13</td>
+<td>1.24</td>
+<td>0.471</td>
+<td>0.211</td>
+<td>0.444</td>
+<td>0.528</td>
+<td>0.142</td>
+<td>0.574</td>
+<td>1.13</td>
+<td>1.24</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>-21</td>
+<td>7.94</td>
+<td>0.0716</td>
+<td>-0.222</td>
+<td>0.459</td>
+<td>0.956</td>
+<td>135</td>
+<td>0.953</td>
+<td>1.1</td>
+<td>0.438</td>
+<td>0.13</td>
+<td>0.385</td>
+<td>0.473</td>
+<td>0.169</td>
+<td>0.458</td>
+<td>0.953</td>
+<td>1.1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>-14</td>
+<td>9.53</td>
+<td>0.0792</td>
+<td>-0.214</td>
+<td>0.504</td>
+<td>0.899</td>
+<td>139</td>
+<td>1.11</td>
+<td>1.26</td>
+<td>0.459</td>
+<td>0.156</td>
+<td>0.49</td>
+<td>0.539</td>
+<td>0.165</td>
+<td>0.556</td>
+<td>1.11</td>
+<td>1.26</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>-7</td>
+<td>11.5</td>
+<td>0.0995</td>
+<td>-0.208</td>
+<td>0.493</td>
+<td>0.923</td>
+<td>142</td>
+<td>1.16</td>
+<td>1.32</td>
+<td>0.504</td>
+<td>0.158</td>
+<td>0.495</td>
+<td>0.577</td>
+<td>0.193</td>
+<td>0.554</td>
+<td>1.16</td>
+<td>1.32</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>0</td>
+<td>19.9</td>
+<td>0.18</td>
+<td>-0.146</td>
+<td>0.536</td>
+<td>0.914</td>
+<td>140</td>
+<td>1.09</td>
+<td>1.31</td>
+<td>0.503</td>
+<td>0.2</td>
+<td>0.385</td>
+<td>0.58</td>
+<td>0.247</td>
+<td>0.485</td>
+<td>1.09</td>
+<td>1.31</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>7</td>
+<td>28.2</td>
+<td>0.25</td>
+<td>-0.0875</td>
+<td>0.545</td>
+<td>0.932</td>
+<td>132</td>
+<td>1.13</td>
+<td>1.26</td>
+<td>0.606</td>
+<td>0.252</td>
+<td>0.268</td>
+<td>0.597</td>
+<td>0.257</td>
+<td>0.408</td>
+<td>1.13</td>
+<td>1.26</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>14</td>
+<td>44.5</td>
+<td>0.307</td>
+<td>0.00282</td>
+<td>0.581</td>
+<td>0.96</td>
+<td>124</td>
+<td>1.42</td>
+<td>1.17</td>
+<td>0.876</td>
+<td>0.346</td>
+<td>0.195</td>
+<td>0.612</td>
+<td>0.261</td>
+<td>0.293</td>
+<td>1.42</td>
+<td>1.17</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>21</td>
+<td>73.9</td>
+<td>0.424</td>
+<td>-0.0315</td>
+<td>0.552</td>
+<td>0.94</td>
+<td>116</td>
+<td>1.55</td>
+<td>1.32</td>
+<td>0.87</td>
+<td>0.499</td>
+<td>0.179</td>
+<td>0.629</td>
+<td>0.369</td>
+<td>0.317</td>
+<td>1.55</td>
+<td>1.32</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>-28</td>
+<td>7.86</td>
+<td>0.0565</td>
+<td>0.262</td>
+<td>0.566</td>
+<td>0.938</td>
+<td>129</td>
+<td>1</td>
+<td>1</td>
+<td>0.473</td>
+<td>0.453</td>
+<td>0.0745</td>
+<td>0.494</td>
+<td>0.428</td>
+<td>0.0777</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>-21</td>
+<td>8.33</td>
+<td>0.0651</td>
+<td>0.185</td>
+<td>0.615</td>
+<td>0.904</td>
+<td>135</td>
+<td>1</td>
+<td>1</td>
+<td>0.453</td>
+<td>0.401</td>
+<td>0.146</td>
+<td>0.458</td>
+<td>0.396</td>
+<td>0.146</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>-14</td>
+<td>8.62</td>
+<td>0.0629</td>
+<td>0.191</td>
+<td>0.647</td>
+<td>0.928</td>
+<td>139</td>
+<td>1</td>
+<td>1</td>
+<td>0.48</td>
+<td>0.462</td>
+<td>0.0584</td>
+<td>0.505</td>
+<td>0.372</td>
+<td>0.123</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>-7</td>
+<td>9.91</td>
+<td>0.0752</td>
+<td>0.129</td>
+<td>0.606</td>
+<td>0.965</td>
+<td>142</td>
+<td>1</td>
+<td>1</td>
+<td>0.515</td>
+<td>0.355</td>
+<td>0.13</td>
+<td>0.541</td>
+<td>0.327</td>
+<td>0.133</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>0</td>
+<td>18.3</td>
+<td>0.138</td>
+<td>0.127</td>
+<td>0.621</td>
+<td>0.95</td>
+<td>140</td>
+<td>1</td>
+<td>1</td>
+<td>0.515</td>
+<td>0.366</td>
+<td>0.119</td>
+<td>0.522</td>
+<td>0.339</td>
+<td>0.139</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -3786,20 +3844,20 @@ Table&nbsp;11: Held-out synthetic data scores by horizon. Illustrative, dummy da
 <td>Random walk nowcast</td>
 <td>wis</td>
 <td>7</td>
-<td>24.9</td>
-<td>0.227</td>
-<td>0.0608</td>
-<td>0.598</td>
-<td>0.932</td>
-<td>117</td>
+<td>25.1</td>
+<td>0.198</td>
+<td>0.0355</td>
+<td>0.621</td>
+<td>0.955</td>
+<td>132</td>
 <td>1</td>
 <td>1</td>
-<td>0.515</td>
-<td>0.375</td>
-<td>0.11</td>
-<td>0.479</td>
-<td>0.336</td>
-<td>0.185</td>
+<td>0.545</td>
+<td>0.24</td>
+<td>0.215</td>
+<td>0.536</td>
+<td>0.249</td>
+<td>0.216</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -3808,20 +3866,20 @@ Table&nbsp;11: Held-out synthetic data scores by horizon. Illustrative, dummy da
 <td>Random walk nowcast</td>
 <td>wis</td>
 <td>14</td>
-<td>27.7</td>
-<td>0.261</td>
-<td>-0.0405</td>
-<td>0.624</td>
-<td>0.982</td>
-<td>109</td>
+<td>31.4</td>
+<td>0.264</td>
+<td>0.0309</td>
+<td>0.637</td>
+<td>0.976</td>
+<td>124</td>
 <td>1</td>
 <td>1</td>
-<td>0.581</td>
-<td>0.241</td>
-<td>0.179</td>
-<td>0.548</td>
-<td>0.196</td>
-<td>0.256</td>
+<td>0.639</td>
+<td>0.184</td>
+<td>0.177</td>
+<td>0.553</td>
+<td>0.24</td>
+<td>0.207</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -3830,20 +3888,20 @@ Table&nbsp;11: Held-out synthetic data scores by horizon. Illustrative, dummy da
 <td>Random walk nowcast</td>
 <td>wis</td>
 <td>21</td>
-<td>45.1</td>
-<td>0.335</td>
-<td>0.0192</td>
-<td>0.584</td>
-<td>0.98</td>
-<td>101</td>
+<td>47.8</td>
+<td>0.322</td>
+<td>0.0728</td>
+<td>0.621</td>
+<td>1</td>
+<td>116</td>
 <td>1</td>
 <td>1</td>
-<td>0.595</td>
-<td>0.281</td>
-<td>0.124</td>
-<td>0.538</td>
-<td>0.24</td>
-<td>0.222</td>
+<td>0.632</td>
+<td>0.276</td>
+<td>0.0919</td>
+<td>0.552</td>
+<td>0.289</td>
+<td>0.159</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -3912,942 +3970,942 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <td>synthetic</td>
 <td>epinowcast</td>
 <td>wis</td>
-<td>s36900-sim01</td>
+<td>s38100-sim01</td>
 <td>all</td>
-<td>20.2</td>
-<td>0.0901</td>
-<td>0.0623</td>
-<td>0.457</td>
-<td>0.884</td>
-<td>129</td>
-<td>0.555</td>
-<td>0.657</td>
-<td>0.239</td>
-<td>0.193</td>
-<td>0.123</td>
-<td>0.275</td>
-<td>0.207</td>
-<td>0.175</td>
-<td>0.555</td>
-<td>0.657</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim02</td>
-<td>all</td>
-<td>2.62</td>
-<td>0.0907</td>
-<td>-0.0667</td>
-<td>0.567</td>
-<td>0.918</td>
-<td>134</td>
-<td>0.724</td>
-<td>0.834</td>
-<td>0.321</td>
-<td>0.139</td>
-<td>0.264</td>
-<td>0.355</td>
-<td>0.164</td>
-<td>0.315</td>
-<td>0.724</td>
-<td>0.834</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim03</td>
-<td>all</td>
-<td>4.32</td>
-<td>0.075</td>
-<td>0.0162</td>
-<td>0.545</td>
-<td>0.943</td>
-<td>123</td>
-<td>0.385</td>
-<td>0.47</td>
-<td>0.171</td>
-<td>0.0974</td>
-<td>0.117</td>
-<td>0.203</td>
-<td>0.113</td>
-<td>0.154</td>
-<td>0.385</td>
-<td>0.47</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim04</td>
-<td>all</td>
-<td>3.01</td>
-<td>0.0828</td>
-<td>-0.0937</td>
-<td>0.592</td>
-<td>0.947</td>
-<td>76</td>
-<td>0.551</td>
-<td>0.688</td>
-<td>0.261</td>
-<td>0.0966</td>
-<td>0.193</td>
-<td>0.307</td>
-<td>0.118</td>
-<td>0.264</td>
-<td>0.551</td>
-<td>0.688</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim05</td>
-<td>all</td>
-<td>3.05</td>
-<td>0.108</td>
-<td>0.0764</td>
-<td>0.601</td>
-<td>0.92</td>
-<td>138</td>
-<td>0.729</td>
-<td>0.795</td>
-<td>0.329</td>
-<td>0.299</td>
-<td>0.101</td>
-<td>0.328</td>
-<td>0.295</td>
-<td>0.172</td>
-<td>0.729</td>
-<td>0.795</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim06</td>
-<td>all</td>
-<td>7.45</td>
-<td>0.0764</td>
-<td>0.0991</td>
+<td>15.5</td>
+<td>0.0875</td>
+<td>0.0271</td>
 <td>0.522</td>
 <td>0.888</td>
 <td>134</td>
-<td>0.679</td>
-<td>0.688</td>
-<td>0.273</td>
-<td>0.287</td>
-<td>0.12</td>
-<td>0.276</td>
-<td>0.28</td>
-<td>0.132</td>
-<td>0.679</td>
-<td>0.688</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim07</td>
-<td>all</td>
-<td>9.48</td>
-<td>0.084</td>
-<td>-0.0365</td>
-<td>0.463</td>
-<td>0.837</td>
-<td>123</td>
-<td>0.424</td>
-<td>0.496</td>
-<td>0.172</td>
-<td>0.14</td>
-<td>0.112</td>
-<td>0.196</td>
-<td>0.154</td>
-<td>0.146</td>
-<td>0.424</td>
-<td>0.496</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>epinowcast</td>
-<td>wis</td>
-<td>s36900-sim08</td>
-<td>all</td>
-<td>15.7</td>
-<td>0.118</td>
-<td>0.362</td>
-<td>0.348</td>
-<td>0.727</td>
-<td>132</td>
-<td>0.664</td>
-<td>0.671</td>
-<td>0.213</td>
-<td>0.371</td>
-<td>0.08</td>
-<td>0.222</td>
-<td>0.352</td>
-<td>0.0975</td>
-<td>0.664</td>
-<td>0.671</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim01</td>
-<td>all</td>
-<td>35.3</td>
-<td>0.137</td>
-<td>0.412</td>
-<td>0.31</td>
-<td>0.62</td>
-<td>129</td>
-<td>0.971</td>
-<td>0.998</td>
-<td>0.242</td>
-<td>0.631</td>
-<td>0.0976</td>
-<td>0.235</td>
-<td>0.602</td>
-<td>0.16</td>
-<td>0.971</td>
-<td>0.998</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim02</td>
-<td>all</td>
-<td>8.26</td>
-<td>0.185</td>
-<td>0.19</td>
-<td>0.343</td>
-<td>0.687</td>
-<td>134</td>
-<td>2.28</td>
-<td>1.7</td>
-<td>0.561</td>
-<td>1.39</td>
-<td>0.336</td>
-<td>0.424</td>
-<td>0.823</td>
-<td>0.454</td>
-<td>2.28</td>
-<td>1.7</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim03</td>
-<td>all</td>
-<td>8.86</td>
-<td>0.132</td>
-<td>0.331</td>
-<td>0.398</td>
-<td>0.65</td>
-<td>123</td>
-<td>0.791</td>
-<td>0.828</td>
-<td>0.212</td>
-<td>0.478</td>
-<td>0.101</td>
-<td>0.208</td>
-<td>0.452</td>
-<td>0.168</td>
-<td>0.791</td>
-<td>0.828</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim04</td>
-<td>all</td>
-<td>7.79</td>
-<td>0.165</td>
-<td>0.254</td>
-<td>0.342</td>
 <td>0.724</td>
-<td>76</td>
-<td>1.42</td>
-<td>1.37</td>
-<td>0.386</td>
-<td>0.769</td>
-<td>0.27</td>
-<td>0.345</td>
-<td>0.674</td>
-<td>0.35</td>
-<td>1.42</td>
-<td>1.37</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim05</td>
-<td>all</td>
-<td>3.88</td>
-<td>0.134</td>
-<td>0.192</td>
-<td>0.449</td>
-<td>0.732</td>
-<td>138</td>
-<td>0.928</td>
-<td>0.983</td>
-<td>0.272</td>
-<td>0.51</td>
-<td>0.147</td>
-<td>0.277</td>
-<td>0.505</td>
-<td>0.201</td>
-<td>0.928</td>
-<td>0.983</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim06</td>
-<td>all</td>
-<td>19.2</td>
-<td>0.171</td>
-<td>0.318</td>
-<td>0.343</td>
-<td>0.634</td>
-<td>134</td>
-<td>1.75</td>
-<td>1.54</td>
-<td>0.437</td>
-<td>1.08</td>
-<td>0.235</td>
-<td>0.364</td>
-<td>0.822</td>
-<td>0.355</td>
-<td>1.75</td>
-<td>1.54</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim07</td>
-<td>all</td>
-<td>23.2</td>
-<td>0.171</td>
-<td>0.245</td>
-<td>0.341</td>
-<td>0.634</td>
-<td>123</td>
-<td>1.04</td>
-<td>1.01</td>
-<td>0.29</td>
-<td>0.594</td>
-<td>0.154</td>
-<td>0.249</td>
-<td>0.534</td>
-<td>0.228</td>
-<td>1.04</td>
-<td>1.01</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>s36900-sim08</td>
-<td>all</td>
-<td>32.4</td>
-<td>0.219</td>
-<td>0.437</td>
-<td>0.242</td>
-<td>0.538</td>
-<td>132</td>
-<td>1.37</td>
-<td>1.25</td>
-<td>0.323</td>
-<td>0.915</td>
-<td>0.129</td>
-<td>0.282</td>
-<td>0.735</td>
-<td>0.233</td>
-<td>1.37</td>
-<td>1.25</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim01</td>
-<td>all</td>
-<td>25.1</td>
-<td>0.128</td>
-<td>-0.136</td>
-<td>0.504</td>
-<td>0.837</td>
-<td>129</td>
-<td>0.69</td>
-<td>0.932</td>
-<td>0.284</td>
-<td>0.111</td>
-<td>0.296</td>
-<td>0.359</td>
-<td>0.153</td>
-<td>0.42</td>
-<td>0.69</td>
-<td>0.932</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim02</td>
-<td>all</td>
-<td>5.96</td>
-<td>0.171</td>
-<td>-0.0953</td>
-<td>0.545</td>
-<td>0.881</td>
-<td>134</td>
-<td>1.65</td>
-<td>1.57</td>
-<td>0.768</td>
-<td>0.483</td>
-<td>0.396</td>
-<td>0.678</td>
-<td>0.357</td>
-<td>0.535</td>
-<td>1.65</td>
-<td>1.57</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim03</td>
-<td>all</td>
-<td>10.2</td>
-<td>0.162</td>
-<td>-0.0602</td>
-<td>0.512</td>
-<td>0.894</td>
-<td>123</td>
-<td>0.913</td>
-<td>1.02</td>
-<td>0.377</td>
-<td>0.257</td>
-<td>0.279</td>
-<td>0.39</td>
-<td>0.215</td>
-<td>0.413</td>
-<td>0.913</td>
-<td>1.02</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim04</td>
-<td>all</td>
-<td>6.33</td>
-<td>0.146</td>
-<td>-0.156</td>
-<td>0.553</td>
-<td>0.816</td>
-<td>76</td>
-<td>1.16</td>
-<td>1.21</td>
-<td>0.453</td>
-<td>0.409</td>
-<td>0.296</td>
-<td>0.459</td>
-<td>0.321</td>
-<td>0.433</td>
-<td>1.16</td>
-<td>1.21</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim05</td>
-<td>all</td>
-<td>4.08</td>
-<td>0.135</td>
-<td>-0.0467</td>
-<td>0.543</td>
-<td>0.928</td>
-<td>138</td>
-<td>0.976</td>
-<td>0.988</td>
-<td>0.464</td>
-<td>0.289</td>
-<td>0.223</td>
-<td>0.462</td>
-<td>0.264</td>
-<td>0.262</td>
-<td>0.976</td>
-<td>0.988</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim06</td>
-<td>all</td>
-<td>13.6</td>
-<td>0.152</td>
-<td>-0.169</td>
-<td>0.448</td>
-<td>0.843</td>
-<td>134</td>
-<td>1.24</td>
-<td>1.37</td>
-<td>0.503</td>
-<td>0.36</td>
-<td>0.375</td>
-<td>0.492</td>
-<td>0.335</td>
-<td>0.539</td>
-<td>1.24</td>
-<td>1.37</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim07</td>
-<td>all</td>
-<td>12.5</td>
-<td>0.111</td>
-<td>-0.193</td>
-<td>0.512</td>
-<td>0.911</td>
-<td>123</td>
-<td>0.559</td>
-<td>0.657</td>
-<td>0.263</td>
-<td>0.13</td>
-<td>0.166</td>
-<td>0.298</td>
-<td>0.136</td>
-<td>0.223</td>
-<td>0.559</td>
-<td>0.657</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (baselinenowcast)</td>
-<td>wis</td>
-<td>s36900-sim08</td>
-<td>all</td>
-<td>18.2</td>
-<td>0.131</td>
-<td>0.0843</td>
-<td>0.523</td>
-<td>0.848</td>
-<td>132</td>
-<td>0.766</td>
-<td>0.748</td>
-<td>0.306</td>
-<td>0.316</td>
-<td>0.144</td>
-<td>0.308</td>
-<td>0.258</td>
-<td>0.182</td>
-<td>0.766</td>
-<td>0.748</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim01</td>
-<td>all</td>
-<td>34.1</td>
-<td>0.157</td>
-<td>-0.357</td>
-<td>0.388</td>
-<td>0.775</td>
-<td>129</td>
-<td>0.938</td>
-<td>1.15</td>
-<td>0.36</td>
-<td>0.199</td>
-<td>0.38</td>
-<td>0.435</td>
-<td>0.173</td>
-<td>0.54</td>
-<td>0.938</td>
-<td>1.15</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim02</td>
-<td>all</td>
-<td>6.26</td>
-<td>0.214</td>
-<td>-0.201</td>
-<td>0.455</td>
-<td>0.799</td>
-<td>134</td>
-<td>1.73</td>
-<td>1.97</td>
-<td>0.625</td>
-<td>0.309</td>
-<td>0.798</td>
-<td>0.653</td>
-<td>0.309</td>
-<td>1.01</td>
-<td>1.73</td>
-<td>1.97</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim03</td>
-<td>all</td>
-<td>11.7</td>
-<td>0.177</td>
-<td>-0.271</td>
-<td>0.382</td>
-<td>0.764</td>
-<td>123</td>
-<td>1.04</td>
-<td>1.11</td>
-<td>0.366</td>
-<td>0.275</td>
-<td>0.402</td>
-<td>0.372</td>
-<td>0.225</td>
-<td>0.515</td>
-<td>1.04</td>
-<td>1.11</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim04</td>
-<td>all</td>
-<td>9.9</td>
-<td>0.202</td>
-<td>-0.241</td>
-<td>0.487</td>
-<td>0.855</td>
-<td>76</td>
-<td>1.81</td>
-<td>1.68</td>
 <td>0.721</td>
-<td>0.622</td>
-<td>0.468</td>
-<td>0.574</td>
-<td>0.455</td>
-<td>0.654</td>
-<td>1.81</td>
-<td>1.68</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim05</td>
-<td>all</td>
-<td>7.01</td>
-<td>0.221</td>
-<td>-0.208</td>
-<td>0.449</td>
-<td>0.819</td>
-<td>138</td>
-<td>1.67</td>
-<td>1.62</td>
-<td>0.591</td>
-<td>0.546</td>
-<td>0.538</td>
-<td>0.516</td>
-<td>0.377</td>
-<td>0.729</td>
-<td>1.67</td>
-<td>1.62</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim06</td>
-<td>all</td>
-<td>12.3</td>
-<td>0.142</td>
-<td>-0.338</td>
-<td>0.396</td>
-<td>0.709</td>
-<td>134</td>
-<td>1.12</td>
-<td>1.28</td>
-<td>0.345</td>
-<td>0.219</td>
-<td>0.554</td>
-<td>0.387</td>
-<td>0.211</td>
-<td>0.679</td>
-<td>1.12</td>
-<td>1.28</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim07</td>
-<td>all</td>
-<td>19.6</td>
-<td>0.188</td>
-<td>-0.408</td>
-<td>0.341</td>
-<td>0.699</td>
-<td>123</td>
-<td>0.878</td>
-<td>1.11</td>
-<td>0.254</td>
-<td>0.196</td>
-<td>0.428</td>
-<td>0.304</td>
-<td>0.157</td>
-<td>0.647</td>
-<td>0.878</td>
-<td>1.11</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>s36900-sim08</td>
-<td>all</td>
-<td>19.3</td>
-<td>0.169</td>
-<td>-0.155</td>
-<td>0.455</td>
-<td>0.848</td>
-<td>132</td>
-<td>0.816</td>
-<td>0.961</td>
-<td>0.344</td>
-<td>0.19</td>
-<td>0.283</td>
-<td>0.359</td>
+<td>0.32</td>
+<td>0.278</td>
+<td>0.126</td>
+<td>0.316</td>
 <td>0.257</td>
-<td>0.345</td>
-<td>0.816</td>
-<td>0.961</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>s36900-sim01</td>
-<td>all</td>
-<td>29.1</td>
-<td>0.142</td>
-<td>-0.301</td>
-<td>0.535</td>
-<td>0.907</td>
-<td>129</td>
-<td>0.8</td>
-<td>1.04</td>
-<td>0.386</td>
-<td>0.109</td>
-<td>0.306</td>
-<td>0.49</td>
-<td>0.0995</td>
-<td>0.448</td>
-<td>0.8</td>
-<td>1.04</td>
+<td>0.148</td>
+<td>0.724</td>
+<td>0.721</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
-<td>Random walk</td>
+<td>epinowcast</td>
 <td>wis</td>
-<td>s36900-sim02</td>
+<td>s38100-sim02</td>
 <td>all</td>
-<td>6.15</td>
-<td>0.17</td>
-<td>-0.226</td>
-<td>0.552</td>
-<td>0.948</td>
-<td>134</td>
-<td>1.7</td>
-<td>1.56</td>
-<td>0.953</td>
-<td>0.292</td>
-<td>0.457</td>
-<td>0.818</td>
-<td>0.219</td>
-<td>0.525</td>
-<td>1.7</td>
-<td>1.56</td>
+<td>6.64</td>
+<td>0.115</td>
+<td>0.305</td>
+<td>0.508</td>
+<td>0.833</td>
+<td>132</td>
+<td>0.557</td>
+<td>0.582</td>
+<td>0.194</td>
+<td>0.32</td>
+<td>0.0431</td>
+<td>0.226</td>
+<td>0.295</td>
+<td>0.0605</td>
+<td>0.557</td>
+<td>0.582</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
-<td>Random walk</td>
+<td>epinowcast</td>
 <td>wis</td>
-<td>s36900-sim03</td>
+<td>s38100-sim03</td>
 <td>all</td>
-<td>8.8</td>
-<td>0.142</td>
-<td>-0.195</td>
-<td>0.626</td>
-<td>0.935</td>
+<td>3.47</td>
+<td>0.107</td>
+<td>0.0501</td>
+<td>0.61</td>
+<td>0.927</td>
 <td>123</td>
-<td>0.786</td>
-<td>0.89</td>
-<td>0.443</td>
-<td>0.105</td>
-<td>0.238</td>
-<td>0.474</td>
-<td>0.117</td>
-<td>0.3</td>
-<td>0.786</td>
-<td>0.89</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>s36900-sim04</td>
-<td>all</td>
-<td>7.42</td>
-<td>0.169</td>
-<td>-0.262</td>
-<td>0.526</td>
-<td>0.908</td>
-<td>76</td>
-<td>1.36</td>
-<td>1.41</td>
-<td>0.741</td>
-<td>0.253</td>
-<td>0.363</td>
-<td>0.693</td>
-<td>0.215</td>
-<td>0.501</td>
-<td>1.36</td>
-<td>1.41</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>s36900-sim05</td>
-<td>all</td>
-<td>6.81</td>
-<td>0.197</td>
-<td>-0.132</td>
-<td>0.536</td>
-<td>0.935</td>
-<td>138</td>
-<td>1.63</td>
-<td>1.44</td>
-<td>0.81</td>
-<td>0.51</td>
-<td>0.308</td>
-<td>0.657</td>
-<td>0.371</td>
-<td>0.416</td>
-<td>1.63</td>
-<td>1.44</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk</td>
-<td>wis</td>
-<td>s36900-sim06</td>
-<td>all</td>
-<td>18.6</td>
-<td>0.184</td>
-<td>-0.224</td>
-<td>0.493</td>
-<td>0.881</td>
-<td>134</td>
-<td>1.7</td>
-<td>1.66</td>
-<td>0.843</td>
-<td>0.417</td>
+<td>0.984</td>
+<td>0.995</td>
 <td>0.44</td>
-<td>0.764</td>
+<td>0.318</td>
+<td>0.227</td>
+<td>0.438</td>
+<td>0.309</td>
+<td>0.248</td>
+<td>0.984</td>
+<td>0.995</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>s38100-sim04</td>
+<td>all</td>
+<td>5.76</td>
+<td>0.0985</td>
+<td>0.0554</td>
+<td>0.599</td>
+<td>0.912</td>
+<td>137</td>
+<td>0.672</td>
+<td>0.725</td>
+<td>0.317</td>
+<td>0.216</td>
+<td>0.14</td>
+<td>0.322</td>
+<td>0.235</td>
+<td>0.167</td>
+<td>0.672</td>
+<td>0.725</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>s38100-sim05</td>
+<td>all</td>
+<td>26.3</td>
+<td>0.127</td>
+<td>0.388</td>
+<td>0.394</td>
+<td>0.75</td>
+<td>132</td>
+<td>0.958</td>
+<td>1.02</td>
+<td>0.37</td>
+<td>0.489</td>
+<td>0.099</td>
+<td>0.356</td>
+<td>0.56</td>
+<td>0.106</td>
+<td>0.958</td>
+<td>1.02</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>s38100-sim06</td>
+<td>all</td>
+<td>11.1</td>
+<td>0.119</td>
+<td>0.344</td>
+<td>0.47</td>
+<td>0.803</td>
+<td>132</td>
+<td>0.677</td>
+<td>0.725</td>
+<td>0.258</td>
+<td>0.373</td>
+<td>0.0466</td>
+<td>0.278</td>
+<td>0.367</td>
+<td>0.0794</td>
+<td>0.677</td>
+<td>0.725</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>s38100-sim07</td>
+<td>all</td>
+<td>14.8</td>
+<td>0.0738</td>
+<td>0.21</td>
+<td>0.481</td>
+<td>0.881</td>
+<td>135</td>
+<td>0.462</td>
+<td>0.481</td>
+<td>0.186</td>
+<td>0.219</td>
+<td>0.0577</td>
+<td>0.194</td>
+<td>0.223</td>
+<td>0.0653</td>
+<td>0.462</td>
+<td>0.481</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>epinowcast</td>
+<td>wis</td>
+<td>s38100-sim08</td>
+<td>all</td>
+<td>26.1</td>
+<td>0.117</td>
+<td>0.361</td>
+<td>0.432</td>
+<td>0.879</td>
+<td>132</td>
+<td>0.885</td>
+<td>0.858</td>
+<td>0.393</td>
+<td>0.431</td>
+<td>0.0603</td>
+<td>0.351</td>
+<td>0.414</td>
+<td>0.0921</td>
+<td>0.885</td>
+<td>0.858</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim01</td>
+<td>all</td>
+<td>44.4</td>
+<td>0.202</td>
+<td>0.302</td>
+<td>0.276</td>
+<td>0.604</td>
+<td>134</td>
+<td>2.08</td>
+<td>1.67</td>
+<td>0.483</td>
+<td>1.38</td>
+<td>0.216</td>
+<td>0.357</td>
+<td>0.982</td>
+<td>0.328</td>
+<td>2.08</td>
+<td>1.67</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim02</td>
+<td>all</td>
+<td>16.1</td>
+<td>0.238</td>
+<td>0.524</td>
+<td>0.227</td>
+<td>0.568</td>
+<td>132</td>
+<td>1.35</td>
+<td>1.2</td>
+<td>0.28</td>
+<td>0.974</td>
+<td>0.0947</td>
+<td>0.23</td>
+<td>0.796</td>
+<td>0.178</td>
+<td>1.35</td>
+<td>1.2</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim03</td>
+<td>all</td>
+<td>7.29</td>
+<td>0.187</td>
+<td>0.272</td>
+<td>0.382</td>
+<td>0.732</td>
+<td>123</td>
+<td>2.07</td>
+<td>1.73</td>
+<td>0.501</td>
+<td>1.17</td>
+<td>0.399</td>
+<td>0.402</td>
+<td>0.855</td>
+<td>0.476</td>
+<td>2.07</td>
+<td>1.73</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim04</td>
+<td>all</td>
+<td>10.9</td>
+<td>0.163</td>
+<td>0.33</td>
+<td>0.285</td>
+<td>0.628</td>
+<td>137</td>
+<td>1.27</td>
+<td>1.2</td>
+<td>0.333</td>
+<td>0.744</td>
+<td>0.196</td>
+<td>0.303</td>
+<td>0.558</td>
+<td>0.339</td>
+<td>1.27</td>
+<td>1.2</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim05</td>
+<td>all</td>
+<td>46.9</td>
+<td>0.204</td>
+<td>0.527</td>
+<td>0.212</td>
+<td>0.492</td>
+<td>132</td>
+<td>1.71</td>
+<td>1.65</td>
+<td>0.412</td>
+<td>1.18</td>
+<td>0.12</td>
+<td>0.334</td>
+<td>1.15</td>
+<td>0.16</td>
+<td>1.71</td>
+<td>1.65</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim06</td>
+<td>all</td>
+<td>23.5</td>
+<td>0.212</td>
+<td>0.414</td>
+<td>0.318</td>
+<td>0.621</td>
+<td>132</td>
+<td>1.44</td>
+<td>1.29</td>
+<td>0.385</td>
+<td>0.906</td>
+<td>0.145</td>
+<td>0.317</td>
+<td>0.768</td>
+<td>0.205</td>
+<td>1.44</td>
+<td>1.29</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim07</td>
+<td>all</td>
+<td>33.7</td>
+<td>0.154</td>
+<td>0.362</td>
+<td>0.304</td>
+<td>0.615</td>
+<td>135</td>
+<td>1.05</td>
+<td>1</td>
+<td>0.265</td>
+<td>0.681</td>
+<td>0.106</td>
+<td>0.241</td>
+<td>0.588</td>
+<td>0.176</td>
+<td>1.05</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>s38100-sim08</td>
+<td>all</td>
+<td>44.6</td>
+<td>0.18</td>
+<td>0.587</td>
+<td>0.242</td>
+<td>0.477</td>
+<td>132</td>
+<td>1.51</td>
+<td>1.33</td>
+<td>0.315</td>
+<td>1.12</td>
+<td>0.0798</td>
+<td>0.259</td>
+<td>0.962</td>
+<td>0.106</td>
+<td>1.51</td>
+<td>1.33</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim01</td>
+<td>all</td>
+<td>21.6</td>
+<td>0.141</td>
+<td>-0.165</td>
+<td>0.522</td>
+<td>0.866</td>
+<td>134</td>
+<td>1.01</td>
+<td>1.16</td>
+<td>0.467</td>
+<td>0.201</td>
+<td>0.343</td>
+<td>0.485</td>
+<td>0.202</td>
+<td>0.477</td>
+<td>1.01</td>
+<td>1.16</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim02</td>
+<td>all</td>
+<td>7.89</td>
+<td>0.133</td>
+<td>0.101</td>
+<td>0.553</td>
+<td>0.879</td>
+<td>132</td>
+<td>0.663</td>
+<td>0.671</td>
+<td>0.255</td>
+<td>0.328</td>
+<td>0.0789</td>
+<td>0.268</td>
+<td>0.229</td>
+<td>0.174</td>
+<td>0.663</td>
+<td>0.671</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim03</td>
+<td>all</td>
+<td>4.34</td>
+<td>0.129</td>
+<td>-0.151</td>
+<td>0.65</td>
+<td>0.886</td>
+<td>123</td>
+<td>1.23</td>
+<td>1.2</td>
+<td>0.571</td>
+<td>0.281</td>
+<td>0.38</td>
+<td>0.538</td>
+<td>0.223</td>
+<td>0.436</td>
+<td>1.23</td>
+<td>1.2</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim04</td>
+<td>all</td>
+<td>10.4</td>
+<td>0.169</td>
+<td>-0.124</td>
+<td>0.511</td>
+<td>0.883</td>
+<td>137</td>
+<td>1.21</td>
+<td>1.25</td>
+<td>0.512</td>
+<td>0.378</td>
 <td>0.324</td>
-<td>0.572</td>
-<td>1.7</td>
-<td>1.66</td>
+<td>0.47</td>
+<td>0.294</td>
+<td>0.483</td>
+<td>1.21</td>
+<td>1.25</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim05</td>
+<td>all</td>
+<td>22.8</td>
+<td>0.115</td>
+<td>0.0942</td>
+<td>0.5</td>
+<td>0.902</td>
+<td>132</td>
+<td>0.83</td>
+<td>0.932</td>
+<td>0.411</td>
+<td>0.216</td>
+<td>0.203</td>
+<td>0.416</td>
+<td>0.31</td>
+<td>0.205</td>
+<td>0.83</td>
+<td>0.932</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim06</td>
+<td>all</td>
+<td>17.2</td>
+<td>0.163</td>
+<td>0.182</td>
+<td>0.47</td>
+<td>0.871</td>
+<td>132</td>
+<td>1.05</td>
+<td>0.988</td>
+<td>0.367</td>
+<td>0.501</td>
+<td>0.183</td>
+<td>0.343</td>
+<td>0.415</td>
+<td>0.229</td>
+<td>1.05</td>
+<td>0.988</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim07</td>
+<td>all</td>
+<td>29</td>
+<td>0.133</td>
+<td>-0.0311</td>
+<td>0.422</td>
+<td>0.837</td>
+<td>135</td>
+<td>0.904</td>
+<td>0.865</td>
+<td>0.325</td>
+<td>0.397</td>
+<td>0.182</td>
+<td>0.293</td>
+<td>0.341</td>
+<td>0.231</td>
+<td>0.904</td>
+<td>0.865</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (baselinenowcast)</td>
+<td>wis</td>
+<td>s38100-sim08</td>
+<td>all</td>
+<td>28.4</td>
+<td>0.122</td>
+<td>0.0983</td>
+<td>0.523</td>
+<td>0.924</td>
+<td>132</td>
+<td>0.963</td>
+<td>0.9</td>
+<td>0.479</td>
+<td>0.368</td>
+<td>0.116</td>
+<td>0.425</td>
+<td>0.315</td>
+<td>0.16</td>
+<td>0.963</td>
+<td>0.9</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim01</td>
+<td>all</td>
+<td>28.1</td>
+<td>0.179</td>
+<td>-0.329</td>
+<td>0.388</td>
+<td>0.746</td>
+<td>134</td>
+<td>1.32</td>
+<td>1.47</td>
+<td>0.477</td>
+<td>0.27</td>
+<td>0.571</td>
+<td>0.487</td>
+<td>0.203</td>
+<td>0.784</td>
+<td>1.32</td>
+<td>1.47</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim02</td>
+<td>all</td>
+<td>9.67</td>
+<td>0.193</td>
+<td>-0.158</td>
+<td>0.47</td>
+<td>0.833</td>
+<td>132</td>
+<td>0.812</td>
+<td>0.979</td>
+<td>0.299</td>
+<td>0.298</td>
+<td>0.215</td>
+<td>0.324</td>
+<td>0.267</td>
+<td>0.389</td>
+<td>0.812</td>
+<td>0.979</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim03</td>
+<td>all</td>
+<td>5.27</td>
+<td>0.167</td>
+<td>-0.277</td>
+<td>0.52</td>
+<td>0.837</td>
+<td>123</td>
+<td>1.5</td>
+<td>1.54</td>
+<td>0.655</td>
+<td>0.284</td>
+<td>0.557</td>
+<td>0.615</td>
+<td>0.209</td>
+<td>0.72</td>
+<td>1.5</td>
+<td>1.54</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim04</td>
+<td>all</td>
+<td>9.53</td>
+<td>0.166</td>
+<td>-0.328</td>
+<td>0.46</td>
+<td>0.796</td>
+<td>137</td>
+<td>1.11</td>
+<td>1.22</td>
+<td>0.446</td>
+<td>0.168</td>
+<td>0.497</td>
+<td>0.476</td>
+<td>0.168</td>
+<td>0.577</td>
+<td>1.11</td>
+<td>1.22</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim05</td>
+<td>all</td>
+<td>35.8</td>
+<td>0.158</td>
+<td>-0.0558</td>
+<td>0.364</td>
+<td>0.811</td>
+<td>132</td>
+<td>1.31</td>
+<td>1.28</td>
+<td>0.488</td>
+<td>0.511</td>
+<td>0.307</td>
+<td>0.424</td>
+<td>0.5</td>
+<td>0.352</td>
+<td>1.31</td>
+<td>1.28</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim06</td>
+<td>all</td>
+<td>19.1</td>
+<td>0.193</td>
+<td>-0.00682</td>
+<td>0.447</td>
+<td>0.826</td>
+<td>132</td>
+<td>1.17</td>
+<td>1.17</td>
+<td>0.48</td>
+<td>0.467</td>
+<td>0.222</td>
+<td>0.426</td>
+<td>0.409</td>
+<td>0.334</td>
+<td>1.17</td>
+<td>1.17</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim07</td>
+<td>all</td>
+<td>42.1</td>
+<td>0.197</td>
+<td>-0.357</td>
+<td>0.341</td>
+<td>0.711</td>
+<td>135</td>
+<td>1.31</td>
+<td>1.29</td>
+<td>0.364</td>
+<td>0.393</td>
+<td>0.556</td>
+<td>0.377</td>
+<td>0.282</td>
+<td>0.628</td>
+<td>1.31</td>
+<td>1.29</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>s38100-sim08</td>
+<td>all</td>
+<td>32.8</td>
+<td>0.176</td>
+<td>-0.15</td>
+<td>0.447</td>
+<td>0.803</td>
+<td>132</td>
+<td>1.11</td>
+<td>1.29</td>
+<td>0.449</td>
+<td>0.229</td>
+<td>0.431</td>
+<td>0.451</td>
+<td>0.278</td>
+<td>0.565</td>
+<td>1.11</td>
+<td>1.29</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Random walk</td>
 <td>wis</td>
-<td>s36900-sim07</td>
+<td>s38100-sim01</td>
 <td>all</td>
-<td>19.6</td>
-<td>0.173</td>
-<td>-0.239</td>
-<td>0.569</td>
-<td>0.935</td>
-<td>123</td>
-<td>0.876</td>
-<td>1.02</td>
-<td>0.504</td>
-<td>0.119</td>
-<td>0.253</td>
-<td>0.535</td>
-<td>0.108</td>
-<td>0.379</td>
-<td>0.876</td>
-<td>1.02</td>
+<td>26.7</td>
+<td>0.138</td>
+<td>-0.297</td>
+<td>0.485</td>
+<td>0.903</td>
+<td>134</td>
+<td>1.25</td>
+<td>1.14</td>
+<td>0.648</td>
+<td>0.304</td>
+<td>0.298</td>
+<td>0.564</td>
+<td>0.201</td>
+<td>0.376</td>
+<td>1.25</td>
+<td>1.14</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
 <td>Random walk</td>
 <td>wis</td>
-<td>s36900-sim08</td>
+<td>s38100-sim02</td>
 <td>all</td>
-<td>37.4</td>
-<td>0.209</td>
-<td>0.022</td>
-<td>0.47</td>
+<td>9.58</td>
+<td>0.23</td>
+<td>-0.0864</td>
+<td>0.485</td>
 <td>0.917</td>
 <td>132</td>
-<td>1.58</td>
-<td>1.19</td>
-<td>0.684</td>
-<td>0.734</td>
-<td>0.159</td>
-<td>0.484</td>
-<td>0.411</td>
-<td>0.294</td>
-<td>1.58</td>
-<td>1.19</td>
+<td>0.804</td>
+<td>1.16</td>
+<td>0.364</td>
+<td>0.198</td>
+<td>0.242</td>
+<td>0.475</td>
+<td>0.265</td>
+<td>0.422</td>
+<td>0.804</td>
+<td>1.16</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>s38100-sim03</td>
+<td>all</td>
+<td>5.69</td>
+<td>0.174</td>
+<td>-0.235</td>
+<td>0.561</td>
+<td>0.959</td>
+<td>123</td>
+<td>1.61</td>
+<td>1.62</td>
+<td>0.837</td>
+<td>0.243</td>
+<td>0.534</td>
+<td>0.791</td>
+<td>0.194</td>
+<td>0.632</td>
+<td>1.61</td>
+<td>1.62</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>s38100-sim04</td>
+<td>all</td>
+<td>14.2</td>
+<td>0.213</td>
+<td>-0.181</td>
+<td>0.511</td>
+<td>0.92</td>
+<td>137</td>
+<td>1.65</td>
+<td>1.57</td>
+<td>0.832</td>
+<td>0.374</td>
+<td>0.448</td>
+<td>0.732</td>
+<td>0.257</td>
+<td>0.58</td>
+<td>1.65</td>
+<td>1.57</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>s38100-sim05</td>
+<td>all</td>
+<td>65.1</td>
+<td>0.217</td>
+<td>0.000606</td>
+<td>0.515</td>
+<td>0.932</td>
+<td>132</td>
+<td>2.37</td>
+<td>1.75</td>
+<td>1.35</td>
+<td>0.753</td>
+<td>0.272</td>
+<td>0.811</td>
+<td>0.558</td>
+<td>0.381</td>
+<td>2.37</td>
+<td>1.75</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>s38100-sim06</td>
+<td>all</td>
+<td>12.2</td>
+<td>0.145</td>
+<td>-0.0558</td>
+<td>0.652</td>
+<td>0.947</td>
+<td>132</td>
+<td>0.746</td>
+<td>0.877</td>
+<td>0.417</td>
+<td>0.2</td>
+<td>0.129</td>
+<td>0.443</td>
+<td>0.242</td>
+<td>0.192</td>
+<td>0.746</td>
+<td>0.877</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>s38100-sim07</td>
+<td>all</td>
+<td>29.6</td>
+<td>0.161</td>
+<td>-0.218</td>
+<td>0.444</td>
+<td>0.904</td>
+<td>135</td>
+<td>0.923</td>
+<td>1.05</td>
+<td>0.462</td>
+<td>0.142</td>
+<td>0.319</td>
+<td>0.505</td>
+<td>0.187</td>
+<td>0.359</td>
+<td>0.923</td>
+<td>1.05</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk</td>
+<td>wis</td>
+<td>s38100-sim08</td>
+<td>all</td>
+<td>31</td>
+<td>0.155</td>
+<td>-0.116</td>
+<td>0.523</td>
+<td>0.939</td>
+<td>132</td>
+<td>1.05</td>
+<td>1.14</td>
+<td>0.566</td>
+<td>0.188</td>
+<td>0.296</td>
+<td>0.565</td>
+<td>0.225</td>
+<td>0.349</td>
+<td>1.05</td>
+<td>1.14</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>s36900-sim01</td>
+<td>s38100-sim01</td>
 <td>all</td>
-<td>36.3</td>
-<td>0.137</td>
-<td>-0.0565</td>
-<td>0.659</td>
-<td>0.969</td>
-<td>129</td>
+<td>21.4</td>
+<td>0.121</td>
+<td>-0.0234</td>
+<td>0.687</td>
+<td>0.993</td>
+<td>134</td>
 <td>1</td>
 <td>1</td>
-<td>0.6</td>
-<td>0.252</td>
-<td>0.148</td>
-<td>0.563</td>
-<td>0.19</td>
-<td>0.247</td>
+<td>0.61</td>
+<td>0.202</td>
+<td>0.187</td>
+<td>0.597</td>
+<td>0.189</td>
+<td>0.214</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -4855,22 +4913,22 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>s36900-sim02</td>
+<td>s38100-sim02</td>
 <td>all</td>
-<td>3.62</td>
-<td>0.109</td>
-<td>-0.0803</td>
-<td>0.731</td>
-<td>0.963</td>
-<td>134</td>
+<td>11.9</td>
+<td>0.198</td>
+<td>0.184</td>
+<td>0.545</td>
+<td>0.947</td>
+<td>132</td>
 <td>1</td>
 <td>1</td>
-<td>0.577</td>
-<td>0.19</td>
-<td>0.233</td>
-<td>0.573</td>
-<td>0.158</td>
-<td>0.269</td>
+<td>0.533</td>
+<td>0.369</td>
+<td>0.0981</td>
+<td>0.479</td>
+<td>0.347</td>
+<td>0.175</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -4878,22 +4936,22 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>s36900-sim03</td>
+<td>s38100-sim03</td>
 <td>all</td>
-<td>11.2</td>
-<td>0.159</td>
-<td>-0.0433</td>
-<td>0.659</td>
-<td>0.984</td>
+<td>3.52</td>
+<td>0.108</td>
+<td>0.0129</td>
+<td>0.707</td>
+<td>0.959</td>
 <td>123</td>
 <td>1</td>
 <td>1</td>
-<td>0.556</td>
-<td>0.254</td>
-<td>0.189</td>
-<td>0.533</td>
-<td>0.197</td>
-<td>0.27</td>
+<td>0.599</td>
+<td>0.246</td>
+<td>0.155</td>
+<td>0.567</td>
+<td>0.242</td>
+<td>0.191</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -4901,22 +4959,22 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>s36900-sim04</td>
+<td>s38100-sim04</td>
 <td>all</td>
-<td>5.47</td>
-<td>0.12</td>
-<td>-0.0336</td>
-<td>0.658</td>
-<td>0.987</td>
-<td>76</td>
+<td>8.58</td>
+<td>0.136</td>
+<td>0.0331</td>
+<td>0.635</td>
+<td>0.971</td>
+<td>137</td>
 <td>1</td>
 <td>1</td>
-<td>0.551</td>
-<td>0.289</td>
-<td>0.16</td>
-<td>0.516</td>
-<td>0.259</td>
-<td>0.225</td>
+<td>0.576</td>
+<td>0.212</td>
+<td>0.212</td>
+<td>0.558</td>
+<td>0.229</td>
+<td>0.213</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -4924,68 +4982,22 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>s36900-sim05</td>
+<td>s38100-sim05</td>
 <td>all</td>
-<td>4.18</td>
-<td>0.136</td>
-<td>0.0882</td>
-<td>0.681</td>
-<td>1</td>
-<td>138</td>
-<td>1</td>
-<td>1</td>
-<td>0.561</td>
-<td>0.294</td>
-<td>0.145</td>
-<td>0.555</td>
-<td>0.273</td>
-<td>0.172</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>s36900-sim06</td>
-<td>all</td>
-<td>11</td>
-<td>0.111</td>
-<td>0.0505</td>
-<td>0.642</td>
-<td>1</td>
-<td>134</td>
+<td>27.4</td>
+<td>0.124</td>
+<td>0.265</td>
+<td>0.614</td>
+<td>0.932</td>
+<td>132</td>
 <td>1</td>
 <td>1</td>
 <td>0.584</td>
-<td>0.261</td>
-<td>0.156</td>
-<td>0.567</td>
-<td>0.235</td>
-<td>0.198</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>s36900-sim07</td>
-<td>all</td>
-<td>22.4</td>
-<td>0.169</td>
-<td>0.0254</td>
-<td>0.659</td>
-<td>0.967</td>
-<td>123</td>
-<td>1</td>
-<td>1</td>
-<td>0.53</td>
-<td>0.315</td>
-<td>0.155</td>
-<td>0.5</td>
-<td>0.267</td>
-<td>0.233</td>
+<td>0.328</td>
+<td>0.088</td>
+<td>0.527</td>
+<td>0.386</td>
+<td>0.0875</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -4993,22 +5005,68 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>s36900-sim08</td>
+<td>s38100-sim06</td>
 <td>all</td>
-<td>23.7</td>
-<td>0.175</td>
-<td>0.203</td>
-<td>0.545</td>
-<td>0.917</td>
+<td>16.4</td>
+<td>0.165</td>
+<td>0.172</td>
+<td>0.591</td>
+<td>0.947</td>
 <td>132</td>
 <td>1</td>
 <td>1</td>
-<td>0.525</td>
-<td>0.376</td>
-<td>0.099</td>
-<td>0.504</td>
-<td>0.364</td>
-<td>0.132</td>
+<td>0.546</td>
+<td>0.318</td>
+<td>0.135</td>
+<td>0.531</td>
+<td>0.275</td>
+<td>0.194</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>s38100-sim07</td>
+<td>all</td>
+<td>32.1</td>
+<td>0.153</td>
+<td>0.102</td>
+<td>0.644</td>
+<td>0.948</td>
+<td>135</td>
+<td>1</td>
+<td>1</td>
+<td>0.59</td>
+<td>0.266</td>
+<td>0.144</td>
+<td>0.568</td>
+<td>0.26</td>
+<td>0.173</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>s38100-sim08</td>
+<td>all</td>
+<td>29.6</td>
+<td>0.136</td>
+<td>0.3</td>
+<td>0.515</td>
+<td>0.909</td>
+<td>132</td>
+<td>1</td>
+<td>1</td>
+<td>0.521</td>
+<td>0.36</td>
+<td>0.119</td>
+<td>0.476</td>
+<td>0.433</td>
+<td>0.0913</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -5089,22 +5147,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>all</td>
 <td>all</td>
-<td>12.9</td>
-<td>0.169</td>
-<td>0.303</td>
-<td>0.369</td>
-<td>0.698</td>
-<td>7912</td>
-<td>1.22</td>
-<td>1.19</td>
-<td>0.329</td>
-<td>0.737</td>
-<td>0.152</td>
-<td>0.303</td>
-<td>0.648</td>
-<td>0.239</td>
-<td>1.36</td>
-<td>1.23</td>
+<td>13.5</td>
+<td>0.198</td>
+<td>0.366</td>
+<td>0.344</td>
+<td>0.659</td>
+<td>8456</td>
+<td>1.45</td>
+<td>1.27</td>
+<td>0.36</td>
+<td>0.953</td>
+<td>0.139</td>
+<td>0.3</td>
+<td>0.748</td>
+<td>0.227</td>
+<td>1.41</td>
+<td>1.29</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5112,22 +5170,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>all</td>
 <td>all</td>
-<td>11.7</td>
-<td>0.183</td>
-<td>-0.277</td>
-<td>0.43</td>
-<td>0.797</td>
-<td>7912</td>
-<td>1.1</td>
-<td>1.29</td>
-<td>0.399</td>
-<td>0.261</td>
-<td>0.439</td>
-<td>0.434</td>
-<td>0.245</td>
-<td>0.607</td>
-<td>1.11</td>
-<td>1.34</td>
+<td>11</td>
+<td>0.189</td>
+<td>-0.184</td>
+<td>0.469</td>
+<td>0.823</td>
+<td>8456</td>
+<td>1.18</td>
+<td>1.22</td>
+<td>0.433</td>
+<td>0.352</td>
+<td>0.393</td>
+<td>0.418</td>
+<td>0.291</td>
+<td>0.508</td>
+<td>1.07</td>
+<td>1.22</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
@@ -5135,20 +5193,20 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>all</td>
 <td>all</td>
-<td>10.6</td>
-<td>0.142</td>
-<td>0.0321</td>
-<td>0.678</td>
-<td>0.972</td>
-<td>7912</td>
+<td>9.32</td>
+<td>0.155</td>
+<td>0.116</td>
+<td>0.655</td>
+<td>0.958</td>
+<td>8456</td>
 <td>1</td>
 <td>1</td>
-<td>0.573</td>
-<td>0.284</td>
-<td>0.143</td>
-<td>0.55</td>
-<td>0.247</td>
-<td>0.204</td>
+<td>0.564</td>
+<td>0.312</td>
+<td>0.124</td>
+<td>0.525</td>
+<td>0.301</td>
+<td>0.174</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -5158,22 +5216,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>all</td>
 <td>places</td>
-<td>12.9</td>
-<td>0.169</td>
-<td>0.303</td>
-<td>0.369</td>
-<td>0.698</td>
-<td>7912</td>
-<td>1.22</td>
-<td>1.19</td>
-<td>0.329</td>
-<td>0.737</td>
-<td>0.152</td>
-<td>0.303</td>
-<td>0.648</td>
-<td>0.239</td>
-<td>1.36</td>
-<td>1.23</td>
+<td>13.5</td>
+<td>0.198</td>
+<td>0.366</td>
+<td>0.344</td>
+<td>0.659</td>
+<td>8456</td>
+<td>1.45</td>
+<td>1.27</td>
+<td>0.36</td>
+<td>0.953</td>
+<td>0.139</td>
+<td>0.3</td>
+<td>0.748</td>
+<td>0.227</td>
+<td>1.41</td>
+<td>1.29</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
@@ -5181,22 +5239,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>all</td>
 <td>places</td>
-<td>11.7</td>
-<td>0.183</td>
-<td>-0.277</td>
-<td>0.43</td>
-<td>0.797</td>
-<td>7912</td>
-<td>1.1</td>
-<td>1.29</td>
-<td>0.399</td>
-<td>0.261</td>
-<td>0.439</td>
-<td>0.434</td>
-<td>0.245</td>
-<td>0.607</td>
-<td>1.11</td>
-<td>1.34</td>
+<td>11</td>
+<td>0.189</td>
+<td>-0.184</td>
+<td>0.469</td>
+<td>0.823</td>
+<td>8456</td>
+<td>1.18</td>
+<td>1.22</td>
+<td>0.433</td>
+<td>0.352</td>
+<td>0.393</td>
+<td>0.418</td>
+<td>0.291</td>
+<td>0.508</td>
+<td>1.07</td>
+<td>1.22</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5204,20 +5262,20 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>all</td>
 <td>places</td>
-<td>10.6</td>
-<td>0.142</td>
-<td>0.0321</td>
-<td>0.678</td>
-<td>0.972</td>
-<td>7912</td>
+<td>9.32</td>
+<td>0.155</td>
+<td>0.116</td>
+<td>0.655</td>
+<td>0.958</td>
+<td>8456</td>
 <td>1</td>
 <td>1</td>
-<td>0.573</td>
-<td>0.284</td>
-<td>0.143</td>
-<td>0.55</td>
-<td>0.247</td>
-<td>0.204</td>
+<td>0.564</td>
+<td>0.312</td>
+<td>0.124</td>
+<td>0.525</td>
+<td>0.301</td>
+<td>0.174</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -5227,22 +5285,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>all</td>
-<td>8.47</td>
-<td>0.0913</td>
-<td>0.0618</td>
-<td>0.509</td>
-<td>0.88</td>
-<td>989</td>
-<td>0.562</td>
-<td>0.652</td>
-<td>0.225</td>
-<td>0.221</td>
-<td>0.117</td>
-<td>0.262</td>
-<td>0.219</td>
-<td>0.17</td>
-<td>0.562</td>
-<td>0.652</td>
+<td>13.8</td>
+<td>0.105</td>
+<td>0.218</td>
+<td>0.501</td>
+<td>0.859</td>
+<td>1057</td>
+<td>0.725</td>
+<td>0.738</td>
+<td>0.3</td>
+<td>0.344</td>
+<td>0.0816</td>
+<td>0.298</td>
+<td>0.328</td>
+<td>0.112</td>
+<td>0.725</td>
+<td>0.738</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5250,22 +5308,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>all</td>
-<td>17.8</td>
-<td>0.164</td>
-<td>0.299</td>
-<td>0.347</td>
-<td>0.649</td>
-<td>989</td>
-<td>1.18</td>
-<td>1.17</td>
-<td>0.3</td>
-<td>0.738</td>
-<td>0.143</td>
-<td>0.288</td>
-<td>0.631</td>
-<td>0.253</td>
-<td>1.18</td>
-<td>1.17</td>
+<td>28.6</td>
+<td>0.192</td>
+<td>0.415</td>
+<td>0.28</td>
+<td>0.591</td>
+<td>1057</td>
+<td>1.51</td>
+<td>1.35</td>
+<td>0.355</td>
+<td>1.02</td>
+<td>0.134</td>
+<td>0.297</td>
+<td>0.817</td>
+<td>0.233</td>
+<td>1.51</td>
+<td>1.35</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
@@ -5273,22 +5331,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>all</td>
-<td>12.2</td>
-<td>0.142</td>
-<td>-0.0923</td>
-<td>0.516</td>
-<td>0.873</td>
-<td>989</td>
-<td>0.812</td>
-<td>1.01</td>
-<td>0.342</td>
-<td>0.223</td>
-<td>0.247</td>
-<td>0.414</td>
-<td>0.244</td>
-<td>0.354</td>
-<td>0.812</td>
-<td>1.01</td>
+<td>17.8</td>
+<td>0.138</td>
+<td>0.000842</td>
+<td>0.518</td>
+<td>0.881</td>
+<td>1057</td>
+<td>0.939</td>
+<td>0.969</td>
+<td>0.406</td>
+<td>0.333</td>
+<td>0.201</td>
+<td>0.389</td>
+<td>0.295</td>
+<td>0.285</td>
+<td>0.939</td>
+<td>0.969</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5296,22 +5354,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>all</td>
-<td>15.2</td>
-<td>0.183</td>
-<td>-0.272</td>
-<td>0.417</td>
-<td>0.781</td>
-<td>989</td>
-<td>1.01</td>
-<td>1.31</td>
-<td>0.364</td>
-<td>0.234</td>
-<td>0.41</td>
-<td>0.431</td>
-<td>0.257</td>
-<td>0.617</td>
-<td>1.01</td>
-<td>1.31</td>
+<td>23</td>
+<td>0.179</td>
+<td>-0.209</td>
+<td>0.429</td>
+<td>0.795</td>
+<td>1057</td>
+<td>1.21</td>
+<td>1.25</td>
+<td>0.438</td>
+<td>0.35</td>
+<td>0.423</td>
+<td>0.434</td>
+<td>0.292</td>
+<td>0.526</td>
+<td>1.21</td>
+<td>1.25</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
@@ -5319,22 +5377,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>all</td>
-<td>17.2</td>
-<td>0.174</td>
-<td>-0.19</td>
-<td>0.538</td>
-<td>0.921</td>
-<td>989</td>
-<td>1.14</td>
-<td>1.24</td>
-<td>0.565</td>
-<td>0.298</td>
-<td>0.279</td>
-<td>0.593</td>
-<td>0.236</td>
-<td>0.412</td>
-<td>1.14</td>
-<td>1.24</td>
+<td>24.4</td>
+<td>0.179</td>
+<td>-0.149</td>
+<td>0.521</td>
+<td>0.927</td>
+<td>1057</td>
+<td>1.29</td>
+<td>1.25</td>
+<td>0.686</td>
+<td>0.311</td>
+<td>0.289</td>
+<td>0.591</td>
+<td>0.264</td>
+<td>0.4</td>
+<td>1.29</td>
+<td>1.25</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5342,20 +5400,20 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>all</td>
-<td>15.1</td>
-<td>0.14</td>
-<td>0.0233</td>
-<td>0.654</td>
-<td>0.973</td>
-<td>989</td>
+<td>19</td>
+<td>0.143</td>
+<td>0.131</td>
+<td>0.617</td>
+<td>0.951</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.562</td>
-<td>0.291</td>
-<td>0.146</td>
-<td>0.537</td>
-<td>0.249</td>
-<td>0.214</td>
+<td>0.569</td>
+<td>0.296</td>
+<td>0.135</td>
+<td>0.534</td>
+<td>0.298</td>
+<td>0.168</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -5365,22 +5423,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>places</td>
-<td>8.47</td>
-<td>0.0913</td>
-<td>0.0618</td>
-<td>0.509</td>
-<td>0.88</td>
-<td>989</td>
-<td>0.562</td>
-<td>0.652</td>
-<td>0.225</td>
-<td>0.221</td>
-<td>0.117</td>
-<td>0.262</td>
-<td>0.219</td>
-<td>0.17</td>
-<td>0.562</td>
-<td>0.652</td>
+<td>13.8</td>
+<td>0.105</td>
+<td>0.218</td>
+<td>0.501</td>
+<td>0.859</td>
+<td>1057</td>
+<td>0.725</td>
+<td>0.738</td>
+<td>0.3</td>
+<td>0.344</td>
+<td>0.0816</td>
+<td>0.298</td>
+<td>0.328</td>
+<td>0.112</td>
+<td>0.725</td>
+<td>0.738</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5388,22 +5446,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>places</td>
-<td>17.8</td>
-<td>0.164</td>
-<td>0.299</td>
-<td>0.347</td>
-<td>0.649</td>
-<td>989</td>
-<td>1.18</td>
-<td>1.17</td>
-<td>0.3</td>
-<td>0.738</td>
-<td>0.143</td>
-<td>0.288</td>
-<td>0.631</td>
-<td>0.253</td>
-<td>1.18</td>
-<td>1.17</td>
+<td>28.6</td>
+<td>0.192</td>
+<td>0.415</td>
+<td>0.28</td>
+<td>0.591</td>
+<td>1057</td>
+<td>1.51</td>
+<td>1.35</td>
+<td>0.355</td>
+<td>1.02</td>
+<td>0.134</td>
+<td>0.297</td>
+<td>0.817</td>
+<td>0.233</td>
+<td>1.51</td>
+<td>1.35</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
@@ -5411,22 +5469,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>places</td>
-<td>12.2</td>
-<td>0.142</td>
-<td>-0.0923</td>
-<td>0.516</td>
-<td>0.873</td>
-<td>989</td>
-<td>0.812</td>
-<td>1.01</td>
-<td>0.342</td>
-<td>0.223</td>
-<td>0.247</td>
-<td>0.414</td>
-<td>0.244</td>
-<td>0.354</td>
-<td>0.812</td>
-<td>1.01</td>
+<td>17.8</td>
+<td>0.138</td>
+<td>0.000842</td>
+<td>0.518</td>
+<td>0.881</td>
+<td>1057</td>
+<td>0.939</td>
+<td>0.969</td>
+<td>0.406</td>
+<td>0.333</td>
+<td>0.201</td>
+<td>0.389</td>
+<td>0.295</td>
+<td>0.285</td>
+<td>0.939</td>
+<td>0.969</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5434,22 +5492,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>places</td>
-<td>15.2</td>
-<td>0.183</td>
-<td>-0.272</td>
-<td>0.417</td>
-<td>0.781</td>
-<td>989</td>
-<td>1.01</td>
-<td>1.31</td>
-<td>0.364</td>
-<td>0.234</td>
-<td>0.41</td>
-<td>0.431</td>
-<td>0.257</td>
-<td>0.617</td>
-<td>1.01</td>
-<td>1.31</td>
+<td>23</td>
+<td>0.179</td>
+<td>-0.209</td>
+<td>0.429</td>
+<td>0.795</td>
+<td>1057</td>
+<td>1.21</td>
+<td>1.25</td>
+<td>0.438</td>
+<td>0.35</td>
+<td>0.423</td>
+<td>0.434</td>
+<td>0.292</td>
+<td>0.526</td>
+<td>1.21</td>
+<td>1.25</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
@@ -5457,22 +5515,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>places</td>
-<td>17.2</td>
-<td>0.174</td>
-<td>-0.19</td>
-<td>0.538</td>
-<td>0.921</td>
-<td>989</td>
-<td>1.14</td>
-<td>1.24</td>
-<td>0.565</td>
-<td>0.298</td>
-<td>0.279</td>
-<td>0.593</td>
-<td>0.236</td>
-<td>0.412</td>
-<td>1.14</td>
-<td>1.24</td>
+<td>24.4</td>
+<td>0.179</td>
+<td>-0.149</td>
+<td>0.521</td>
+<td>0.927</td>
+<td>1057</td>
+<td>1.29</td>
+<td>1.25</td>
+<td>0.686</td>
+<td>0.311</td>
+<td>0.289</td>
+<td>0.591</td>
+<td>0.264</td>
+<td>0.4</td>
+<td>1.29</td>
+<td>1.25</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
@@ -5480,365 +5538,503 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>weekly</td>
 <td>places</td>
-<td>15.1</td>
+<td>19</td>
+<td>0.143</td>
+<td>0.131</td>
+<td>0.617</td>
+<td>0.951</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.569</td>
+<td>0.296</td>
+<td>0.135</td>
+<td>0.534</td>
+<td>0.298</td>
+<td>0.168</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>weekly_counts</td>
+<td>all</td>
+<td>22.2</td>
+<td>0.189</td>
+<td>0.394</td>
+<td>0.295</td>
+<td>0.647</td>
+<td>1057</td>
+<td>1.55</td>
+<td>1.36</td>
+<td>0.39</td>
+<td>1.01</td>
+<td>0.146</td>
+<td>0.322</td>
+<td>0.806</td>
+<td>0.232</td>
+<td>1.55</td>
+<td>1.36</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>weekly_counts</td>
+<td>all</td>
+<td>17.2</td>
+<td>0.182</td>
+<td>-0.219</td>
+<td>0.418</td>
+<td>0.799</td>
+<td>1057</td>
+<td>1.2</td>
+<td>1.31</td>
+<td>0.432</td>
+<td>0.367</td>
+<td>0.398</td>
+<td>0.43</td>
+<td>0.321</td>
+<td>0.556</td>
+<td>1.2</td>
+<td>1.31</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>weekly_counts</td>
+<td>all</td>
+<td>14.3</td>
+<td>0.139</td>
+<td>0.115</td>
+<td>0.639</td>
+<td>0.962</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.572</td>
+<td>0.3</td>
+<td>0.127</td>
+<td>0.542</td>
+<td>0.288</td>
+<td>0.17</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>weekly_counts</td>
+<td>places</td>
+<td>22.2</td>
+<td>0.189</td>
+<td>0.394</td>
+<td>0.295</td>
+<td>0.647</td>
+<td>1057</td>
+<td>1.55</td>
+<td>1.36</td>
+<td>0.39</td>
+<td>1.01</td>
+<td>0.146</td>
+<td>0.322</td>
+<td>0.806</td>
+<td>0.232</td>
+<td>1.55</td>
+<td>1.36</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>weekly_counts</td>
+<td>places</td>
+<td>17.2</td>
+<td>0.182</td>
+<td>-0.219</td>
+<td>0.418</td>
+<td>0.799</td>
+<td>1057</td>
+<td>1.2</td>
+<td>1.31</td>
+<td>0.432</td>
+<td>0.367</td>
+<td>0.398</td>
+<td>0.43</td>
+<td>0.321</td>
+<td>0.556</td>
+<td>1.2</td>
+<td>1.31</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>weekly_counts</td>
+<td>places</td>
+<td>14.3</td>
+<td>0.139</td>
+<td>0.115</td>
+<td>0.639</td>
+<td>0.962</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.572</td>
+<td>0.3</td>
+<td>0.127</td>
+<td>0.542</td>
+<td>0.288</td>
+<td>0.17</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>weekly_daily_releases</td>
+<td>all</td>
+<td>15.6</td>
+<td>0.187</td>
+<td>0.411</td>
+<td>0.31</td>
+<td>0.607</td>
+<td>1057</td>
+<td>1.46</td>
+<td>1.27</td>
+<td>0.362</td>
+<td>0.985</td>
+<td>0.118</td>
+<td>0.298</td>
+<td>0.762</td>
+<td>0.208</td>
+<td>1.46</td>
+<td>1.27</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>weekly_daily_releases</td>
+<td>all</td>
+<td>11.5</td>
+<td>0.178</td>
+<td>-0.204</td>
+<td>0.426</td>
+<td>0.818</td>
+<td>1057</td>
+<td>1.07</td>
+<td>1.2</td>
+<td>0.417</td>
+<td>0.325</td>
+<td>0.331</td>
+<td>0.414</td>
+<td>0.266</td>
+<td>0.521</td>
+<td>1.07</td>
+<td>1.2</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>weekly_daily_releases</td>
+<td>all</td>
+<td>10.7</td>
+<td>0.148</td>
+<td>0.122</td>
+<td>0.618</td>
+<td>0.944</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.549</td>
+<td>0.329</td>
+<td>0.122</td>
+<td>0.511</td>
+<td>0.317</td>
+<td>0.172</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>weekly_daily_releases</td>
+<td>places</td>
+<td>15.6</td>
+<td>0.187</td>
+<td>0.411</td>
+<td>0.31</td>
+<td>0.607</td>
+<td>1057</td>
+<td>1.46</td>
+<td>1.27</td>
+<td>0.362</td>
+<td>0.985</td>
+<td>0.118</td>
+<td>0.298</td>
+<td>0.762</td>
+<td>0.208</td>
+<td>1.46</td>
+<td>1.27</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>weekly_daily_releases</td>
+<td>places</td>
+<td>11.5</td>
+<td>0.178</td>
+<td>-0.204</td>
+<td>0.426</td>
+<td>0.818</td>
+<td>1057</td>
+<td>1.07</td>
+<td>1.2</td>
+<td>0.417</td>
+<td>0.325</td>
+<td>0.331</td>
+<td>0.414</td>
+<td>0.266</td>
+<td>0.521</td>
+<td>1.07</td>
+<td>1.2</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>weekly_daily_releases</td>
+<td>places</td>
+<td>10.7</td>
+<td>0.148</td>
+<td>0.122</td>
+<td>0.618</td>
+<td>0.944</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.549</td>
+<td>0.329</td>
+<td>0.122</td>
+<td>0.511</td>
+<td>0.317</td>
+<td>0.172</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>7day</td>
+<td>all</td>
+<td>20.3</td>
+<td>0.188</td>
+<td>0.441</td>
+<td>0.295</td>
+<td>0.617</td>
+<td>1057</td>
+<td>1.37</td>
+<td>1.32</td>
+<td>0.353</td>
+<td>0.885</td>
+<td>0.131</td>
+<td>0.301</td>
+<td>0.839</td>
+<td>0.18</td>
+<td>1.37</td>
+<td>1.32</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>7day</td>
+<td>all</td>
+<td>19.2</td>
+<td>0.188</td>
+<td>-0.195</td>
+<td>0.427</td>
+<td>0.791</td>
+<td>1057</td>
+<td>1.3</td>
+<td>1.32</td>
+<td>0.467</td>
+<td>0.404</td>
+<td>0.425</td>
+<td>0.451</td>
+<td>0.323</td>
+<td>0.547</td>
+<td>1.3</td>
+<td>1.32</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>7day</td>
+<td>all</td>
+<td>14.8</td>
+<td>0.142</td>
 <td>0.14</td>
-<td>0.0233</td>
-<td>0.654</td>
-<td>0.973</td>
-<td>989</td>
+<td>0.628</td>
+<td>0.956</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.562</td>
+<td>0.575</td>
+<td>0.311</td>
+<td>0.114</td>
+<td>0.53</td>
+<td>0.322</td>
+<td>0.148</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>7day</td>
+<td>places</td>
+<td>20.3</td>
+<td>0.188</td>
+<td>0.441</td>
+<td>0.295</td>
+<td>0.617</td>
+<td>1057</td>
+<td>1.37</td>
+<td>1.32</td>
+<td>0.353</td>
+<td>0.885</td>
+<td>0.131</td>
+<td>0.301</td>
+<td>0.839</td>
+<td>0.18</td>
+<td>1.37</td>
+<td>1.32</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>7day</td>
+<td>places</td>
+<td>19.2</td>
+<td>0.188</td>
+<td>-0.195</td>
+<td>0.427</td>
+<td>0.791</td>
+<td>1057</td>
+<td>1.3</td>
+<td>1.32</td>
+<td>0.467</td>
+<td>0.404</td>
+<td>0.425</td>
+<td>0.451</td>
+<td>0.323</td>
+<td>0.547</td>
+<td>1.3</td>
+<td>1.32</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>7day</td>
+<td>places</td>
+<td>14.8</td>
+<td>0.142</td>
+<td>0.14</td>
+<td>0.628</td>
+<td>0.956</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.575</td>
+<td>0.311</td>
+<td>0.114</td>
+<td>0.53</td>
+<td>0.322</td>
+<td>0.148</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>daily</td>
+<td>all</td>
+<td>2.96</td>
+<td>0.219</td>
+<td>0.287</td>
+<td>0.455</td>
+<td>0.763</td>
+<td>1057</td>
+<td>1.26</td>
+<td>1.18</td>
+<td>0.332</td>
+<td>0.79</td>
+<td>0.137</td>
+<td>0.293</td>
+<td>0.664</td>
+<td>0.219</td>
+<td>1.26</td>
+<td>1.18</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>daily</td>
+<td>all</td>
+<td>2.44</td>
+<td>0.208</td>
+<td>-0.145</td>
+<td>0.578</td>
+<td>0.857</td>
+<td>1057</td>
+<td>1.04</td>
+<td>1.11</td>
+<td>0.399</td>
 <td>0.291</td>
-<td>0.146</td>
-<td>0.537</td>
-<td>0.249</td>
-<td>0.214</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>weekly_counts</td>
-<td>all</td>
-<td>17.9</td>
-<td>0.155</td>
-<td>0.326</td>
-<td>0.354</td>
-<td>0.699</td>
-<td>989</td>
-<td>1.18</td>
-<td>1.13</td>
-<td>0.337</td>
-<td>0.697</td>
-<td>0.143</td>
-<td>0.296</td>
-<td>0.631</td>
-<td>0.202</td>
-<td>1.18</td>
-<td>1.13</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>weekly_counts</td>
-<td>all</td>
-<td>17.2</td>
-<td>0.166</td>
-<td>-0.317</td>
-<td>0.406</td>
-<td>0.788</td>
-<td>989</td>
-<td>1.13</td>
-<td>1.21</td>
-<td>0.408</td>
-<td>0.297</td>
-<td>0.427</td>
-<td>0.412</td>
-<td>0.231</td>
-<td>0.567</td>
-<td>1.13</td>
-<td>1.21</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>weekly_counts</td>
-<td>all</td>
-<td>15.2</td>
-<td>0.138</td>
-<td>0.0409</td>
-<td>0.636</td>
-<td>0.959</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.565</td>
-<td>0.272</td>
-<td>0.164</td>
-<td>0.536</td>
-<td>0.249</td>
-<td>0.215</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>weekly_counts</td>
-<td>places</td>
-<td>17.9</td>
-<td>0.155</td>
-<td>0.326</td>
-<td>0.354</td>
-<td>0.699</td>
-<td>989</td>
-<td>1.18</td>
-<td>1.13</td>
-<td>0.337</td>
-<td>0.697</td>
-<td>0.143</td>
-<td>0.296</td>
-<td>0.631</td>
-<td>0.202</td>
-<td>1.18</td>
-<td>1.13</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>weekly_counts</td>
-<td>places</td>
-<td>17.2</td>
-<td>0.166</td>
-<td>-0.317</td>
-<td>0.406</td>
-<td>0.788</td>
-<td>989</td>
-<td>1.13</td>
-<td>1.21</td>
-<td>0.408</td>
-<td>0.297</td>
-<td>0.427</td>
-<td>0.412</td>
-<td>0.231</td>
-<td>0.567</td>
-<td>1.13</td>
-<td>1.21</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>weekly_counts</td>
-<td>places</td>
-<td>15.2</td>
-<td>0.138</td>
-<td>0.0409</td>
-<td>0.636</td>
-<td>0.959</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.565</td>
-<td>0.272</td>
-<td>0.164</td>
-<td>0.536</td>
-<td>0.249</td>
-<td>0.215</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>weekly_daily_releases</td>
-<td>all</td>
-<td>16.3</td>
-<td>0.175</td>
-<td>0.318</td>
-<td>0.357</td>
-<td>0.691</td>
-<td>989</td>
-<td>1.34</td>
-<td>1.31</td>
-<td>0.36</td>
-<td>0.794</td>
-<td>0.181</td>
-<td>0.326</td>
-<td>0.697</td>
-<td>0.284</td>
-<td>1.34</td>
-<td>1.31</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>weekly_daily_releases</td>
-<td>all</td>
-<td>13.7</td>
-<td>0.173</td>
-<td>-0.289</td>
-<td>0.416</td>
-<td>0.789</td>
-<td>989</td>
-<td>1.12</td>
-<td>1.29</td>
-<td>0.431</td>
-<td>0.235</td>
-<td>0.456</td>
-<td>0.457</td>
-<td>0.246</td>
-<td>0.592</td>
-<td>1.12</td>
-<td>1.29</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>weekly_daily_releases</td>
-<td>all</td>
-<td>12.2</td>
-<td>0.134</td>
-<td>0.0444</td>
-<td>0.656</td>
-<td>0.978</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.584</td>
-<td>0.267</td>
-<td>0.149</td>
-<td>0.566</td>
-<td>0.25</td>
-<td>0.183</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>weekly_daily_releases</td>
-<td>places</td>
-<td>16.3</td>
-<td>0.175</td>
-<td>0.318</td>
-<td>0.357</td>
-<td>0.691</td>
-<td>989</td>
-<td>1.34</td>
-<td>1.31</td>
-<td>0.36</td>
-<td>0.794</td>
-<td>0.181</td>
-<td>0.326</td>
-<td>0.697</td>
-<td>0.284</td>
-<td>1.34</td>
-<td>1.31</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>weekly_daily_releases</td>
-<td>places</td>
-<td>13.7</td>
-<td>0.173</td>
-<td>-0.289</td>
-<td>0.416</td>
-<td>0.789</td>
-<td>989</td>
-<td>1.12</td>
-<td>1.29</td>
-<td>0.431</td>
-<td>0.235</td>
-<td>0.456</td>
-<td>0.457</td>
-<td>0.246</td>
-<td>0.592</td>
-<td>1.12</td>
-<td>1.29</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>weekly_daily_releases</td>
-<td>places</td>
-<td>12.2</td>
-<td>0.134</td>
-<td>0.0444</td>
-<td>0.656</td>
-<td>0.978</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.584</td>
-<td>0.267</td>
-<td>0.149</td>
-<td>0.566</td>
-<td>0.25</td>
-<td>0.183</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>7day</td>
-<td>all</td>
-<td>16.8</td>
-<td>0.159</td>
-<td>0.325</td>
-<td>0.35</td>
-<td>0.678</td>
-<td>989</td>
-<td>1.06</td>
-<td>1.17</td>
-<td>0.284</td>
-<td>0.643</td>
-<td>0.131</td>
-<td>0.305</td>
-<td>0.632</td>
-<td>0.236</td>
-<td>1.06</td>
-<td>1.17</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>7day</td>
-<td>all</td>
-<td>16.1</td>
-<td>0.18</td>
-<td>-0.286</td>
-<td>0.389</td>
-<td>0.78</td>
-<td>989</td>
-<td>1.01</td>
-<td>1.33</td>
 <td>0.351</td>
-<td>0.273</td>
-<td>0.387</td>
-<td>0.425</td>
+<td>0.386</td>
 <td>0.26</td>
-<td>0.645</td>
-<td>1.01</td>
-<td>1.33</td>
+<td>0.467</td>
+<td>1.04</td>
+<td>1.11</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>7day</td>
+<td>daily</td>
 <td>all</td>
-<td>15.9</td>
-<td>0.135</td>
-<td>0.045</td>
-<td>0.672</td>
-<td>0.971</td>
-<td>989</td>
+<td>2.35</td>
+<td>0.187</td>
+<td>0.0902</td>
+<td>0.712</td>
+<td>0.974</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.574</td>
-<td>0.313</td>
-<td>0.113</td>
-<td>0.547</td>
-<td>0.273</td>
-<td>0.179</td>
+<td>0.566</td>
+<td>0.312</td>
+<td>0.121</td>
+<td>0.52</td>
+<td>0.293</td>
+<td>0.187</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -5846,390 +6042,436 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>synthetic</td>
 <td>Zero-shot (reporting triangle)</td>
 <td>wis</td>
-<td>7day</td>
+<td>daily</td>
 <td>places</td>
-<td>16.8</td>
-<td>0.159</td>
-<td>0.325</td>
-<td>0.35</td>
-<td>0.678</td>
-<td>989</td>
-<td>1.06</td>
-<td>1.17</td>
-<td>0.284</td>
-<td>0.643</td>
-<td>0.131</td>
-<td>0.305</td>
-<td>0.632</td>
-<td>0.236</td>
-<td>1.06</td>
-<td>1.17</td>
+<td>2.96</td>
+<td>0.219</td>
+<td>0.287</td>
+<td>0.455</td>
+<td>0.763</td>
+<td>1057</td>
+<td>1.26</td>
+<td>1.18</td>
+<td>0.332</td>
+<td>0.79</td>
+<td>0.137</td>
+<td>0.293</td>
+<td>0.664</td>
+<td>0.219</td>
+<td>1.26</td>
+<td>1.18</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Zero-shot (complete data)</td>
 <td>wis</td>
-<td>7day</td>
+<td>daily</td>
 <td>places</td>
-<td>16.1</td>
-<td>0.18</td>
-<td>-0.286</td>
-<td>0.389</td>
-<td>0.78</td>
-<td>989</td>
-<td>1.01</td>
-<td>1.33</td>
+<td>2.44</td>
+<td>0.208</td>
+<td>-0.145</td>
+<td>0.578</td>
+<td>0.857</td>
+<td>1057</td>
+<td>1.04</td>
+<td>1.11</td>
+<td>0.399</td>
+<td>0.291</td>
 <td>0.351</td>
-<td>0.273</td>
-<td>0.387</td>
-<td>0.425</td>
+<td>0.386</td>
 <td>0.26</td>
-<td>0.645</td>
-<td>1.01</td>
-<td>1.33</td>
+<td>0.467</td>
+<td>1.04</td>
+<td>1.11</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>7day</td>
+<td>daily</td>
 <td>places</td>
-<td>15.9</td>
-<td>0.135</td>
-<td>0.045</td>
-<td>0.672</td>
-<td>0.971</td>
-<td>989</td>
+<td>2.35</td>
+<td>0.187</td>
+<td>0.0902</td>
+<td>0.712</td>
+<td>0.974</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.574</td>
-<td>0.313</td>
-<td>0.113</td>
-<td>0.547</td>
-<td>0.273</td>
+<td>0.566</td>
+<td>0.312</td>
+<td>0.121</td>
+<td>0.52</td>
+<td>0.293</td>
+<td>0.187</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>3day_rolling</td>
+<td>all</td>
+<td>6.68</td>
+<td>0.206</td>
+<td>0.309</td>
+<td>0.378</td>
+<td>0.667</td>
+<td>1057</td>
+<td>1.41</td>
+<td>1.29</td>
+<td>0.371</td>
+<td>0.855</td>
+<td>0.189</td>
+<td>0.308</td>
+<td>0.717</td>
+<td>0.262</td>
+<td>1.41</td>
+<td>1.29</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>3day_steps</td>
+<td>all</td>
+<td>4.79</td>
+<td>0.204</td>
+<td>0.314</td>
+<td>0.383</td>
+<td>0.7</td>
+<td>1057</td>
+<td>1.29</td>
+<td>1.21</td>
+<td>0.314</td>
+<td>0.809</td>
+<td>0.168</td>
+<td>0.285</td>
+<td>0.678</td>
+<td>0.246</td>
+<td>1.29</td>
+<td>1.21</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>3day_totals</td>
+<td>all</td>
+<td>7.18</td>
+<td>0.197</td>
+<td>0.36</td>
+<td>0.356</td>
+<td>0.681</td>
+<td>1057</td>
+<td>1.44</td>
+<td>1.27</td>
+<td>0.346</td>
+<td>0.95</td>
+<td>0.147</td>
+<td>0.298</td>
+<td>0.747</td>
+<td>0.228</td>
+<td>1.44</td>
+<td>1.27</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>3day_rolling</td>
+<td>all</td>
+<td>5.03</td>
+<td>0.194</td>
+<td>-0.142</td>
+<td>0.505</td>
+<td>0.853</td>
+<td>1057</td>
+<td>1.07</td>
+<td>1.22</td>
+<td>0.419</td>
+<td>0.29</td>
+<td>0.358</td>
+<td>0.429</td>
+<td>0.31</td>
+<td>0.478</td>
+<td>1.07</td>
+<td>1.22</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>3day_steps</td>
+<td>all</td>
+<td>4.08</td>
+<td>0.204</td>
+<td>-0.181</td>
+<td>0.502</td>
+<td>0.848</td>
+<td>1057</td>
+<td>1.1</td>
+<td>1.21</td>
+<td>0.414</td>
+<td>0.333</td>
+<td>0.354</td>
+<td>0.418</td>
+<td>0.288</td>
+<td>0.502</td>
+<td>1.1</td>
+<td>1.21</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>3day_totals</td>
+<td>all</td>
+<td>5.45</td>
 <td>0.179</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>daily</td>
-<td>all</td>
-<td>4.25</td>
-<td>0.195</td>
-<td>0.242</td>
-<td>0.447</td>
-<td>0.744</td>
-<td>989</td>
-<td>1.21</td>
-<td>1.17</td>
-<td>0.323</td>
-<td>0.75</td>
-<td>0.141</td>
-<td>0.295</td>
-<td>0.626</td>
-<td>0.252</td>
-<td>1.21</td>
-<td>1.17</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>daily</td>
-<td>all</td>
-<td>3.1</td>
-<td>0.193</td>
-<td>-0.249</td>
-<td>0.495</td>
-<td>0.835</td>
-<td>989</td>
-<td>0.886</td>
+<td>-0.18</td>
+<td>0.469</td>
+<td>0.821</td>
+<td>1057</td>
+<td>1.1</td>
 <td>1.16</td>
-<td>0.32</td>
-<td>0.188</td>
+<td>0.398</td>
+<td>0.319</td>
 <td>0.378</td>
-<td>0.388</td>
-<td>0.216</td>
-<td>0.558</td>
-<td>0.886</td>
+<td>0.395</td>
+<td>0.276</td>
+<td>0.485</td>
+<td>1.1</td>
 <td>1.16</td>
 </tr>
 <tr class="odd">
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>daily</td>
+<td>3day_rolling</td>
 <td>all</td>
-<td>3.5</td>
-<td>0.166</td>
-<td>0.0119</td>
-<td>0.735</td>
-<td>0.975</td>
-<td>989</td>
+<td>4.72</td>
+<td>0.16</td>
+<td>0.104</td>
+<td>0.666</td>
+<td>0.954</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.566</td>
-<td>0.292</td>
+<td>0.541</td>
+<td>0.317</td>
 <td>0.142</td>
-<td>0.546</td>
-<td>0.229</td>
-<td>0.225</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>daily</td>
-<td>places</td>
-<td>4.25</td>
-<td>0.195</td>
-<td>0.242</td>
-<td>0.447</td>
-<td>0.744</td>
-<td>989</td>
-<td>1.21</td>
-<td>1.17</td>
-<td>0.323</td>
-<td>0.75</td>
-<td>0.141</td>
-<td>0.295</td>
-<td>0.626</td>
-<td>0.252</td>
-<td>1.21</td>
-<td>1.17</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>daily</td>
-<td>places</td>
-<td>3.1</td>
-<td>0.193</td>
-<td>-0.249</td>
-<td>0.495</td>
-<td>0.835</td>
-<td>989</td>
-<td>0.886</td>
-<td>1.16</td>
-<td>0.32</td>
+<td>0.524</td>
+<td>0.288</td>
 <td>0.188</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>3day_steps</td>
+<td>all</td>
+<td>3.71</td>
+<td>0.169</td>
+<td>0.104</td>
+<td>0.686</td>
+<td>0.96</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.55</td>
+<td>0.338</td>
+<td>0.112</td>
+<td>0.524</td>
+<td>0.29</td>
+<td>0.185</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Random walk nowcast</td>
+<td>wis</td>
+<td>3day_totals</td>
+<td>all</td>
+<td>4.97</td>
+<td>0.155</td>
+<td>0.123</td>
+<td>0.675</td>
+<td>0.96</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.555</td>
+<td>0.341</td>
+<td>0.105</td>
+<td>0.52</td>
+<td>0.311</td>
+<td>0.169</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>3day_rolling</td>
+<td>places</td>
+<td>6.68</td>
+<td>0.206</td>
+<td>0.309</td>
 <td>0.378</td>
-<td>0.388</td>
-<td>0.216</td>
-<td>0.558</td>
-<td>0.886</td>
+<td>0.667</td>
+<td>1057</td>
+<td>1.41</td>
+<td>1.29</td>
+<td>0.371</td>
+<td>0.855</td>
+<td>0.189</td>
+<td>0.308</td>
+<td>0.717</td>
+<td>0.262</td>
+<td>1.41</td>
+<td>1.29</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>3day_steps</td>
+<td>places</td>
+<td>4.79</td>
+<td>0.204</td>
+<td>0.314</td>
+<td>0.383</td>
+<td>0.7</td>
+<td>1057</td>
+<td>1.29</td>
+<td>1.21</td>
+<td>0.314</td>
+<td>0.809</td>
+<td>0.168</td>
+<td>0.285</td>
+<td>0.678</td>
+<td>0.246</td>
+<td>1.29</td>
+<td>1.21</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (reporting triangle)</td>
+<td>wis</td>
+<td>3day_totals</td>
+<td>places</td>
+<td>7.18</td>
+<td>0.197</td>
+<td>0.36</td>
+<td>0.356</td>
+<td>0.681</td>
+<td>1057</td>
+<td>1.44</td>
+<td>1.27</td>
+<td>0.346</td>
+<td>0.95</td>
+<td>0.147</td>
+<td>0.298</td>
+<td>0.747</td>
+<td>0.228</td>
+<td>1.44</td>
+<td>1.27</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>3day_rolling</td>
+<td>places</td>
+<td>5.03</td>
+<td>0.194</td>
+<td>-0.142</td>
+<td>0.505</td>
+<td>0.853</td>
+<td>1057</td>
+<td>1.07</td>
+<td>1.22</td>
+<td>0.419</td>
+<td>0.29</td>
+<td>0.358</td>
+<td>0.429</td>
+<td>0.31</td>
+<td>0.478</td>
+<td>1.07</td>
+<td>1.22</td>
+</tr>
+<tr class="even">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>3day_steps</td>
+<td>places</td>
+<td>4.08</td>
+<td>0.204</td>
+<td>-0.181</td>
+<td>0.502</td>
+<td>0.848</td>
+<td>1057</td>
+<td>1.1</td>
+<td>1.21</td>
+<td>0.414</td>
+<td>0.333</td>
+<td>0.354</td>
+<td>0.418</td>
+<td>0.288</td>
+<td>0.502</td>
+<td>1.1</td>
+<td>1.21</td>
+</tr>
+<tr class="odd">
+<td>synthetic</td>
+<td>Zero-shot (complete data)</td>
+<td>wis</td>
+<td>3day_totals</td>
+<td>places</td>
+<td>5.45</td>
+<td>0.179</td>
+<td>-0.18</td>
+<td>0.469</td>
+<td>0.821</td>
+<td>1057</td>
+<td>1.1</td>
+<td>1.16</td>
+<td>0.398</td>
+<td>0.319</td>
+<td>0.378</td>
+<td>0.395</td>
+<td>0.276</td>
+<td>0.485</td>
+<td>1.1</td>
 <td>1.16</td>
 </tr>
 <tr class="even">
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>daily</td>
-<td>places</td>
-<td>3.5</td>
-<td>0.166</td>
-<td>0.0119</td>
-<td>0.735</td>
-<td>0.975</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.566</td>
-<td>0.292</td>
-<td>0.142</td>
-<td>0.546</td>
-<td>0.229</td>
-<td>0.225</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
 <td>3day_rolling</td>
-<td>all</td>
-<td>10</td>
-<td>0.174</td>
-<td>0.279</td>
-<td>0.386</td>
-<td>0.714</td>
-<td>989</td>
-<td>1.36</td>
-<td>1.23</td>
-<td>0.358</td>
-<td>0.83</td>
-<td>0.171</td>
-<td>0.325</td>
-<td>0.664</td>
-<td>0.242</td>
-<td>1.36</td>
-<td>1.23</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>3day_steps</td>
-<td>all</td>
-<td>11</td>
-<td>0.173</td>
-<td>0.313</td>
-<td>0.363</td>
-<td>0.702</td>
-<td>989</td>
-<td>1.48</td>
-<td>1.24</td>
-<td>0.387</td>
-<td>0.911</td>
-<td>0.182</td>
-<td>0.301</td>
-<td>0.697</td>
-<td>0.239</td>
-<td>1.48</td>
-<td>1.24</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>3day_totals</td>
-<td>all</td>
-<td>9.13</td>
+<td>places</td>
+<td>4.72</td>
 <td>0.16</td>
-<td>0.324</td>
-<td>0.349</td>
-<td>0.708</td>
-<td>989</td>
-<td>1.13</td>
-<td>1.11</td>
-<td>0.328</td>
-<td>0.653</td>
-<td>0.148</td>
-<td>0.287</td>
-<td>0.617</td>
-<td>0.206</td>
-<td>1.13</td>
-<td>1.11</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>3day_rolling</td>
-<td>all</td>
-<td>8.22</td>
-<td>0.19</td>
-<td>-0.231</td>
-<td>0.474</td>
-<td>0.834</td>
-<td>989</td>
-<td>1.11</td>
-<td>1.34</td>
-<td>0.445</td>
-<td>0.257</td>
-<td>0.411</td>
-<td>0.466</td>
-<td>0.239</td>
-<td>0.639</td>
-<td>1.11</td>
-<td>1.34</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>3day_steps</td>
-<td>all</td>
-<td>9.62</td>
-<td>0.183</td>
-<td>-0.287</td>
-<td>0.442</td>
-<td>0.789</td>
-<td>989</td>
-<td>1.3</td>
-<td>1.31</td>
-<td>0.467</td>
-<td>0.252</td>
-<td>0.577</td>
-<td>0.457</td>
-<td>0.227</td>
-<td>0.63</td>
-<td>1.3</td>
-<td>1.31</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>3day_totals</td>
-<td>all</td>
-<td>10.1</td>
-<td>0.193</td>
-<td>-0.288</td>
-<td>0.401</td>
-<td>0.784</td>
-<td>989</td>
-<td>1.25</td>
-<td>1.34</td>
-<td>0.427</td>
-<td>0.306</td>
-<td>0.518</td>
-<td>0.442</td>
-<td>0.287</td>
-<td>0.616</td>
-<td>1.25</td>
-<td>1.34</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>3day_rolling</td>
-<td>all</td>
-<td>7.39</td>
+<td>0.104</td>
+<td>0.666</td>
+<td>0.954</td>
+<td>1057</td>
+<td>1</td>
+<td>1</td>
+<td>0.541</td>
+<td>0.317</td>
 <td>0.142</td>
-<td>0.0485</td>
-<td>0.701</td>
-<td>0.973</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.571</td>
-<td>0.283</td>
-<td>0.146</td>
-<td>0.573</td>
-<td>0.223</td>
-<td>0.204</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>3day_steps</td>
-<td>all</td>
-<td>7.42</td>
-<td>0.14</td>
-<td>0.0269</td>
-<td>0.691</td>
-<td>0.971</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.584</td>
-<td>0.268</td>
-<td>0.149</td>
-<td>0.546</td>
-<td>0.258</td>
-<td>0.197</td>
+<td>0.524</td>
+<td>0.288</td>
+<td>0.188</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -6237,206 +6479,22 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>synthetic</td>
 <td>Random walk nowcast</td>
 <td>wis</td>
-<td>3day_totals</td>
-<td>all</td>
-<td>8.08</td>
-<td>0.144</td>
-<td>0.0158</td>
-<td>0.68</td>
-<td>0.976</td>
-<td>989</td>
+<td>3day_steps</td>
+<td>places</td>
+<td>3.71</td>
+<td>0.169</td>
+<td>0.104</td>
+<td>0.686</td>
+<td>0.96</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.585</td>
-<td>0.27</td>
-<td>0.145</td>
 <td>0.55</td>
-<td>0.246</td>
-<td>0.204</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>3day_rolling</td>
-<td>places</td>
-<td>10</td>
-<td>0.174</td>
-<td>0.279</td>
-<td>0.386</td>
-<td>0.714</td>
-<td>989</td>
-<td>1.36</td>
-<td>1.23</td>
-<td>0.358</td>
-<td>0.83</td>
-<td>0.171</td>
-<td>0.325</td>
-<td>0.664</td>
-<td>0.242</td>
-<td>1.36</td>
-<td>1.23</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>3day_steps</td>
-<td>places</td>
-<td>11</td>
-<td>0.173</td>
-<td>0.313</td>
-<td>0.363</td>
-<td>0.702</td>
-<td>989</td>
-<td>1.48</td>
-<td>1.24</td>
-<td>0.387</td>
-<td>0.911</td>
-<td>0.182</td>
-<td>0.301</td>
-<td>0.697</td>
-<td>0.239</td>
-<td>1.48</td>
-<td>1.24</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (reporting triangle)</td>
-<td>wis</td>
-<td>3day_totals</td>
-<td>places</td>
-<td>9.13</td>
-<td>0.16</td>
-<td>0.324</td>
-<td>0.349</td>
-<td>0.708</td>
-<td>989</td>
-<td>1.13</td>
-<td>1.11</td>
-<td>0.328</td>
-<td>0.653</td>
-<td>0.148</td>
-<td>0.287</td>
-<td>0.617</td>
-<td>0.206</td>
-<td>1.13</td>
-<td>1.11</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>3day_rolling</td>
-<td>places</td>
-<td>8.22</td>
-<td>0.19</td>
-<td>-0.231</td>
-<td>0.474</td>
-<td>0.834</td>
-<td>989</td>
-<td>1.11</td>
-<td>1.34</td>
-<td>0.445</td>
-<td>0.257</td>
-<td>0.411</td>
-<td>0.466</td>
-<td>0.239</td>
-<td>0.639</td>
-<td>1.11</td>
-<td>1.34</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>3day_steps</td>
-<td>places</td>
-<td>9.62</td>
-<td>0.183</td>
-<td>-0.287</td>
-<td>0.442</td>
-<td>0.789</td>
-<td>989</td>
-<td>1.3</td>
-<td>1.31</td>
-<td>0.467</td>
-<td>0.252</td>
-<td>0.577</td>
-<td>0.457</td>
-<td>0.227</td>
-<td>0.63</td>
-<td>1.3</td>
-<td>1.31</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Zero-shot (complete data)</td>
-<td>wis</td>
-<td>3day_totals</td>
-<td>places</td>
-<td>10.1</td>
-<td>0.193</td>
-<td>-0.288</td>
-<td>0.401</td>
-<td>0.784</td>
-<td>989</td>
-<td>1.25</td>
-<td>1.34</td>
-<td>0.427</td>
-<td>0.306</td>
-<td>0.518</td>
-<td>0.442</td>
-<td>0.287</td>
-<td>0.616</td>
-<td>1.25</td>
-<td>1.34</td>
-</tr>
-<tr class="even">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>3day_rolling</td>
-<td>places</td>
-<td>7.39</td>
-<td>0.142</td>
-<td>0.0485</td>
-<td>0.701</td>
-<td>0.973</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.571</td>
-<td>0.283</td>
-<td>0.146</td>
-<td>0.573</td>
-<td>0.223</td>
-<td>0.204</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td>synthetic</td>
-<td>Random walk nowcast</td>
-<td>wis</td>
-<td>3day_steps</td>
-<td>places</td>
-<td>7.42</td>
-<td>0.14</td>
-<td>0.0269</td>
-<td>0.691</td>
-<td>0.971</td>
-<td>989</td>
-<td>1</td>
-<td>1</td>
-<td>0.584</td>
-<td>0.268</td>
-<td>0.149</td>
-<td>0.546</td>
-<td>0.258</td>
-<td>0.197</td>
+<td>0.338</td>
+<td>0.112</td>
+<td>0.524</td>
+<td>0.29</td>
+<td>0.185</td>
 <td>1</td>
 <td>1</td>
 </tr>
@@ -6446,20 +6504,20 @@ Table&nbsp;13: Held-out synthetic data scores by target and level, with WIS, cov
 <td>wis</td>
 <td>3day_totals</td>
 <td>places</td>
-<td>8.08</td>
-<td>0.144</td>
-<td>0.0158</td>
-<td>0.68</td>
-<td>0.976</td>
-<td>989</td>
+<td>4.97</td>
+<td>0.155</td>
+<td>0.123</td>
+<td>0.675</td>
+<td>0.96</td>
+<td>1057</td>
 <td>1</td>
 <td>1</td>
-<td>0.585</td>
-<td>0.27</td>
-<td>0.145</td>
-<td>0.55</td>
-<td>0.246</td>
-<td>0.204</td>
+<td>0.555</td>
+<td>0.341</td>
+<td>0.105</td>
+<td>0.52</td>
+<td>0.311</td>
+<td>0.169</td>
 <td>1</td>
 <td>1</td>
 </tr>
