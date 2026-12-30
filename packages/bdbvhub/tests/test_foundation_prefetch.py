@@ -71,7 +71,7 @@ def _bias_rows(monkeypatch: pytest.MonkeyPatch) -> list:
     seen: list = []
 
     @contextlib.contextmanager
-    def assigned(_model, rows):
+    def assigned(_model, rows, _days=None):
         seen.append(None if rows is None else np.asarray(rows))
         yield
 

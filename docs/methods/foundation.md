@@ -133,6 +133,9 @@ Each is one value per layer and attention head, starting at zero and added to th
 - `up`, a child's series reading its parent's;
 - `down`, a parent's series reading its child's.
 
+A run can also train a delay layer (`nowcastfoundation.delay_layer`), which adds a learned label for its delay to each lag series after the input embedding.
+The reported runs have none. `VARIANT=delay-layer` trains it.
+
 Totals over several days, such as a week, come from Chronos-3's aggregation head, frozen as released (`head_windows` in `nowcastfoundation.finetune.adapter`).
 Upstream Chronos-3 has no fine-tuning (`Chronos3Pipeline.fit` raises `NotImplementedError`), so our trainer (`nowcastfoundation.finetune.stream`) is the only training path.
 

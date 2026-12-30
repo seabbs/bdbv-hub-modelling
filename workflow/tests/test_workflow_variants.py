@@ -183,3 +183,19 @@ def test_runs_limit_a_variant_s_own_runs():
     chosen = ["lora-r8", "lora-r8-ff"]
     cfg = variants.apply(flowruns.load_config(), "update-size", chosen)
     assert cfg["train_runs"] == [f"update-size-{r}" for r in chosen]
+
+
+def test_the_delay_layer_variant_adds_only_the_layer():
+    from flowlib import runs as flowruns
+
+    config = flowruns.load_config()
+    cfg = variants.apply(config, "delay-layer", [])
+    env = {"ROOT": "/data", "SIMS_FROM": ""}
+    plain, found = (flowruns.resolve(c, env) for c in (config, cfg))
+    assert cfg["train_runs"] == ["delay-layer-finetuned"]
+    ours, theirs = found["delay-layer-finetuned"], plain["finetuned"]
+    changed = {k for k in ours.ft if ours.ft[k] != theirs.ft.get(k)}
+    assert changed == {"delay_lr"}
+    rate = f"--delay-lr {ours.ft['delay_lr']}"
+    assert rate in flowruns.trainer_options(ours)
+    assert "--delay-lr" not in flowruns.trainer_options(theirs)

@@ -173,6 +173,8 @@ def _embed_by_place(
     replaces the loc and scale upstream computed by `shared_loc_scale`
     of the same context, masked and cut as upstream cuts it, and the
     known future values. Rows upstream keeps raw (`norm_skip`) stay raw.
+    A model with the delay layer then reads its delays
+    (`delay_layer.read`).
 
     Raises
     ------
@@ -183,7 +185,7 @@ def _embed_by_place(
     import torch
     from chronos.chronos3.layers import LocScale
 
-    from nowcastfoundation import series_bias
+    from nowcastfoundation import delay_layer, series_bias
 
     state = getattr(self, series_bias.STATE, None)
     rows = None if state is None else state["rows"]
@@ -212,7 +214,7 @@ def _embed_by_place(
         scale = torch.where(alone, found.scale, scale.to(found.scale.dtype))
         return LocScale(loc, scale, found.skip)
 
-    return type(self)._embed(
+    embedding = type(self)._embed(
         self,
         context,
         context_mask,
@@ -225,6 +227,7 @@ def _embed_by_place(
         adjust_loc_scale=shared,
         norm_skip=norm_skip,
     )
+    return delay_layer.read(self, embedding)
 
 
 def install(model: Any) -> None:

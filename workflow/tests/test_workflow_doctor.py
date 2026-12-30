@@ -51,6 +51,18 @@ def test_on_a_cluster_the_device_must_be_set():
     assert doctor.check_device({"DEVICE": "auto"}).status == doctor.OK
 
 
+def test_on_a_cluster_the_card_the_real_data_blocks_are_cut_for_is_set():
+    # The blocks are cut on a CPU node, with no card to read: unset, they
+    # are cut with no limit and train_real refuses them days into a run.
+    got = doctor.check_gpu_card(SLURM)
+    assert got.status == doctor.FAIL
+    assert "GPU_CARD_MB" in got.fix
+    assert doctor.check_gpu_card({**SLURM, "GPU_CARD_MB": "40960"}).status == (
+        doctor.OK
+    )
+    assert doctor.check_gpu_card({"DEVICE": "cuda"}).status == doctor.OK
+
+
 def test_chronos_is_found_in_the_cache_jobs_read(tmp_path):
     cfg = {"HF_HOME": str(tmp_path / "hf")}
     got = doctor.check_chronos(cfg, tmp_path)

@@ -336,6 +336,7 @@ module = [
 disallow_subclassing_any = false
 
 [[tool.mypy.overrides]]
-# The series biases subclass torch's untyped `nn.Module` (torch is optional).
-module = ["nowcastfoundation.series_bias"]
+# The series biases and the delay layer subclass torch's untyped `nn.Module`
+# (torch is optional).
+module = ["nowcastfoundation.series_bias", "nowcastfoundation.delay_layer"]
 disallow_subclassing_any = false

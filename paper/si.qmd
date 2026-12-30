@@ -97,6 +97,23 @@ and $-\infty$ where row $j$ is not observed or belongs to another block packed i
 - T5 [@Raffel2020] adds learned scalars to the attention scores by relative position, and Graphormer [@Ying2021] by the distance between two nodes of a graph.
 - The ablation without the biases has none of them, so it is upstream's mask over the block.
 
+#### Delay layer
+
+The model reads a block's rows as a set, and nothing in a lagged series says which delay it holds.
+A further run adds a layer that tells it (*Delay layer against none*).
+The reported models do not have it.
+
+- The layer adds a learned label for its delay to each token of a lagged series, between the input embedding and the first encoder layer:
+$$
+x_{i} \leftarrow x_{i} + A^\top f(d_i), \qquad
+f(d) = \left(1, \frac{d}{40}, \frac{\log(1 + d)}{4}, e^{-d/2}, e^{-d/7}, e^{-d/14}\right)^\top,
+$$
+where $d_i$ is the delay of row $i$ in days, $A \in \mathbb{R}^{6 \times w}$ is learned and $w$ is the model's width.
+- A place's count series gets no label.
+- $A$ starts at zero, so a model with a new layer starts as one without it.
+- Where lags are grouped into fewer series, a series has the delay of its first lag.
+- The layer adds 6,144 parameters in base, 3,072 in mini and 2,304 in tiny.
+
 #### Weekly and 7-day totals
 
 - One fine-tuned model forecasts daily, 3-day and weekly data.
@@ -1528,6 +1545,13 @@ German nowcast hub: the ablation's reported checkpoint against the synthetic rep
 Ebola hub: the ablation's reported checkpoint against the synthetic reporting model, WIS relative to the synthetic reporting model on the forecasts both made, by period where the study is split. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 ::::
+
+### Delay layer against none
+
+- We repeated the simulation fine-tune of Chronos-3 base with the delay layer (Methods, *Delay layer*).
+- The run is otherwise the one without the layer: the same blocks, simulations, learning rates of the adapter and biases, and choice of the reported checkpoint.
+- The layer trains at a learning rate of $10^{-4}$, falling linearly to zero with the others.
+- Results: @placeholder.
 
 ### Model size
 

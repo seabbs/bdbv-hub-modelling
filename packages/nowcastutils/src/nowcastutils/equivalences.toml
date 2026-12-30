@@ -678,3 +678,167 @@ test = "packages/nowcastfoundation/tests/test_group_attention_heads.py::test_bia
 "nowcastfoundation.group_attention:HeadMask" = ["ac6c0a316f480335", "c8e2aff9b9eb050f"]
 "nowcastfoundation.group_attention:_PlaceColumns" = ["", "3a19685786b35dda"]
 "nowcastfoundation.group_attention:_encoder_forward" = ["1b98bc299f4c2cab", "6a538a695fe09c49"]
+
+# The delay layer (`delay_layer`), which a run has only with `delay_lr`. A
+# run without one trains and forecasts bit for bit as it did. The entries
+# are ordered by size, as one that matches first takes its parts.
+# For: trainer.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_delay_layer_model.py::test_a_new_layer_leaves_the_loss_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.delay_layer:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.delay_layer:FEATURES" = ["", "f87ffa3002daf5e0"]
+"nowcastfoundation.delay_layer:MODULE" = ["", "d4153afa1e0ec658"]
+"nowcastfoundation.delay_layer:_embed_and_read" = ["", "ba0c553b858f9654"]
+"nowcastfoundation.delay_layer:adapter_has" = ["", "031c9a43ec5653ee"]
+"nowcastfoundation.delay_layer:attach" = ["", "a440be8d53b2a9d3"]
+"nowcastfoundation.delay_layer:features" = ["", "825f79309076c9bd"]
+"nowcastfoundation.delay_layer:installed" = ["", "98eafd048f8daeb0"]
+"nowcastfoundation.delay_layer:lag_days" = ["", "3e3b6fef8a03f99b"]
+"nowcastfoundation.delay_layer:layer" = ["", "269b6cad4578ea6a"]
+"nowcastfoundation.delay_layer:read" = ["", "b96dfe0df5717ead"]
+"nowcastfoundation.delay_layer:row_days" = ["", "2368568495ebae92"]
+"nowcastfoundation.delay_layer:settings" = ["", "9b2067b8b7c28791"]
+"nowcastfoundation.finetune.adapter:_whole_modules" = ["5920577c131bb5f7", "14ba52c261690ad4"]
+"nowcastfoundation.finetune.adapter:lora_config" = ["e4f523364497598b", "65080212f3510195"]
+"nowcastfoundation.finetune.adapter:lora_settings" = ["8b32e6d662ff74a5", "3bb8ac9ff5c169c2"]
+"nowcastfoundation.finetune.batchtune:realise" = ["a5d159329902e8ab", "69c08b39b631ec2d"]
+"nowcastfoundation.finetune.stream:ByLength" = ["452e9d219c7a3dbd", "2ca5d2496c56e8ae"]
+"nowcastfoundation.finetune.stream:_main" = ["4f7cb999ed9f39b1", "f362e3ccf14afe36"]
+"nowcastfoundation.finetune.stream:attach_attention" = ["810027f54747cb7b", "e7b407fbf219da5b"]
+"nowcastfoundation.finetune.stream:block_days" = ["", "088fca23aee7b71a"]
+"nowcastfoundation.finetune.stream:build_parser" = ["a87d768b8fd89d48", "f797aaa0f0b0d1c3"]
+"nowcastfoundation.finetune.stream:forward" = ["d816dca1df40e6ec", "1e1967cf5a10b576"]
+"nowcastfoundation.finetune.stream:make_optimiser" = ["942086d0a80f7ea6", "cefd06678a15b001"]
+"nowcastfoundation.finetune.stream:param_groups" = ["878dde913cfb9fe4", "01844455528ed4e5"]
+"nowcastfoundation.finetune.stream:start_from" = ["c65133a3753e55b5", "618fcbb8df5b65cd"]
+"nowcastfoundation.finetune.stream:train_step" = ["cd9f0326baf6666d", "eb4c5979a83e625c"]
+"nowcastfoundation.finetune.stream:validation_by_level" = ["b282f92cce9c83ec", "67b6d404ea9cb4ac"]
+"nowcastfoundation.place_scale:_embed_by_place" = ["5401d89f5e85ed45", "b6524dde10c89998"]
+"nowcastfoundation.series_bias:assigned" = ["03739e2a5bd89ddd", "5b7870e75e63b0a7"]
+"nowcastfoundation.series_bias:load_adapter" = ["e2091cd6054252d6", "868b6a9880cf828b"]
+
+# The same.
+# For: realdata-trainer.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_delay_layer_model.py::test_a_new_layer_leaves_the_loss_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.delay_layer:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.delay_layer:FEATURES" = ["", "f87ffa3002daf5e0"]
+"nowcastfoundation.delay_layer:MODULE" = ["", "d4153afa1e0ec658"]
+"nowcastfoundation.delay_layer:_embed_and_read" = ["", "ba0c553b858f9654"]
+"nowcastfoundation.delay_layer:adapter_has" = ["", "031c9a43ec5653ee"]
+"nowcastfoundation.delay_layer:attach" = ["", "a440be8d53b2a9d3"]
+"nowcastfoundation.delay_layer:features" = ["", "825f79309076c9bd"]
+"nowcastfoundation.delay_layer:installed" = ["", "98eafd048f8daeb0"]
+"nowcastfoundation.delay_layer:lag_days" = ["", "3e3b6fef8a03f99b"]
+"nowcastfoundation.delay_layer:layer" = ["", "269b6cad4578ea6a"]
+"nowcastfoundation.delay_layer:read" = ["", "b96dfe0df5717ead"]
+"nowcastfoundation.delay_layer:row_days" = ["", "2368568495ebae92"]
+"nowcastfoundation.delay_layer:settings" = ["", "9b2067b8b7c28791"]
+"nowcastfoundation.finetune.adapter:_whole_modules" = ["5920577c131bb5f7", "14ba52c261690ad4"]
+"nowcastfoundation.finetune.adapter:lora_config" = ["e4f523364497598b", "65080212f3510195"]
+"nowcastfoundation.finetune.adapter:lora_settings" = ["8b32e6d662ff74a5", "3bb8ac9ff5c169c2"]
+"nowcastfoundation.finetune.batchtune:realise" = ["a5d159329902e8ab", "69c08b39b631ec2d"]
+"nowcastfoundation.finetune.chronos:DAYS_PER_STEP" = ["", "cacb253e8a61a942"]
+"nowcastfoundation.finetune.realdata:build_parser" = ["1842fb779ec9aa39", "e9152a96371f746d"]
+"nowcastfoundation.finetune.realdata:main" = ["73507dfd7106f2bb", "ba48bad81149b9b4"]
+"nowcastfoundation.finetune.stream:ByLength" = ["452e9d219c7a3dbd", "2ca5d2496c56e8ae"]
+"nowcastfoundation.finetune.stream:attach_attention" = ["810027f54747cb7b", "e7b407fbf219da5b"]
+"nowcastfoundation.finetune.stream:block_days" = ["", "088fca23aee7b71a"]
+"nowcastfoundation.finetune.stream:forward" = ["d816dca1df40e6ec", "1e1967cf5a10b576"]
+"nowcastfoundation.finetune.stream:make_optimiser" = ["942086d0a80f7ea6", "cefd06678a15b001"]
+"nowcastfoundation.finetune.stream:param_groups" = ["878dde913cfb9fe4", "01844455528ed4e5"]
+"nowcastfoundation.finetune.stream:start_from" = ["c65133a3753e55b5", "618fcbb8df5b65cd"]
+"nowcastfoundation.finetune.stream:train_step" = ["cd9f0326baf6666d", "eb4c5979a83e625c"]
+"nowcastfoundation.place_scale:_embed_by_place" = ["5401d89f5e85ed45", "b6524dde10c89998"]
+"nowcastfoundation.series_bias:assigned" = ["03739e2a5bd89ddd", "5b7870e75e63b0a7"]
+
+# The same.
+# For: bdbv-check, validation.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_delay_layer_model.py::test_a_new_layer_leaves_the_loss_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.backends.runtime:_covariate_names" = ["", "01bc2ff0f7811e4c"]
+"nowcastfoundation.backends.runtime:_group_days" = ["", "e972348eb5392c3e"]
+"nowcastfoundation.backends.runtime:_group_rows" = ["7250c9b78b622c6b", "45782cda468d83be"]
+"nowcastfoundation.backends.runtime:_pass_days" = ["", "7fbef2e261cb904b"]
+"nowcastfoundation.backends.runtime:_predict" = ["ad79af4188d346b4", "60b99d8d16f6cbd8"]
+"nowcastfoundation.delay_layer:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.delay_layer:FEATURES" = ["", "f87ffa3002daf5e0"]
+"nowcastfoundation.delay_layer:MODULE" = ["", "d4153afa1e0ec658"]
+"nowcastfoundation.delay_layer:_embed_and_read" = ["", "ba0c553b858f9654"]
+"nowcastfoundation.delay_layer:adapter_has" = ["", "031c9a43ec5653ee"]
+"nowcastfoundation.delay_layer:attach" = ["", "a440be8d53b2a9d3"]
+"nowcastfoundation.delay_layer:features" = ["", "825f79309076c9bd"]
+"nowcastfoundation.delay_layer:lag_days" = ["", "3e3b6fef8a03f99b"]
+"nowcastfoundation.delay_layer:layer" = ["", "269b6cad4578ea6a"]
+"nowcastfoundation.delay_layer:read" = ["", "b96dfe0df5717ead"]
+"nowcastfoundation.delay_layer:row_days" = ["", "2368568495ebae92"]
+"nowcastfoundation.forecaster:FoundationModel" = ["4b2d799bdd26df43", "e0b5390cf84d20f1"]
+"nowcastfoundation.forecaster:group_key" = ["48ed640a994368bf", "31255213b8c9ffd8"]
+"nowcastfoundation.place_scale:_embed_by_place" = ["5401d89f5e85ed45", "b6524dde10c89998"]
+"nowcastfoundation.series_bias:assigned" = ["03739e2a5bd89ddd", "5b7870e75e63b0a7"]
+"nowcastfoundation.series_bias:load_adapter" = ["e2091cd6054252d6", "868b6a9880cf828b"]
+
+# The same.
+# For: chronos-quantiles.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_delay_layer_model.py::test_a_new_layer_leaves_the_loss_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.backends.runtime:_covariate_names" = ["", "01bc2ff0f7811e4c"]
+"nowcastfoundation.backends.runtime:_group_days" = ["", "e972348eb5392c3e"]
+"nowcastfoundation.backends.runtime:_group_rows" = ["7250c9b78b622c6b", "45782cda468d83be"]
+"nowcastfoundation.backends.runtime:_pass_days" = ["", "7fbef2e261cb904b"]
+"nowcastfoundation.backends.runtime:_predict" = ["ad79af4188d346b4", "60b99d8d16f6cbd8"]
+"nowcastfoundation.delay_layer:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.delay_layer:FEATURES" = ["", "f87ffa3002daf5e0"]
+"nowcastfoundation.delay_layer:MODULE" = ["", "d4153afa1e0ec658"]
+"nowcastfoundation.delay_layer:_embed_and_read" = ["", "ba0c553b858f9654"]
+"nowcastfoundation.delay_layer:adapter_has" = ["", "031c9a43ec5653ee"]
+"nowcastfoundation.delay_layer:attach" = ["", "a440be8d53b2a9d3"]
+"nowcastfoundation.delay_layer:features" = ["", "825f79309076c9bd"]
+"nowcastfoundation.delay_layer:lag_days" = ["", "3e3b6fef8a03f99b"]
+"nowcastfoundation.delay_layer:layer" = ["", "269b6cad4578ea6a"]
+"nowcastfoundation.delay_layer:read" = ["", "b96dfe0df5717ead"]
+"nowcastfoundation.delay_layer:row_days" = ["", "2368568495ebae92"]
+"nowcastfoundation.place_scale:_embed_by_place" = ["5401d89f5e85ed45", "b6524dde10c89998"]
+"nowcastfoundation.series_bias:assigned" = ["03739e2a5bd89ddd", "5b7870e75e63b0a7"]
+"nowcastfoundation.series_bias:load_adapter" = ["e2091cd6054252d6", "868b6a9880cf828b"]
+
+# The same.
+# For: evaluator.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_delay_layer_model.py::test_a_new_layer_leaves_the_loss_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.delay_layer:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.delay_layer:FEATURES" = ["", "f87ffa3002daf5e0"]
+"nowcastfoundation.delay_layer:MODULE" = ["", "d4153afa1e0ec658"]
+"nowcastfoundation.delay_layer:_embed_and_read" = ["", "ba0c553b858f9654"]
+"nowcastfoundation.delay_layer:adapter_has" = ["", "031c9a43ec5653ee"]
+"nowcastfoundation.delay_layer:attach" = ["", "a440be8d53b2a9d3"]
+"nowcastfoundation.delay_layer:features" = ["", "825f79309076c9bd"]
+"nowcastfoundation.delay_layer:lag_days" = ["", "3e3b6fef8a03f99b"]
+"nowcastfoundation.delay_layer:layer" = ["", "269b6cad4578ea6a"]
+"nowcastfoundation.delay_layer:read" = ["", "b96dfe0df5717ead"]
+"nowcastfoundation.delay_layer:row_days" = ["", "2368568495ebae92"]
+"nowcastfoundation.finetune.chronos:DAYS_PER_STEP" = ["", "cacb253e8a61a942"]
+"nowcastfoundation.finetune.stream:ByLength" = ["452e9d219c7a3dbd", "2ca5d2496c56e8ae"]
+"nowcastfoundation.finetune.stream:block_days" = ["", "088fca23aee7b71a"]
+"nowcastfoundation.finetune.stream:forward" = ["d816dca1df40e6ec", "1e1967cf5a10b576"]
+"nowcastfoundation.place_scale:_embed_by_place" = ["5401d89f5e85ed45", "b6524dde10c89998"]
+"nowcastfoundation.series_bias:assigned" = ["03739e2a5bd89ddd", "5b7870e75e63b0a7"]
+"nowcastfoundation.series_bias:load_adapter" = ["e2091cd6054252d6", "868b6a9880cf828b"]
+
+# The same.
+# For: blocks.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_delay_layer_model.py::test_a_new_layer_leaves_the_loss_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.delay_layer:<module>" = ["", "e3b0c44298fc1c14"]

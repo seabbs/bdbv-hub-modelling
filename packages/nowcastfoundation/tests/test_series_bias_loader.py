@@ -189,9 +189,9 @@ def test_inference_gives_a_bias_model_its_rows_by_name(monkeypatch, tmp_path):
     real = series_bias.assigned
 
     @contextmanager
-    def spy(m, rows):
+    def spy(m, rows, days=None):
         seen.append(np.asarray(rows))
-        with real(m, rows):
+        with real(m, rows, days):
             yield
 
     monkeypatch.setattr(series_bias, "assigned", spy)

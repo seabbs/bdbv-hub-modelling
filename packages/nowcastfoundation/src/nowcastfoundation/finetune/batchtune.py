@@ -138,6 +138,8 @@ def realise(args: Any, batch: int) -> None:
     args.batch_size = int(batch)
     args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
     args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
+    if getattr(args, "delay_lr", None) is not None:
+        args.delay_lr = ft.scaled_rate(args.delay_lr, args.batch_size)
 
 
 def time_batch(
