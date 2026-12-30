@@ -23,7 +23,12 @@ case "$*" in
   train=$2
   n=$(echo "$@" | sed -E 's/.*--until ([0-9]+).*/\\1/')
   start=$(now)
-  sleep 3
+  echo "$train" >> LOG.started
+  # Until TOGETHER trainers have started, for up to two minutes.
+  for _ in $(seq 240); do
+    [ "$(wc -l < LOG.started)" -ge TOGETHER ] && break
+    sleep 0.5
+  done
   mkdir -p "$train/n$n/finetuned-ckpt"
   echo '{"hash": "x"}' > "$train/n$n/settings.json"
   touch "$train/n$n/finetuned-ckpt/adapter_model.safetensors"
@@ -40,10 +45,11 @@ esac
 """
 
 
-def _train(tmp_path, gpus, parallel=""):
+def _train(tmp_path, gpus, parallel="", together=1):
     """Return each trainer's run, GPU, start and end, trained on `gpus`.
 
-    At most `parallel` runs at once (`PARALLEL_RUNS`; empty: unset).
+    At most `parallel` runs at once (`PARALLEL_RUNS`; empty: unset). A
+    trainer ends once `together` of them have started.
     """
     log = tmp_path / "trainers.log"
     ids = ",".join(str(i) for i in range(gpus))
@@ -53,7 +59,9 @@ def _train(tmp_path, gpus, parallel=""):
     )
     (tmp_path / "bin").mkdir()
     uv = tmp_path / "bin" / "uv"
-    uv.write_text(UV.replace("LOG", str(log)))
+    uv.write_text(
+        UV.replace("LOG", str(log)).replace("TOGETHER", str(together))
+    )
     uv.chmod(0o755)
     config = {**FT, "runs": {"a": {}, "b": {}}, "train_runs": ["a", "b"]}
     targets = [
@@ -84,7 +92,7 @@ def _train(tmp_path, gpus, parallel=""):
 
 
 def test_two_gpus_train_two_runs_at_once(tmp_path):
-    got = _train(tmp_path, 2)
+    got = _train(tmp_path, 2, together=2)
     assert set(got) == {"a", "b"}
     (ga, sa, ea), (gb, sb, eb) = got["a"], got["b"]
     assert {ga, gb} == {"0", "1"}
