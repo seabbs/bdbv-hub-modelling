@@ -305,11 +305,11 @@ def test_each_checkpoint_has_its_own_ft_check_page(tmp_path):
     assert "ft-check/slots-abcdef/bdbv-ft-check-slots-abcdef.html" in out.stdout
     jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", out.stdout, re.M))
     assert jobs["ft_check_page"] == "1"
-    assert jobs["ft_check_forecast"] == "3"
+    assert jobs["ft_check_forecast"] == "5"
 
 
 def test_each_check_model_is_scored_once_for_every_page(tmp_path):
-    # Two released checkpoints: the two references and each checkpoint
+    # Two released checkpoints: the four references and each checkpoint
     # are scored once, in jobs of their own; a page only joins them, as
     # it runs beside the controller.
     _hub(tmp_path)
@@ -321,7 +321,7 @@ def test_each_check_model_is_scored_once_for_every_page(tmp_path):
     assert out.returncode == 0, out.stderr + out.stdout
     jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", out.stdout, re.M))
     assert jobs["ft_check_page"] == "2"
-    assert jobs["ft_check_scores"] == "4"
+    assert jobs["ft_check_scores"] == "6"
     assert "localrule ft_check_scores" not in out.stdout
 
 
@@ -358,7 +358,7 @@ def test_ft_check_forecasts_are_keyed_by_their_code(tmp_path):
     assert f"forecasts/ft-slots-abcdef@{key}.done" in out.stdout
     assert f"forecasts/randomwalknowcast@{key}.done" in out.stdout
     jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", out.stdout, re.M))
-    assert jobs["ft_check_forecast"] == "3"
+    assert jobs["ft_check_forecast"] == "5"
 
 
 def test_a_fresh_host_fetches_the_hub_s_data_commit(tmp_path):

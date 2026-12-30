@@ -509,7 +509,7 @@ def test_values_can_be_relative_to_zero_shot_on_a_nowcast(tmp_path):
     assert got["reference"] == ON_NOWCAST
     assert got["values"]["germany:national"]["a#400"] == [1.6, 30]
     assert got["values"]["germany:national"]["rw"] == [2.0, 30]
-    # Ebola's tables do not score it: nothing to scale to.
+    # These Ebola tables have no value for it: nothing to scale to.
     assert "ebola:national" not in got["values"]
 
 
