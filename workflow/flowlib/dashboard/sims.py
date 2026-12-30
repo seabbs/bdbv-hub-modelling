@@ -565,9 +565,16 @@ def signature(folder: Path, owners: Mapping[Path, str]) -> tuple:
 
 
 def _changed(folder: Path) -> int:
-    """Return when a source's simulations last changed (ns)."""
+    """Return when a source's simulations last changed (ns).
+
+    A run's link to a batch not made is passed over.
+    """
     return max(
-        (p.stat().st_mtime_ns for p in folder.glob("settings-*.csv")),
+        (
+            p.stat().st_mtime_ns
+            for p in folder.glob("settings-*.csv")
+            if p.exists()
+        ),
         default=0,
     )
 

@@ -317,12 +317,12 @@ def test_the_newest_run_is_the_default_source(root, tmp_path):
 
 
 def test_a_run_s_link_to_a_batch_not_made_is_passed_over(root, tmp_path):
-    (root / "runs" / "nobiases" / "sims" / "settings-99.csv").symlink_to(
+    (root / "runs" / "finetuned" / "sims" / "settings-99.csv").symlink_to(
         root / "rounds" / "r1" / "sims" / "settings-99.csv"
     )
     index = sims.Index(root, tmp_path / "cache", LAYERS)
-    assert "nobiases" in [s["key"] for s in index.listing()]
-    assert index.data("nobiases")
+    assert "finetuned" in [s["key"] for s in index.listing()]
+    assert index.data("finetuned")
 
 
 def test_the_page_picks_one_layer_at_a_time():
