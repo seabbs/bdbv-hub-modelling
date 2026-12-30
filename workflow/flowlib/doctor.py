@@ -5,8 +5,9 @@ login node). Each check says in plain words what it found and, for a
 problem, the fix. It exits 1 if any check fails, so nothing starts that
 would fail late on a node:
 
-- the local config (config/local.env) reads, and sets the device on a
-  cluster, whose login node has no GPU to find;
+- the local config (config/local.env) reads, and on a cluster, whose
+  login node has no GPU to find, sets the device and the card the
+  real-data blocks are cut for (GPU_CARD_MB);
 - ROOT can be written;
 - git runs here and the simulator is committed (flowlib.codestate);
 - the uv environment matches uv.lock;
@@ -148,6 +149,26 @@ def check_device(cfg: Mapping[str, str]) -> Check:
             "set DEVICE=cuda (and FORECAST_DEVICE) in config/local.env",
         )
     return Check("device", OK, f"DEVICE={device}")
+
+
+def check_gpu_card(cfg: Mapping[str, str]) -> Check:
+    """Check a cluster run names the card the real-data blocks are cut for.
+
+    They are cut on a CPU node, with no card to read (`machine.gpu_card_mb`):
+    unset, they are cut with no limit, and `train_real` refuses them on the
+    GPU node only once every run before it has trained.
+    """
+    card = cfg.get("GPU_CARD_MB") or ""
+    if _slurm(cfg) and not card:
+        return Check(
+            "GPU card",
+            FAIL,
+            "GPU_CARD_MB is unset: the real-data blocks are cut on a CPU "
+            "node, with no limit, and train_real refuses them days in",
+            "set GPU_CARD_MB to one trainer card's memory in "
+            "config/local.env (46068 on an A40, 40960 on an A100 40 GB)",
+        )
+    return Check("GPU card", OK, f"GPU_CARD_MB={card or 'the card here'}")
 
 
 def check_code(
@@ -1147,6 +1168,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
         first,
         check_root(cfg),
         check_device(cfg),
+        check_gpu_card(cfg),
         check_code(CHECKOUT, grid_file()),
         check_uv(),
         check_chronos(cfg, CHECKOUT),
@@ -1167,7 +1189,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
             )
         facts = (
             _env_facts_from_uv()
-            if out[4].status == OK
+            if out[5].status == OK
             else "the uv environment is not ready"
         )
         if isinstance(facts, str):
