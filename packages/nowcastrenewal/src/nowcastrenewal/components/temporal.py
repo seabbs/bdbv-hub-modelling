@@ -2,9 +2,10 @@
 r"""One menu of patterns over time for the simulator's processes.
 
 Log R, ascertainment's log odds, the infection-to-reference delay's log
-mean and the reporting delay's location each change over time by the
-same components, on independently, so a process is fixed (none on) or
-any combination of them:
+mean, the reporting delay's location and the log chance of a correction
+(reporting quality) each change over time by the same components, on
+independently, so a process is fixed (none on) or any combination of
+them:
 
 - `trend`: linear from 0 on the first day to its size on the last;
 - `smooth`: an AR(1) on knots a week apart at a drawn phase
@@ -61,7 +62,7 @@ __all__ = [
 COMPONENTS = ("trend", "smooth", "steps", "periodic")
 """The menu, in the order a combination is named (`"trend+steps"`)."""
 
-PROCESSES = ("rt", "ascertainment", "incubation", "delay")
+PROCESSES = ("rt", "ascertainment", "incubation", "delay", "quality")
 """The processes that draw from the menu."""
 
 PREFIX = {
@@ -69,6 +70,7 @@ PREFIX = {
     "ascertainment": "asc_",
     "incubation": "inc_",
     "delay": "delay_",
+    "quality": "qual_",
 }
 """Each process's values' prefix."""
 
@@ -392,6 +394,12 @@ SCALES: Final = {
         "incubation_step",
         "incubation_periodic",
     ),
+    "quality": (
+        "quality_trend",
+        "quality_smooth_sd",
+        "quality_step",
+        "quality_periodic",
+    ),
 }
 """Each process's scales in the grid: its trend, smooth sd, step and
 periodic size."""
@@ -400,6 +408,7 @@ RHO: Final = {
     "delay": ("delay_change_rho", "delay_switch_at", "delay_switch_days"),
     "ascertainment": ("asc_rho", "asc_switch_at", "asc_switch_days"),
     "incubation": ("inc_rho", "inc_switch_at", "inc_switch_days"),
+    "quality": ("qual_rho", "qual_switch_at", "qual_switch_days"),
 }
 """The values naming related strata's shared share and their switch."""
 
@@ -595,6 +604,7 @@ def sample_change(
         "delay": "delay_change",
         "ascertainment": "ascertainment_change",
         "incubation": "incubation_change",
+        "quality": "quality_change",
     }[process]
     kinds = set(str(design[key]).split("+"))
     shared = sample_pattern(

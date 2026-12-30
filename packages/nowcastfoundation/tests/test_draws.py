@@ -650,14 +650,16 @@ def test_unknown_weekday_pattern_parts_are_refused(grid):
         weekday_profile([{"part": "holiday"}], [1.0])
 
 
-def test_some_sims_cap_their_reporting_delay_or_stop_reporting(grid):
+def test_some_sims_cap_their_delay_stop_reporting_or_revise(grid):
     # The cap's days and the stop's place are parameters of every sim
     # (checked in `test_parameters_have_the_engine_s_shapes`).
     rng = draws.generator(45)
-    cap, stop = [], []
+    cap, stop, revise = [], [], []
     for _ in range(1_500):
         d = draws.draw_design(grid, rng)
         cap.append(d["report_cap"] == "yes")
         stop.append(d["report_stop"] == "yes")
+        revise.append(d["revisions"] == "yes")
     assert abs(np.mean(cap) - 0.25) < 0.05
-    assert abs(np.mean(stop) - 0.1) < 0.04
+    assert abs(np.mean(stop) - 0.05) < 0.025
+    assert abs(np.mean(revise) - 0.15) < 0.04

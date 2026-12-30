@@ -65,8 +65,14 @@ counts:
   shocks_per_place: {base: 1, mean: 0.5}
   shock_weeks: {base: 1, mean: 1}
   slow_weeks: {base: 1, mean: 3}
-  burst_strata: {base: 1, mean: 0.15}
-  bursts_per_stratum: {base: 1, mean: 0.15}
+  burst_strata: {base: 1, mean: 0.5}
+  bursts_per_stratum: {base: 1, mean: 1}
+  cleans: {base: 1, mean: 0.5}
+  one_off_places: {base: 1, mean: 0.5}
+  one_offs_per_place: {base: 1, mean: 0.7}
+  one_off_back: {base: 7, mean: 14}
+  spread_places: {base: 1, mean: 0.5}
+  spread_days: {base: 3, mean: 14}
   burst_days: {base: 2, mean: 5}
   burst_keep_days: {base: 1, mean: 2}
   active_places: {base: 1, mean: 1}
@@ -126,6 +132,10 @@ factor_layers:
   delay_change_switch: delays
   delay_counts: delays
   bursts: reporting
+  one_offs: reporting
+  problem_spread: strata
+  quality_change_strata: strata
+  correction_release: reporting
   ascertainment_change_strata: strata
   ascertainment_change_switch: observation
   incubation_change_strata: strata
@@ -153,8 +163,9 @@ weekday_noise: 0.3
 constants:
   expected_scale: 1000
   burst_keep_max: 7    # the most days an over-reporting burst stands
-# How R, ascertainment, the infection-to-reference delay (`incubation`)
-# and the reporting delay change over time: one menu for all four
+# How R, ascertainment, the infection-to-reference delay (`incubation`),
+# the reporting delay and the chance of a correction (`quality`) change
+# over time: one menu for all five
 # (`components.temporal`) of a trend, smooth variation (an AR(1) on knots
 # a week apart at a drawn phase, `knot_phase`, with time scale
 # `smooth_days`, read through a 5-day kernel), steps on drawn days
@@ -170,7 +181,8 @@ constants:
 # renewal), and the periodic term is the `oscillating` trajectory, so its
 # chance is 0. The reporting delay adds a slowdown (longer delays for a
 # few weeks). Fixed outside endemic outbreaks: R 25%, ascertainment 57%,
-# the infection-to-reference delay 69% and the reporting delay 40%.
+# the infection-to-reference delay 69%, the reporting delay 40% and the
+# chance of a correction 28%.
 # Strata share a process's pattern, mix it with their own or follow
 # their own (`*_change_strata`; R's places by `place_rt`).
 temporal:
@@ -188,6 +200,8 @@ temporal:
       steps: 0.1
       periodic: 0.1
       slowdown: 0.1
+  quality:
+    chance: {trend: 0.15, smooth: 0.5, steps: 0.3, periodic: 0.05}
 factors:
   gt_family:
     gamma: 1
@@ -308,13 +322,13 @@ factors:
     fixed_days: 3
     weekly: 3
   # Revisions that file a few percent of reports under a nearby day and
-  # move them back later, in 30% of sims.
+  # move them back later, in 15% of sims.
   revisions:
-    'no': 7
+    'no': 17
     'yes': 3
-  # Over-reporting withdrawn later: none in half of sims; in the other
-  # half each stratum withdraws a share of its first reports
-  # (`withdraw_share`, mostly a few percent, tens of percent in some) over
+  # Over-reporting withdrawn later: none in three quarters of sims; in
+  # the other quarter each stratum withdraws a share of its first reports
+  # (`withdraw_share`, mostly a few percent, tens of percent in few) over
   # a segment of its observed days whose length (a share of them) and
   # place are drawn (`withdraw_span`, `withdraw_at`), so it is tied to no
   # weekday and mostly covers most of the series, after about one to
@@ -324,7 +338,7 @@ factors:
   # 27% overall and 22-51% a week for five weeks; BDBV's vintages
   # withdraw 0.5-2.5% in its main provinces (7.8% in one small one).
   withdrawals:
-    none: 1
+    none: 3
     some: 1
   observation_strata:
     shared: 1
@@ -349,9 +363,9 @@ factors:
     'no': 3
     'yes': 1
   # Reporting that stops for good `report_stop_at` of the way through
-  # (pauses that resume are `shocks: outage`). In a tenth of sims.
+  # (pauses that resume are `shocks: outage`). In 5% of sims.
   report_stop:
-    'no': 9
+    'no': 19
     'yes': 1
   # Noise on the delay by stratum: static on every parameter
   # (`strata`), smooth over time on the spread in each stratum
@@ -389,15 +403,44 @@ factors:
     shared: 1
     strata: 1
     strata_time: 1
-  # Short over-reporting bursts in 5% of sims, as Bremen's in January
+  # Short over-reporting bursts in 10% of sims, as Bremen's in January
   # 2022: for a few days to two weeks of reference dates in one stratum
-  # (rarely more, or more bursts), the first report is 1.5 to 7 times
-  # the final count and the excess is withdrawn 1 to 7 days later. The
-  # sustained withdrawals (`withdrawals`) and the revisions (`revisions`)
-  # are separate; bursts add the short, large first reports they lack.
+  # (sometimes more, and often more than one burst each), the first report
+  # is 1.5 to 7 times the final count and the excess is withdrawn 1 to 7
+  # days later. The sustained withdrawals (`withdrawals`) and the
+  # revisions (`revisions`) are separate; bursts add the short, large
+  # first reports they lack.
   bursts:
-    none: 19
+    none: 9
     'yes': 1
+  # One-off corrections in 15% of sims, as most of the German states'
+  # large ones: in one release a place withdraws errors it reported over
+  # the weeks before, then goes on as usual. A place with one often has
+  # another.
+  one_offs:
+    none: 17
+    'yes': 3
+  # Whether a burst or a one-off is sometimes followed by one in a linked
+  # place in the weeks after, in a third of the sims with either.
+  problem_spread:
+    none: 2
+    linked: 1
+  # Reporting quality: how strata's changes in the chance of a correction
+  # (`temporal`, quality) relate. It moves the withdrawals, the revisions
+  # and the bursts together, so a system with many corrections lately is
+  # more likely to have more. Germany's states correct on their own; the
+  # Ebola provinces were corrected in one release.
+  quality_change_strata:
+    shared: 1
+    related: 1
+    independent: 1
+  # When corrections are released: each on its own, days after its report
+  # (`revise_keep`), or in cleans, single releases that correct every past
+  # day in every stratum at once, as BDBV's of 15 November 2026. In a
+  # third of sims, those with withdrawals or revisions.
+  correction_release:
+    own: 2
+    cleans: 1
   # How strata's ascertainment and infection-to-reference delay changes
   # relate, as for the delay change.
   ascertainment_change_strata:
@@ -1029,11 +1072,11 @@ distributions:
   withdraw_share:
     dist: beta
     a: 0.5
-    b: 6.0
+    b: 12.0
     lower: 0.0
     upper: 1.0
     layer: reporting
-    why: the share of first reports withdrawn over a segment, median 3.9% and up to 28% (95%), above 30% in about 1 in 25 (as Bremen's 22-51% a week); most German strata and BDBV withdraw a few percent
+    why: the share of first reports withdrawn over a segment, median 1.9% and up to 15% (95%), as most German strata (median 1.6%) and BDBV (0.5-2.5%), above 30% in about 1 in 250 (as Bremen's 22-51% a week)
   withdraw_at:
     dist: beta
     a: 1.0
@@ -1045,11 +1088,11 @@ distributions:
   withdraw_span:
     dist: beta
     a: 1.0
-    b: 0.6
+    b: 0.35
     lower: 0.0
     upper: 1.0
     layer: reporting
-    why: the segment's share of the observed days, median 69%, over 90% in a quarter of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 8 (as Bremen's five weeks)
+    why: the segment's share of the observed days, median 86%, over 90% in 45% of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 13 (as Bremen's five weeks)
   noise_days:
     dist: lognormal
     median: 7.0
@@ -1070,6 +1113,52 @@ distributions:
     sdlog: 0.45
     layer: reporting
     why: a burst's first report at about 1.5 to 7 times the final count (5-95%), as Bremen's 5 to 7
+  quality_trend:
+    dist: lognormal
+    median: 0.7
+    sdlog: 0.5
+    layer: reporting
+    why: the chance of a correction rises or falls by about x1.4 to x5 (5-95%) over the series
+  quality_smooth_sd:
+    dist: lognormal
+    median: 0.8
+    sdlog: 0.4
+    layer: reporting
+    why: the log chance of a correction varies smoothly with an sd of 0.4 to 1.5 (5-95%), so a system has good and bad spells
+  quality_step:
+    dist: lognormal
+    median: 1.4
+    sdlog: 0.4
+    layer: reporting
+    why: a step of about x2 to x15 (5-95%) in the chance of a correction, as a problem that starts or is fixed
+  quality_periodic:
+    dist: lognormal
+    median: 0.5
+    sdlog: 0.4
+    layer: reporting
+    why: a periodic change of about x1.3 to x2.6 (5-95%) in the chance of a correction
+  one_off_at:
+    dist: beta
+    a: 1.2
+    b: 1.2
+    lower: 0.05
+    upper: 0.98
+    layer: reporting
+    why: one-off corrections anywhere but the first days
+  one_off_size:
+    dist: lognormal
+    median: 0.2
+    sdlog: 0.6
+    layer: reporting
+    why: a one-off withdraws about 7 to 54% of a week's reports (5-95%), as the German states' large ones
+  clean_at:
+    dist: beta
+    a: 1.5
+    b: 1.5
+    lower: 0.0
+    upper: 1.0
+    layer: reporting
+    why: a clean may fall anywhere in the series, less often at its ends
   revise_move:
     dist: beta
     a: 0.6

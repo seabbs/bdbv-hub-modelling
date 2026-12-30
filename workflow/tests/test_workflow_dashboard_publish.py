@@ -200,9 +200,9 @@ def test_the_upload_makes_the_release_once_then_replaces_its_asset():
 def test_the_check_reads_the_held_out_parts_from_the_config():
     got = publish.settings()
     assert got["held_out"] == {"germany": "2022-02-10"}
-    assert got["test_round"] == 74
-    assert 37400 in got["test_seeds"]
-    assert 37300 not in got["test_seeds"]
+    assert got["test_round"] == 86
+    assert 38600 in got["test_seeds"]
+    assert 38500 not in got["test_seeds"]
 
 
 def test_the_cluster_writes_the_public_copy_under_its_reports():

@@ -39,19 +39,19 @@ def designs(grid):
     ]
 
 
-def test_withdrawals_are_none_or_some_in_about_half_each(designs) -> None:
+def test_withdrawals_are_some_in_about_a_quarter(designs) -> None:
     some = np.mean([d["withdrawals"] == "some" for d in designs])
-    assert 0.4 <= some <= 0.6
+    assert 0.2 <= some <= 0.3
     assert {d["withdrawals"] for d in designs} == {"none", "some"}
 
 
 def test_withdrawn_share_prior_reaches_sustained_rates(grid) -> None:
     d = grid["distributions"]["withdraw_share"]
     prior = stats.beta(d["a"], d["b"], d["lower"], d["upper"] - d["lower"])
-    # Mostly a few percent, as most German strata and BDBV, but tens of
-    # percent in some, as Bremen's ~30% over weeks.
-    assert 0.01 < prior.median() < 0.06
-    assert prior.sf(0.3) > 0.02
+    # Mostly one or two percent, as most German strata and BDBV, and tens
+    # of percent in few, as Bremen's ~30% over weeks.
+    assert 0.015 < prior.median() < 0.02
+    assert 0.002 < prior.sf(0.3) < 0.006
     assert prior.ppf(0.99) < 0.7
 
 
@@ -60,7 +60,7 @@ def test_withdrawal_segments_are_drawn_per_simulation(grid) -> None:
     # segment it is withdrawn over, as the model does.
     rng = np.random.default_rng(2)
     seen = []
-    for s in range(50):
+    for s in range(100):
         design = draws.draw_design(grid, np.random.default_rng(s), weeks=20)
         if design["withdrawals"] != "some":
             continue
@@ -96,8 +96,8 @@ def test_withdrawal_segments_span_most_of_the_series_in_most_sims(grid):
     Bremen's five weeks, are kept."""
     d = grid["distributions"]["withdraw_span"]
     prior = stats.beta(d["a"], d["b"])
-    assert prior.median() > 0.5
-    assert prior.sf(0.9) > 0.15
+    assert prior.median() > 0.8
+    assert prior.sf(0.9) > 0.4
     assert prior.cdf(0.2) > 0.05
 
 

@@ -134,22 +134,22 @@ def test_across_filesystems_batches_are_copied_with_their_times(
 def test_the_test_round_is_never_copied(sims, roots, capsys):
     old, new = roots
     _round(old, 4)
-    _round(old, 74)
+    _round(old, 86)
     assert sims.main([str(old), str(new)]) == 0
     assert (new / "rounds/r4/READY").exists()
-    assert not (new / "rounds/r74").exists()
+    assert not (new / "rounds/r86").exists()
     shutil.rmtree(new / "rounds")
-    assert sims.main([str(old), str(new), "--rounds", "4 74"]) == 1
+    assert sims.main([str(old), str(new), "--rounds", "4 86"]) == 1
     assert "held out" in capsys.readouterr().err
     assert not (new / "rounds").exists()
 
 
 def test_a_test_round_under_another_name_is_not_copied(sims, roots):
     old, new = roots
-    _round(old, 74)
-    (old / "rounds/r74").rename(old / "rounds/r75")
+    _round(old, 86)
+    (old / "rounds/r86").rename(old / "rounds/r87")
     assert sims.main([str(old), str(new)]) == 1
-    assert not list(new.rglob("*-374*"))
+    assert not list(new.rglob("*-386*"))
 
 
 def test_nothing_is_copied_where_the_config_names_no_test_round(
@@ -258,7 +258,7 @@ def test_the_copy_runs_where_the_run_lives(sims, monkeypatch):
     assert "workflow/scripts/copy_sims.py" in cmd[2]
     assert "--where-run-lives" not in cmd[2]
     # The held-out round is refused before any ssh.
-    assert sims.main([*args[:3], "74", "--where-run-lives"]) == 1
+    assert sims.main([*args[:3], "86", "--where-run-lives"]) == 1
     assert len(calls) == 1
 
 

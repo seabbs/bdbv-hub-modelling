@@ -164,10 +164,10 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
 
     args = fs.build_parser().parse_args(_trainer_args(tmp_path))
     assert args.until == 100
-    # Main's default: validation round 69, seeds 36900 to 36939
+    # Main's default: validation round 81, seeds 38100 to 38139
     # (grid_rounds), on the simulator's grid file.
     assert args.grid_file == Path(CONFIG["simulate"]["grid_file"])
-    assert args.validation_seeds == [36900, 36939]
+    assert args.validation_seeds == [38100, 38139]
     assert args.holdout == 80
     # The schedule runs over all 8,000 from the first segment.
     assert args.outbreaks == 8000

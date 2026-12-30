@@ -405,7 +405,7 @@ Its concept DOI is `code_doi` in `workflow/zenodo.yaml` and in `CITATION.cff`.
 Round r is `batches` batches of `batch` outbreaks, with seeds from 30000 + 100 r.
 Each outbreak draws its design and every discrete setting independently from the grid (`packages/nowcastfoundation/config/finetune/grid.yaml`) with numpy, and has one observation draw.
 The simulator is `nowcastfoundation.simulator`, which runs each outbreak as one numpyro model built from PyRenew components (`nowcastrenewal.simulation.outbreak`), each sampling its continuous parameters from the grid's distributions as numpyro sites.
-Rounds 69 to 80 are the simulator's version 2 (`SIMULATOR_VERSION`).
+Rounds 81 to 92 are the simulator's version 3 (`SIMULATOR_VERSION`).
 Outputs are in `<ROOT>/rounds/r<N>/`.
 
 <details><summary>Rules</summary>
@@ -429,7 +429,7 @@ Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
 Every run scales a place's rows on one shared loc and scale (`finetune.scale: place`); `scale: row` scales each row on its own, for testing.
 
-A run validates on round 69, trains on rounds 70 to 73 and 75 to 80 and tests on round 74 (`grid_rounds`).
+A run validates on round 81, trains on rounds 82 to 85 and 87 to 92 and tests on round 86 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
