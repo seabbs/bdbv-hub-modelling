@@ -1,0 +1,9 @@
+# A variant of workflow/config.yaml (flowlib.variants) that changes
+# nothing: the name of the December 2026 full run of Chronos-3 (main at
+# c4d5992af, under ROOT bdbv-rounds-chronos3-c4d5992af on Unicorn), so
+# its checkpoints are released beside the repository's as
+# checkpoint-chronos3-dec-<run>. Its runs were trained without a
+# variant; each run's selected checkpoint was copied to
+# <ROOT>/runs/chronos3-dec-<run>/ to release it under this name.
+# `VARIANT=chronos3-dec RUN=chronos3-dec-<run>`.
+{}
