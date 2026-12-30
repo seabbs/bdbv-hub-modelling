@@ -73,6 +73,7 @@ def toy_block(seed: int = 0) -> dict:
         "n_covariates": N_PLACES * LAG,
         "n_future_covariates": N_PLACES * LAG,
         "prediction_length": H,
+        "source": "daily",
     }
 
 
@@ -174,6 +175,17 @@ def served_pipeline(checkpoint=None):
 
         cls = Short
     return cls(model=model)
+
+
+def served_pipeline_with_delays(checkpoint=None):
+    """`served_pipeline`, with a delay layer set off zero."""
+    from nowcastfoundation import delay_layer
+
+    pipeline = served_pipeline(checkpoint)
+    delay_layer.attach(pipeline.model)
+    with torch.no_grad():
+        getattr(pipeline.model, delay_layer.MODULE).label.fill_(0.5)
+    return pipeline
 
 
 def served_groups(seed: int = 0, horizon: int = 16) -> list[dict]:

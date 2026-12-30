@@ -300,10 +300,11 @@ def attach(
 
 
 @contextmanager
-def assigned(model: Any, rows: Any) -> Iterator[None]:
+def assigned(model: Any, rows: Any, days: Any = None) -> Iterator[None]:
     """Give the next batches these rows' places; no-op without the bias.
 
-    `rows` is each row's `[place, parent, role]` (`block_rows`). They
+    `rows` is each row's `[place, parent, role]` (`block_rows`) and `days`
+    its delay, for a model with the delay layer (`delay_layer`). They
     must stay assigned through backward, which recomputes a checkpointed
     block's mask from them.
     """
@@ -320,13 +321,17 @@ def assigned(model: Any, rows: Any) -> Iterator[None]:
             "parent and role, [3, rows]"
         )
     state = getattr(base, STATE)
-    before = state["rows"]
+    before = dict(state)
     state["rows"] = rows
+    if days is not None:
+        days = torch.as_tensor(np.asarray(days), dtype=torch.float32)
+    state["days"] = days
     try:
         yield
     finally:
         # Nested uses (a step around its forward) get back the outer rows.
-        state["rows"] = before
+        state.clear()
+        state.update(before)
 
 
 def adapter_has_bias(adapter: Path | str) -> bool:
@@ -438,7 +443,11 @@ def load_adapter(model: Any, adapter: Path | str) -> Any:
 
     from peft import PeftModel
 
+    from nowcastfoundation import delay_layer
+
     attach_for(model, adapter)
+    if delay_layer.adapter_has(adapter):
+        delay_layer.attach(model)
     with warnings.catch_warnings():
         # PEFT only warns when an adapter weight has no file entry.
         warnings.filterwarnings("error", message="Found missing adapter keys")

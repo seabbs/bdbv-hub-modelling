@@ -53,6 +53,7 @@ import numpy as np
 import pandas as pd
 
 from nowcastfoundation import (
+    delay_layer,
     group_attention,
     place_scale,
     series_bias,
@@ -456,29 +457,48 @@ def quiet_settings(min_cases: int | None) -> dict[str, Any]:
 
 
 def param_groups(
-    model: Any, lr: float, bias_lr: float = 0.0
+    model: Any, lr: float, bias_lr: float = 0.0, delay_lr: float | None = None
 ) -> list[dict[str, Any]]:
     """Return the optimiser's groups: the adapter at `lr`, the bias at its own.
 
     Each keeps its starting rate as `base_lr`, which `set_learning_rates`
     decays. The bias scalars moving at Adam's step of about `lr` would
     reach only about 0.2 by the end at 1e-5, small against the
-    attention scores, so they have their own rate.
+    attention scores, so they have their own rate. So has the delay
+    layer, which starts at zero (`delay_layer`).
     """
     adapter: list[Any] = []
     bias: list[Any] = []
+    delay: list[Any] = []
     for name, p in model.named_parameters():
-        if p.requires_grad:
-            (bias if series_bias.BIAS_MODULE in name else adapter).append(p)
+        if not p.requires_grad:
+            continue
+        if series_bias.BIAS_MODULE in name:
+            bias.append(p)
+        elif f".{delay_layer.MODULE}." in f".{name}":
+            delay.append(p)
+        else:
+            adapter.append(p)
     groups = [{"params": adapter, "lr": lr, "base_lr": lr, "name": "lora"}]
     if bias:
         groups.append(
             {"params": bias, "lr": bias_lr, "base_lr": bias_lr, "name": "bias"}
         )
+    if delay:
+        groups.append(
+            {
+                "params": delay,
+                "lr": delay_lr,
+                "base_lr": delay_lr,
+                "name": "delay",
+            }
+        )
     return groups
 
 
-def make_optimiser(model: Any, lr: float, bias_lr: float = 0.0) -> Any:
+def make_optimiser(
+    model: Any, lr: float, bias_lr: float = 0.0, delay_lr: float | None = None
+) -> Any:
     """Return AdamW over `param_groups`, with no weight decay in any group.
 
     As upstream Chronos fine-tuning (the HF Trainer's default weight
@@ -486,7 +506,9 @@ def make_optimiser(model: Any, lr: float, bias_lr: float = 0.0) -> Any:
     """
     import torch
 
-    return torch.optim.AdamW(param_groups(model, lr, bias_lr), weight_decay=0.0)
+    return torch.optim.AdamW(
+        param_groups(model, lr, bias_lr, delay_lr), weight_decay=0.0
+    )
 
 
 def group_rates(optimiser: Any) -> dict[str, Any]:
@@ -552,7 +574,7 @@ def start_from(model: Any, adapter: Path) -> None:
     ------
     ValueError
         If the saved adapter's series bias pairs or shape are not the
-        model's, or a weight does not load.
+        model's, only one has the delay layer, or a weight does not load.
     """
     from peft import set_peft_model_state_dict
 
@@ -561,6 +583,10 @@ def start_from(model: Any, adapter: Path) -> None:
         raise ValueError(
             f"{adapter} holds series bias pairs {saved}, the model "
             f"{series_bias.model_pairs(model)}"
+        )
+    if delay_layer.adapter_has(adapter) != delay_layer.installed(model):
+        raise ValueError(
+            f"{adapter} and the model: only one has the delay layer"
         )
     weights = series_bias._saved_weights(adapter)
     check_shapes(model, weights, adapter)
@@ -1216,7 +1242,9 @@ def forward(
         inputs["aggregation_mask"] = adapter.head_windows(*target.shape).to(
             target.device
         )
-    with series_bias.assigned(model, batch.get("series_rows")):
+    with series_bias.assigned(
+        model, batch.get("series_rows"), batch.get("series_days")
+    ):
         return model(**inputs)
 
 
@@ -1262,7 +1290,9 @@ def train_step(
     try:
         with (
             recompute_every_block() if large else nullcontext(),
-            series_bias.assigned(model, batch.get("series_rows")),
+            series_bias.assigned(
+                model, batch.get("series_rows"), batch.get("series_days")
+            ),
         ):
             with runtime.training_autocast(str(device), precision):
                 loss = forward(model, batch, accepted, device).loss
@@ -1374,6 +1404,20 @@ def block_rows(blocks: list[dict[str, Any]]) -> np.ndarray:
     )
 
 
+def block_days(blocks: list[dict[str, Any]]) -> np.ndarray:
+    """Return the delays of blocks' rows batched together, in days.
+
+    In `block_rows`' order, NaN for a count row (`delay_layer.row_days`).
+    """
+    out = []
+    for b in blocks:
+        n = int(b["n_targets"])
+        step = ft.DAYS_PER_STEP[b["source"]]
+        cells = np.asarray(b["context"])[n:]
+        out.append(delay_layer.row_days(cells, n, step))
+    return np.concatenate(out)
+
+
 def block_parents(block: dict[str, Any]) -> list[int]:
     """Return each place's parent in a block (`series_bias.parents_of`).
 
@@ -1404,16 +1448,27 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
     recompute_above: int | None = None,
+    delay: bool = False,
 ) -> None:
     """Run the group attention over each block, with the pair biases if on.
 
     `series_bias.attach` with `pairs` if `bias`, then
     `group_attention.install`; above `recompute_above` series a training
-    step recomputes each encoder block in backward.
+    step recomputes each encoder block in backward. With `delay`, the
+    delay layer (`delay_layer.attach`).
+
+    Raises
+    ------
+    ValueError
+        If `delay` is asked for without `bias`.
     """
+    if delay and not bias:
+        raise ValueError("the delay layer trains with the series bias")
     if bias:
         series_bias.attach(model, pairs)
     group_attention.install(model, recompute_above)
+    if delay:
+        delay_layer.attach(model)
 
 
 OFF_GPU_CHECKPOINT_ABOVE: Final = 733
@@ -1913,7 +1968,9 @@ class ByLength:
         length = self.lengths[indices[0]]
         batch = self.data[length]._build_batch([self.local[i] for i in indices])
         if self.bias:
-            batch["series_rows"] = block_rows([self.inputs[i] for i in indices])
+            blocks = [self.inputs[i] for i in indices]
+            batch["series_rows"] = block_rows(blocks)
+            batch["series_days"] = block_days(blocks)
         return trim_context(batch)
 
     def indices(self) -> Any:
@@ -2513,6 +2570,7 @@ def validation_by_level(
             batch = next(iter(data))
             if bias:
                 batch["series_rows"] = block_rows([block])
+                batch["series_days"] = block_days([block])
             levels = np.array(block["levels"])
             for level in sorted(set(levels)):
                 target = batch["future_target"].clone()
@@ -3151,6 +3209,9 @@ def build_parser() -> argparse.ArgumentParser:
     # place, a child's row reading its parent's, and the other way.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
+    # The delay layer (nowcastfoundation.delay_layer) at this rate; none
+    # without it.
+    parser.add_argument("--delay-lr", type=float, default=None)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the
     # adapter, which loads with them.
     parser.add_argument(
@@ -3578,12 +3639,17 @@ def _main(root: Path | None = None) -> None:
         args.series_bias,
         args.bias_pairs,
         args.checkpoint_above,
+        args.delay_lr is not None,
     )
     place_scale.apply(pretrained, args.scale)
     model = get_peft_model(
         pretrained,
         adapter.lora_config(
-            args.series_bias, args.head_loss, update, pretrained
+            args.series_bias,
+            args.head_loss,
+            update,
+            pretrained,
+            args.delay_lr is not None,
         ),
     )
     if args.init_adapter is not None:
@@ -3600,7 +3666,9 @@ def _main(root: Path | None = None) -> None:
         f"batch {args.batch_size} series ({asked}, {tuning['source']}), "
         f"learning rate {args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
     )
-    optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
+    optimiser = make_optimiser(
+        model, args.learning_rate, args.bias_lr, args.delay_lr
+    )
     accepted = adapter.accepted_inputs()
     base = {
         **adapter.model_settings(SIZE, args.context_upsampling, args.head_loss),
@@ -3628,8 +3696,11 @@ def _main(root: Path | None = None) -> None:
             f"{k} of each simulation's draws x {ft.CUTS} cut-off slots, "
             "each with a source drawn at its share, seeded by the simulation"
         ),
-        "lora": adapter.lora_settings(args.series_bias, update),
+        "lora": adapter.lora_settings(
+            args.series_bias, update, args.delay_lr is not None
+        ),
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
+        **delay_layer.settings(args.delay_lr),
         **place_scale.settings(args.scale),
         **init_settings(args.init_adapter),
         "learning_rate": args.learning_rate,
@@ -3665,6 +3736,7 @@ def _main(root: Path | None = None) -> None:
         "batch_size": args.batch_size,
         "learning_rate": args.learning_rate,
         "bias_lr": args.bias_lr,
+        **({} if args.delay_lr is None else {"delay_lr": args.delay_lr}),
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
         "lora": update.recipe(),
@@ -3674,7 +3746,7 @@ def _main(root: Path | None = None) -> None:
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,
-        (args.learning_rate, args.bias_lr),
+        (args.learning_rate, args.bias_lr, args.delay_lr),
         strict=False,
     ):
         group["base_lr"] = base_lr

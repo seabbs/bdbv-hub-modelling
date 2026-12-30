@@ -359,7 +359,8 @@ def real_trainer_options(
     """Return a real run's `finetune-real` options from its recipe.
 
     Its checkpoints (`prefixes`, thousandths of the whole training), the
-    model size, series bias and its rate, the scale where not place,
+    model size, series bias and its rate, the delay layer's rate where it
+    has one, the scale where not place,
     the learning rate, batch size, the final checkpoint whose series its
     passes aim at (`settings`, `series_source`, read by the trainer) and
     their cap, the train folder of the run whose reported checkpoint it
@@ -378,6 +379,7 @@ def real_trainer_options(
             f"--prefixes {prefixes}",
             f"--size {f['size']}",
             bias,
+            option("--delay-lr", f.get("delay_lr")),
             "" if f["scale"] == "place" else f"--scale {f['scale']}",
             f"--learning-rate {f['learning_rate']}",
             f"--batch-size {f['batch_size']}",
@@ -399,7 +401,8 @@ def trainer_options(run: Run) -> str:
     """Return the run's optional trainer arguments, each only when set.
 
     The series bias, its rate and its kinds of pair where a run names
-    only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
+    only some (`bias_pairs`), the delay layer's rate, the loss horizon,
+    the quiet-block floor, a
     layout other than ragged, a scale other than place, the release
     layer, a training precision other than fp32, the real-data blocks,
     the model's size and settings (`model_option`), and
@@ -423,6 +426,7 @@ def trainer_options(run: Run) -> str:
             option("--loss-horizon-days", f.get("loss_horizon_days")),
             option("--quiet-min-cases", f.get("quiet_min_cases")),
             bias,
+            option("--delay-lr", f.get("delay_lr")),
             "" if f["layout"] == "ragged" else f"--layout {f['layout']}",
             "" if f["scale"] == "place" else f"--scale {f['scale']}",
             option("--release-layer", f.get("release_layer")),

@@ -1509,11 +1509,14 @@ def group_key(
 
     The rows' places are in it too: with the series bias, the same numbers
     at other places forecast differently. Quantiles at `levels` other than
-    the model's own are keyed apart.
+    the model's own are keyed apart, and so are steps longer than a day,
+    as the delay layer reads them (`delay_layer`).
     """
     h = hashlib.sha256(str(horizon).encode())
     if levels is not None:
         h.update(f"levels={[float(x) for x in levels]!r}".encode())
+    if group.get("step_days", 1) != 1:
+        h.update(f"step_days={group['step_days']}".encode())
     for name in ("places", "target_places"):
         h.update(f"{name}={list(group.get(name) or [])!r}".encode())
     for name in CHRONOS_KEYS:
@@ -3176,13 +3179,16 @@ class FoundationModel:
             views = self._views(places, tri)
             laid = self._stopped(tri)
             groups = [
-                layout_block(
-                    _sub(laid, places, view),
-                    self.layout,
-                    view,
-                    start,
-                    self.low_memory,
-                )
+                {
+                    **layout_block(
+                        _sub(laid, places, view),
+                        self.layout,
+                        view,
+                        start,
+                        self.low_memory,
+                    ),
+                    "step_days": step_days(self.source),
+                }
                 for view, _ in views
             ]
             whole = len(views) == 1
@@ -3520,14 +3526,17 @@ class FoundationModel:
                 continue
             seen = np.full((now.shape[0], horizon), np.nan)
             seen[:, ok] = now[:, steps[ok]]
-            blocks = [
-                layout_block(
-                    _sub(earlier, places, view),
-                    self.layout,
-                    view,
-                    first,
-                    self.low_memory,
-                )
+            blocks: list[Series] = [
+                {
+                    **layout_block(
+                        _sub(earlier, places, view),
+                        self.layout,
+                        view,
+                        first,
+                        self.low_memory,
+                    ),
+                    "step_days": step_days(self.source),
+                }
                 for view, _ in views
             ]
             out.append((blocks, seen))

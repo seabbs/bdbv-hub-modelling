@@ -315,7 +315,8 @@ def forecast_triangle(
         One row per reference time, consecutive and equally spaced, and
         one column per delay from 0, holding the counts first reported at
         that delay. Row t of T is reported up to delay T - 1 - t; later
-        cells are ignored and may be NaN. A mapping gives several places,
+        cells are ignored and may be NaN. A checkpoint with the delay
+        layer needs the rows labelled by date. A mapping gives several places,
         each the same rows and delays, forecast as one group. A place
         named with another's name and a "-" before its own (`N-1` in `N`)
         is read as part of it.
@@ -373,6 +374,8 @@ def forecast_triangle(
     places = list(triangles)
     start = tri.n_context
     group = foundation.layout_block(tri, "ragged", places, start, low_memory)
+    if isinstance(index, pd.DatetimeIndex):
+        group = {**group, "step_days": (index[-1] - index[-2]).days}
     if isinstance(model, str):
         model = load(model)
     checkpoint = (

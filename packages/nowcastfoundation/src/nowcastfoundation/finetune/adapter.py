@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from typing import Any, Final
 
-from nowcastfoundation import series_bias
+from nowcastfoundation import delay_layer, series_bias
 from nowcastfoundation.backends import chronos3 as weights
 
 __all__ = [
@@ -109,11 +109,11 @@ def add_update_options(parser: argparse.ArgumentParser) -> None:
 def _whole_modules(model: Any) -> Iterator[str]:
     """Yield the outermost modules holding weights of their own.
 
-    Those of `FROZEN` and the series bias are left out.
+    Those of `FROZEN`, the series bias and the delay layer are left out.
     """
 
     def walk(module: Any, name: str) -> Iterator[str]:
-        if name in (*FROZEN, series_bias.BIAS_MODULE):
+        if name in (*FROZEN, series_bias.BIAS_MODULE, delay_layer.MODULE):
             return
         if name and any(True for _ in module.parameters(recurse=False)):
             yield name
@@ -124,7 +124,9 @@ def _whole_modules(model: Any) -> Iterator[str]:
     yield from walk(model, "")
 
 
-def lora_settings(bias: bool, update: Update) -> dict[str, Any]:
+def lora_settings(
+    bias: bool, update: Update, delay: bool = False
+) -> dict[str, Any]:
     """Return a checkpoint's `lora` settings, which its hash holds."""
     out: dict[str, Any] = (
         {"all_weights": True}
@@ -135,6 +137,11 @@ def lora_settings(bias: bool, update: Update) -> dict[str, Any]:
         out["feed_forward"] = True
     if bias:
         out["modules_to_save"] = [series_bias.BIAS_MODULE]
+    if delay:
+        out["modules_to_save"] = [
+            *out.get("modules_to_save", []),
+            delay_layer.MODULE,
+        ]
     return out
 
 
@@ -143,6 +150,7 @@ def lora_config(
     head: bool = False,
     update: Update | None = None,
     model: Any = None,
+    delay: bool = False,
 ) -> Any:
     """Return the PEFT config of `update`, saving the series bias if `bias`.
 
@@ -151,7 +159,8 @@ def lora_config(
     whole with no LoRA, so they save, resume and load as an adapter does.
     The bias (`series_bias`) trains beside the
     adapter as one of PEFT's `modules_to_save`, so it is saved in the
-    adapter's files and loaded with it. With `head`, the aggregation head
+    adapter's files and loaded with it, and so is the delay layer with
+    `delay` (`delay_layer`). With `head`, the aggregation head
     trains whole beside the adapters,
     as one of PEFT's `modules_to_save`, and is saved with them; else it
     stays frozen, as released.
@@ -161,6 +170,8 @@ def lora_config(
 
     update = update or Update()
     saved = [series_bias.BIAS_MODULE] if bias else []
+    if delay:
+        saved.append(delay_layer.MODULE)
     if head:
         saved.append(HEAD)
     targets = LORA_TARGETS

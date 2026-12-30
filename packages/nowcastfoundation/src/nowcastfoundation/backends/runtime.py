@@ -20,7 +20,7 @@ from typing import Any, Final
 
 import numpy as np
 
-from nowcastfoundation import series_bias
+from nowcastfoundation import delay_layer, series_bias
 from nowcastfoundation.backends import Series
 
 __all__ = [
@@ -247,6 +247,17 @@ def _chronos_input(group: Series) -> dict[str, Any]:
     return {k: group[k] for k in CHRONOS_KEYS if k in group}
 
 
+def _covariate_names(group: Series) -> list[str]:
+    """Return a group's covariates in the order Chronos-3 stacks them.
+
+    By name, those not known ahead first.
+    """
+    known = group.get("future_covariates", {})
+    return sorted(
+        group.get("past_covariates", {}), key=lambda n: (n in known, n)
+    )
+
+
 def _group_rows(group: Series) -> np.ndarray:
     """Return each of a group's rows' place, parent and role, `[3, rows]`.
 
@@ -263,7 +274,6 @@ def _group_rows(group: Series) -> np.ndarray:
         their places.
     """
     past = list(group.get("past_covariates", {}))
-    known = set(group.get("future_covariates", {}))
     n_targets = np.atleast_2d(group["target"]).shape[0]
     named = dict.fromkeys(n.rsplit("_lag_", 1)[0] for n in past)
     places = list(group.get("places") or named)
@@ -272,8 +282,7 @@ def _group_rows(group: Series) -> np.ndarray:
         raise ValueError(
             f"{len(target_places)} target places for {n_targets} targets"
         )
-    rows = sorted(n for n in past if n not in known)
-    rows += sorted(n for n in past if n in known)
+    rows = _covariate_names(group)
     at = {p: i for i, p in enumerate(places)}
     try:
         owner = [at[n.rsplit("_lag_", 1)[0]] for n in rows]
@@ -286,6 +295,37 @@ def _group_rows(group: Series) -> np.ndarray:
         np.full(len(owner), series_bias.LAG),
     ]
     return np.stack([place, parent[place], role])
+
+
+def _group_days(group: Series) -> np.ndarray | None:
+    """Return each of a group's rows' delays in days, in `_group_rows`' order.
+
+    NaN for a target row (`delay_layer.row_days`); None for a group that
+    does not say its days per step (`step_days`).
+    """
+    if "step_days" not in group:
+        return None
+    past = group.get("past_covariates", {})
+    known = group.get("future_covariates", {})
+    rows = _covariate_names(group)
+    n_targets = np.atleast_2d(group["target"]).shape[0]
+    ahead = max((len(v) for v in known.values()), default=0)
+    none = np.full(ahead, np.nan)
+    cells = [np.concatenate([past[n], known.get(n, none)]) for n in rows]
+    return delay_layer.row_days(
+        np.stack(cells) if cells else np.empty((0, 1)),
+        n_targets,
+        int(group["step_days"]),
+    )
+
+
+def _pass_days(groups: Sequence[Series]) -> np.ndarray | None:
+    """Return the delays of the rows of groups predicted in one pass.
+
+    None if any group does not say its days per step.
+    """
+    delays = [d for g in groups if (d := _group_days(g)) is not None]
+    return np.concatenate(delays) if len(delays) == len(groups) else None
 
 
 def _schema(group: Series) -> tuple[Any, ...]:
@@ -577,10 +617,11 @@ def _predict(
             if bias
             else None
         )
+        days = _pass_days(part) if bias else None
         failed = False
         try:
             with (
-                series_bias.assigned(model, rows)
+                series_bias.assigned(model, rows, days)
                 if bias
                 else contextlib.nullcontext()
             ):
