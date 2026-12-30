@@ -604,10 +604,6 @@ def _kept(kept: Path | None, score: Callable[[], Any]) -> Any:
     return got
 
 
-GERMAN_TARGETS = ("7day", "daily")
-"""The German views scored: the 7-day sums and the daily counts."""
-
-
 def _german_scores(
     folder: Path, label: str, on_disk: Path | None, target: str = "7day"
 ) -> Any:
@@ -669,9 +665,9 @@ def german(
     `size`, relative to the random walk nowcast on the cells they all have. A
     reference model still being forecast, on fewer dates than the random
     walk, is left out. None before the random walk's dates are there.
-    Rows are by view, `target` (`GERMAN_TARGETS`), each on its own cells,
-    and by part of the horizons, `horizons`: `all`, `nowcast` and
-    `forecast` (`nowcastgermany.checkpoint.HORIZON_PARTS`).
+    Rows are by view, `target` (`nowcastgermany.evaluation.TARGETS`), each
+    on its own cells, and by part of the horizons, `horizons`: `all`,
+    `nowcast` and `forecast` (`nowcastgermany.checkpoint.HORIZON_PARTS`).
     `on_disk` is the folder the units' scores are kept in.
     """
     units = Path(run_folder) / "scores" / GERMANY
@@ -681,11 +677,12 @@ def german(
         if (units / f"{d.name}.done").exists()
     ]
     from nowcastgermany import checkpoint as ck
+    from nowcastgermany import evaluation as de
 
     label = ck.reference_label(size or runs.SIZE)
     folders = [Path(cache) / GERMANY / label, *done]
     out = []
-    for target in GERMAN_TARGETS:
+    for target in de.TARGETS:
         out += _german_target(folders, on_disk, target)
     return out
 
