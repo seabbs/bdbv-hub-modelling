@@ -26,6 +26,7 @@ a simulation's draws do not depend on the others'.
 from __future__ import annotations
 
 import datetime as dt
+import gc
 import platform
 import socket
 import sys
@@ -36,6 +37,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+import jax
 import numpy as np
 import pandas as pd
 
@@ -346,6 +348,18 @@ def _n_days(values: Mapping[str, Any]) -> int:
     return frame_days(int(values["weeks"]), int(values["max_delay"]))
 
 
+def _free_programs() -> None:
+    """Drop JAX's compiled programs.
+
+    Each simulation compiles programs for its own shapes, and each takes
+    memory maps. Linux ends a process that passes `vm.max_map_count` (an
+    LLVM "Cannot allocate memory" error), which a batch that keeps every
+    simulation's programs can reach. The draws do not change.
+    """
+    jax.clear_caches()  # type: ignore[no-untyped-call]
+    gc.collect()
+
+
 def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
     """Run one draw of each job through the joint model.
 
@@ -358,6 +372,7 @@ def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
     grid = batch.grid
     out = []
     for j in jobs:
+        _free_programs()
         key = int(generator(batch.seed, *j.key, LATENT_KEY).integers(2**31 - 1))
         try:
             latent, counts, added = outbreak.simulate_outbreak(
