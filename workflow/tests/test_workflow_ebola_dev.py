@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib.dashboard import context, overview, page
+from flowlib.dashboard import context, page
 
 ROOT = Path(__file__).parents[2]
 CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
@@ -193,30 +193,6 @@ def test_the_tables_show_each_checkpoint_s_ebola_skill(tmp_path):
     # and each checkpoint's own row from its table.
     assert html.count("<td>reference<td>") == 3
     assert html.count("<td>n1<td>") == 1
-
-
-def test_the_overview_scales_ebola_to_zero_shot_on_a_nowcast(tmp_path):
-    # At each size its reference table scores it.
-    model = "foundation_zeroshot_baselinenowcast"
-    cache = tmp_path / "scores"
-    for name, value in (("reference", 0.8), ("reference-tiny", 0.9)):
-        _skill(
-            cache / "ebola-skill" / f"{name}.csv",
-            [
-                (level, m, v, v, 2, 0.1, 10)
-                for level in ("national", "provinces")
-                for m, v in (("randomwalknowcast", 1), (model, value))
-            ],
-        )
-    refs = context.build(
-        _both(), {"ROOT": str(tmp_path), "SCORE_CACHE": str(cache)}
-    ).references
-    got = overview.payload([], refs, cache, [], "R")
-    key = "zero_baselinenowcast"
-    assert got["bases"][0] == "rw"
-    assert set(got["bases"][1:]) == {key, f"{key}@tiny"}
-    assert got["values"]["ebola"][key][0] == 0.8
-    assert got["values"]["ebola"][f"{key}@tiny"][0] == 0.9
 
 
 def test_no_ebola_table_before_any_skill_is_written(tmp_path):

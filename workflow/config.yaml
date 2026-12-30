@@ -410,8 +410,8 @@ ft_check:
   # The BDBV foundation-model check (rules/report.smk, bdbvhub.ftcheck):
   # every hub release forecast by each model, scored together with
   # pairwise relative skill scaled to `reference`. `models` are the
-  # reference models of every dataset, made once per code change and
-  # reused; `finetuned` reruns alone for each
+  # reference models, shared with `ebola_dev`, made once per code change
+  # and reused; `finetuned` reruns alone for each
   # checkpoint, `checkpoint`, or
   # packages/nowcastfoundation/config/finetune.toml's when empty. A
   # checkpoint is its spec, `slots-<hash>` for one with the series bias,
