@@ -89,7 +89,7 @@ PRIVATE = [
 ]
 """What may not go out, by pattern, with what it is."""
 
-LIVE_ONLY = re.compile(r"\bid=[\"']?(?:status|workflow|mailbox)\b")
+LIVE_ONLY = re.compile(r"\bid=[\"']?(?:workflow|mailbox)\b")
 """The fine-tuning page's live-only sections (`page.LIVE_ONLY`) and the
 workflow's jobs, in `index.html`."""
 
