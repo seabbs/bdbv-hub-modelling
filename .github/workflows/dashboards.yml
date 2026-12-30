@@ -1,0 +1,65 @@
+name: Dashboards
+
+# Puts the training dashboards' public copies on the site without building
+# the rest of it. `task workflow:dashboard-publish` starts it after each
+# upload. The Site workflow serves the same copies at each of its builds.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A running one on main finishes; the newest waits and takes every
+  # upload.
+  group: dashboards-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  publish:
+    name: Publish the dashboards
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-forecast-env
+        with:
+          save-jax: 'false'
+      # Each copy is checked again (flowlib.dashboard.publish); one that
+      # fails is left out.
+      - name: Check the public copies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/dashboard-release/assets
+          gh release download dashboard -R "$GITHUB_REPOSITORY" \
+            -p 'dashboard*.tar.gz' -D output/dashboard-release/assets
+          uv run python workflow/flowlib/dashboard/publish.py unpack \
+            output/dashboard-release/assets output/dashboard-release/dashboard
+          test -f output/dashboard-release/dashboard/index.html
+      # Replaces dashboard/ alone. A push that loses a race with another
+      # deploy starts again from the new gh-pages head.
+      - name: Publish them to gh-pages
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for try in 1 2 3 4 5; do
+            rm -rf pages && git worktree prune
+            git fetch -q --depth 1 origin gh-pages
+            git worktree add -q --detach pages FETCH_HEAD
+            rm -rf pages/dashboard
+            cp -R output/dashboard-release/dashboard pages/dashboard
+            git -C pages add -A
+            if git -C pages diff --cached --quiet; then
+              echo "The dashboards are unchanged"
+              exit 0
+            fi
+            git -C pages commit -q -m "Dashboards from $GITHUB_SHA"
+            git -C pages push -q origin HEAD:gh-pages && exit 0
+            echo "::warning::gh-pages moved (try $try); trying again"
+            sleep 10
+          done
+          exit 1

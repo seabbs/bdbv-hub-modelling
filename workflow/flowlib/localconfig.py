@@ -36,6 +36,9 @@ DEFAULTS = (
     # The name of this machine's public dashboard, served at
     # dashboard/<name>/ on the site (empty: at dashboard/).
     ("DASHBOARD_NAME", ""),
+    # The minutes between the copies `task workflow:all` publishes while
+    # it waits for a run (empty: it publishes none).
+    ("DASHBOARD_EVERY", ""),
     # The workflow's own settings.
     ("SCORE_CACHE", "$ROOT/scores"),
     # The folder simulation batches share their JAX compiles in (empty:

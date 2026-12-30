@@ -27,6 +27,7 @@ import sys
 import tarfile
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,8 @@ RELEASE = "dashboard"
 """The release whose assets are the public copies."""
 ASSET = re.compile(r"^dashboard(?:-(?P<name>[a-z0-9][a-z0-9-]*))?\.tar\.gz$")
 """A packed public copy, the folder `dashboard/`, and its name if any."""
+SERVES = "dashboards.yml"
+"""The GitHub workflow that puts the copies on the site."""
 TAKEN = ("data", "sims")
 """The unnamed copy's own folders, which no name may be."""
 
@@ -187,7 +190,9 @@ def upload(
     repo: str,
     run: Callable[..., Any] = subprocess.run,
 ) -> None:
-    """Upload `packed` to the `dashboard` release, replacing its last copy.
+    """Upload `packed` to the `dashboard` release and have it served.
+
+    It replaces its last copy there.
 
     The release is made, as a pre-release, the first time.
     """
@@ -207,6 +212,12 @@ def upload(
         [*gh, "upload", RELEASE, str(packed), "-R", repo, "--clobber"],
         check=True,
     )
+    # The site takes it at its next build where this does not start.
+    started = run(
+        ["gh", "workflow", "run", SERVES, "-R", repo, "--ref", "main"]
+    )
+    if started.returncode != 0:
+        print(f"{SERVES} did not start: the site's next build serves it")
 
 
 def settings(
@@ -242,10 +253,13 @@ def unpack(assets: Path | str, out: Path | str, **checks: Any) -> list[str]:
 
     The unnamed copy goes to `out` and a named one to `out/<name>`. One
     that does not unpack or fails its check is left out, so it cannot
-    hold up the others or the site. Returns what was wrong, by asset.
+    hold up the others or the site. With no unnamed copy, `out` gets a
+    page that lists the named ones (`listing`). Returns what was wrong,
+    by asset.
     """
     out = Path(out)
     wrong = []
+    named = {}
     for packed in sorted(Path(assets).glob("*.tar.gz")):
         found = ASSET.match(packed.name)
         if not found or found["name"] in TAKEN:
@@ -262,9 +276,36 @@ def unpack(assets: Path | str, out: Path | str, **checks: Any) -> list[str]:
             if bad := problems(copy, **checks):
                 wrong += [f"{packed.name}: {line}" for line in bad]
                 continue
-            to = out / (found["name"] or "")
-            shutil.copytree(copy, to, dirs_exist_ok=True)
+            name = found["name"] or ""
+            shutil.copytree(copy, out / name, dirs_exist_ok=True)
+            if name:
+                made = (copy / "index.html").stat().st_mtime
+                named[name] = datetime.fromtimestamp(made, UTC)
+    if named and not (out / "index.html").exists():
+        (out / "index.html").write_text(listing(named))
     return wrong
+
+
+def listing(named: Mapping[str, datetime]) -> str:
+    """Return the page that links each named copy, with when it was made."""
+    rows = "\n".join(
+        f'<li><a href="{name}/">{name}</a>, '
+        f"updated {at:%-d %B %Y, %H:%M} UTC</li>"
+        for name, at in sorted(named.items())
+    )
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Training dashboards</title>
+<style>:root{{color-scheme:light dark}}
+body{{font:16px system-ui,sans-serif;max-width:40rem;margin:2rem auto;
+padding:0 1rem}}li{{margin:.5rem 0}}</style></head>
+<body><h1>Training dashboards</h1>
+<p>One for each cluster we train on.</p>
+<ul>
+{rows}
+</ul></body></html>
+"""
 
 
 def main(argv: Sequence[str] | None = None) -> int:

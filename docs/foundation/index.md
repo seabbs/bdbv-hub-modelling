@@ -70,7 +70,7 @@ The [demo's README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/demo/
 - [Using the fine-tuned model](../methods/finetuned-chronos.md): loading a released checkpoint and nowcasting your own reporting triangle.
 - [German nowcast benchmark](../germany.md): the paper's retrospective case study.
 - [Run on a Slurm cluster](slurm.md): setting up and running the workflow on a cluster.
-- [Training dashboard](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/): a snapshot of the fine-tuning runs, their newest checkpoints' nowcasts and the simulated outbreaks.
+- [Training dashboards](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/): for each cluster we train on, a snapshot of the fine-tuning runs, their newest checkpoints' nowcasts and the simulated outbreaks.
 
 The code is in [nowcastfoundation](../packages/index.md#nowcastfoundation), [nowcastrenewal](../packages/index.md#nowcastrenewal) and [nowcastbaselines](https://samabbott.co.uk/bdbv-hub-modelling/nowcastbaselines/).
 How the hub submission uses these models is on [Foundation models](../methods/foundation.md) and [Baseline models](../methods/baselines.md), under Hub submission.

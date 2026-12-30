@@ -33,7 +33,8 @@ tasks:
 
 
   # From training to the paper (workflow/README.md, "From training to the
-  # paper"). It reads no held-out data and uploads nothing.
+  # paper"). It reads no held-out data and uploads nothing, but the
+  # dashboard's public copy where DASHBOARD_EVERY asks for it.
   all:
     dir: ..
     desc: "Go from training to the development paper in one command, wherever the run lives: start the run if it has not started, serve the dashboard and wait for its end, bring the results home, then build the paper. Interrupted, call it again to pick up from there. A finished run is not trained again and a failed or stopped one is reported, not restarted, unless RESTART=1. RUNS=, REF=, ROOT=, VARIANT=, SHARE= and PARALLEL_RUNS= as for train"
@@ -432,9 +433,9 @@ tasks:
 
   dashboard-publish:
     dir: ..
-    desc: "Write the dashboard's public copy where the run lives (LOCAL=1: here), copy it here, check it for anything private or held out and upload it to the dashboard release, which the site serves at dashboard/, or at dashboard/<DASHBOARD_NAME>/ where config/local.env sets one; DRY_RUN=1 checks and packs it but uploads nothing"
+    desc: "Write the dashboard's public copy where the run lives (LOCAL=1: here), copy it here, check it for anything private or held out and upload it to the dashboard release, which the site serves at dashboard/, or at dashboard/<DASHBOARD_NAME>/ where config/local.env sets one; DRY_RUN=1 checks and packs it but uploads nothing; EVERY=60 does it every 60 minutes until the run ends; ROOT=<folder> for a run in another folder"
     cmds:
-      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py publish{{if eq (.DRY_RUN | default "0") "1"}} --dry-run{{end}} {{.CLI_ARGS}}'
+      - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/{{if .EVERY}}publish_every.py --every {{.EVERY}}{{else}}hpc.py publish{{if eq (.DRY_RUN | default "0") "1"}} --dry-run{{end}}{{end}} --root "{{.ROOT}}" {{.CLI_ARGS}}'
 
 
   logs:

@@ -195,8 +195,9 @@ task workflow:results ROOT=bdbv-rounds-new
 2. Sign `gh` in with an account that can write to the repository.
 3. Run `task workflow:dashboard-publish DRY_RUN=1` to check the copy, then again without `DRY_RUN=1` to upload it.
 
-It is at `https://samabbott.co.uk/bdbv-hub-modelling/dashboard/<name>/` after the site's next build, which runs every 6 hours.
-Run the command again whenever you want it updated.
+It is at `https://samabbott.co.uk/bdbv-hub-modelling/dashboard/<name>/` a few minutes later, and [the dashboards page](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/) links it.
+Add `EVERY=60` to update it every hour until the run ends, in a terminal or tmux on a machine that stays awake.
+With `DASHBOARD_EVERY=60` in `config/local.env`, `task workflow:all` does it for you while it waits for the run.
 
 ## Settings
 

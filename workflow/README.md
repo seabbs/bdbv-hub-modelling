@@ -151,6 +151,7 @@ With no file, everything runs on this machine with the defaults.
 | `SCHEDULE_TARGETS` | What each tick runs | none |
 | `HOST_NAME` | This machine's name in manifests | `hostname -s` |
 | `DASHBOARD_NAME` | This machine's public dashboard, at `dashboard/<name>/` on the site | empty, at `dashboard/` |
+| `DASHBOARD_EVERY` | Minutes between the public copies `task workflow:all` publishes | empty, none |
 
 `python3 workflow/flowlib/localconfig.py KEY` prints one value, as the Taskfile and scripts read it.
 `python3 workflow/flowlib/machine.py device` prints the device.
@@ -743,7 +744,7 @@ A single simulation's detail on the simulations page needs the live server (`wor
 Each build of a run's snapshot runs in a process of its own, logged in `<ROOT>/dashboard/serve.log` and ended after 2 hours (`--timeout`).
 A failed build keeps the last snapshot and marks it stale in its `build.json`.
 
-`task workflow:dashboard-publish` puts a public copy on the site, at [dashboard/](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/).
+`task workflow:dashboard-publish` puts a public copy on the site, under [dashboard/](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/).
 It writes the copy where the run lives (`LOCAL=1`: here) with `dashboard.py --public`, copies it to `output/dashboard-public/`, checks it and uploads it to the `dashboard` release.
 The copy has no status, workflow or activity sections, and one simulation's detail stays on the live dashboard.
 To stay light it has each run's newest checkpoints, one German nowcast date a week and the rounds' simulations (`dashboard.publish` in `config.yaml`).
@@ -751,7 +752,11 @@ The check (`flowlib.dashboard.publish`) fails on a machine's path, an email addr
 The Site workflow checks each copy again and leaves out one that fails.
 `DASHBOARD_NAME=<name>` in the `config/local.env` you publish from gives your copy its own page, `dashboard/<name>/`, so people training on different clusters each have one.
 Publishing needs `gh` signed in to an account that can write to the repository.
-The page shows the run as it was when last published: run the command again to update it, and the site picks it up at its next build, every 6 hours.
+The upload starts the Dashboards workflow, which puts it on the site in a few minutes.
+`EVERY=60` publishes a new copy every 60 minutes until the run ends, then one last time.
+Leave it going in a terminal or tmux on a machine that stays awake; nothing on the cluster depends on it.
+`task workflow:all` does the same while it waits, with `DASHBOARD_EVERY=60` in `config/local.env`.
+With only named copies, `dashboard/` is a page that links them.
 `DRY_RUN=1` checks and packs the copy without uploading it.
 
 <details><summary>What the pages show and where their settings live</summary>
@@ -1022,7 +1027,9 @@ It looks at how the run stands where it lives, and does what is left.
   `task paper` then builds this machine's own again.
   Give it again on each call: without it the command looks at the `ROOT` that host's `config/local.env` sets.
 - `FRESH` moves training aside, so give it to `task workflow:train` first.
-- It reads no held-out data and uploads nothing.
+- It reads no held-out data.
+- It uploads nothing unless `DASHBOARD_EVERY=<minutes>` is set in `config/local.env`.
+  Then it [publishes the dashboard](#6-dashboard-workflowflowlibdashboard) every so many minutes while it waits, and once when the run finishes.
   `AUTO_RELEASE` is off for the runs it starts, whatever the host's `config/local.env` says.
 - With `CLUSTER` empty the run trains here, in the terminal, and stops with it.
   Calling it again resumes it.

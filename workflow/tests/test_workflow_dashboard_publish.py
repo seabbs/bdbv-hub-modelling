@@ -183,7 +183,7 @@ def test_the_upload_makes_the_release_once_then_replaces_its_asset():
         return type("Done", (), {"returncode": 1 if missing else 0})()
 
     publish.upload(Path("d.tar.gz"), "o/r", run=run)
-    assert [c[2] for c in calls] == ["view", "create", "upload"]
+    assert [c[2] for c in calls] == ["view", "create", "upload", "run"]
     assert calls[1][3] == publish.RELEASE
     assert "--clobber" in calls[2]
     calls.clear()
@@ -194,7 +194,7 @@ def test_the_upload_makes_the_release_once_then_replaces_its_asset():
             calls.append(c) or type("Done", (), {"returncode": 0})()
         ),
     )
-    assert [c[2] for c in calls] == ["view", "upload"]
+    assert [c[2] for c in calls] == ["view", "upload", "run"]
 
 
 def test_the_check_reads_the_held_out_parts_from_the_config():
@@ -317,3 +317,39 @@ def test_the_site_serves_each_copy_that_passes_its_check(tmp_path):
         "dashboard-bad.tar.gz",
         "dashboard-broken.tar.gz",
     ]
+
+
+def test_named_copies_alone_get_a_page_that_links_them(tmp_path):
+    assets, out = tmp_path / "assets", tmp_path / "site"
+    assets.mkdir()
+    for name in ("north", "south"):
+        folder = _folder(tmp_path / f"copy{name}")
+        publish.archive(folder, assets / publish.asset(name))
+    assert publish.unpack(assets, out) == []
+    front = (out / "index.html").read_text()
+    assert front.index('href="north/"') < front.index('href="south/"')
+    assert "updated " in front
+
+
+def test_it_publishes_until_the_run_ends_and_once_more():
+    import publish_every
+
+    stages = iter([True, None, True, False])
+    codes = iter([0, 1, 0, 0])
+    copies, slept = [], []
+
+    def one():
+        copies.append(1)
+        return next(codes)
+
+    code = publish_every.follow(60, one, lambda: next(stages), slept.append)
+    assert code == 0
+    assert len(copies) == 4
+    assert slept == [3600] * 3
+
+
+def test_copies_too_close_together_are_refused():
+    import publish_every
+
+    with pytest.raises(SystemExit):
+        publish_every.main(["--every", "5"])
