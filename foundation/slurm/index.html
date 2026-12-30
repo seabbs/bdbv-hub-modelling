@@ -742,6 +742,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#share-your-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Share your dashboard
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#settings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2190,6 +2201,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#share-your-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Share your dashboard
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#settings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2445,6 +2467,16 @@ A failure that would happen again is so tried once more for each controller queu
 <li><code>results</code> copies into the laptop's own <code>ROOT</code>, and stops if a run of the same name there has other settings. Move that run aside first.</li>
 <li><code>REF</code> needs no controller to end first, as the checkout stays where it is.</li>
 </ul>
+<h2 id="share-your-dashboard">Share your dashboard<a class="headerlink" href="#share-your-dashboard" title="Permanent link">&para;</a></h2>
+<p><code>task workflow:dashboard-publish</code> puts a copy of your run's dashboard on the project's site, without anything private.</p>
+<ol>
+<li>Set <code>DASHBOARD_NAME=&lt;name&gt;</code> in the laptop's <code>config/local.env</code>, a short name for your cluster.</li>
+<li>Sign <code>gh</code> in with an account that can write to the repository.</li>
+<li>Run <code>task workflow:dashboard-publish DRY_RUN=1</code> to check the copy, then again without <code>DRY_RUN=1</code> to upload it.</li>
+</ol>
+<p>It is at <code>https://samabbott.co.uk/bdbv-hub-modelling/dashboard/&lt;name&gt;/</code> a few minutes later, and <a href="https://samabbott.co.uk/bdbv-hub-modelling/dashboard/">the dashboards page</a> links it.
+Add <code>EVERY=60</code> to update it every hour until the run ends, in a terminal or tmux on a machine that stays awake.
+With <code>DASHBOARD_EVERY=60</code> in <code>config/local.env</code>, <code>task workflow:all</code> does it for you while it waits for the run.</p>
 <h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
 <p>Each goes in the cluster's <code>config/local.env</code>.</p>
 <table>
