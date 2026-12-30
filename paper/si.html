@@ -55,7 +55,7 @@ div.csl-indent {
 <link href="si_files/libs/quarto-html/quarto-syntax-highlighting-587c61ba64f3a5504c4d52d930310e48.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="si_files/libs/bootstrap/bootstrap.min.js"></script>
 <link href="si_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="si_files/libs/bootstrap/bootstrap-77fdbcc9c94ccceb2988c258aa97d819.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="si_files/libs/bootstrap/bootstrap-32c74be70c83db1808ff2786eefa8701.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -121,6 +121,7 @@ window.Quarto = {
   <li><a href="#daily-nowcasts" id="toc-daily-nowcasts" class="nav-link" data-scroll-target="#daily-nowcasts">Daily nowcasts</a></li>
   <li><a href="#real-data-fine-tune-against-synthetic" id="toc-real-data-fine-tune-against-synthetic" class="nav-link" data-scroll-target="#real-data-fine-tune-against-synthetic">Real-data fine-tune against synthetic</a></li>
   <li><a href="#attention-biases-against-none" id="toc-attention-biases-against-none" class="nav-link" data-scroll-target="#attention-biases-against-none">Attention biases against none</a></li>
+  <li><a href="#delay-layer-against-none" id="toc-delay-layer-against-none" class="nav-link" data-scroll-target="#delay-layer-against-none">Delay layer against none</a></li>
   <li><a href="#model-size" id="toc-model-size" class="nav-link" data-scroll-target="#model-size">Model size</a></li>
   <li><a href="#fewer-lagged-series" id="toc-fewer-lagged-series" class="nav-link" data-scroll-target="#fewer-lagged-series">Fewer lagged series</a></li>
   <li><a href="#comparison-with-mantis-2" id="toc-comparison-with-mantis-2" class="nav-link" data-scroll-target="#comparison-with-mantis-2">Comparison with Mantis 2</a></li>
@@ -242,6 +243,20 @@ b^{(l,h)}_\text{down} &amp; \text{if } P(i) = \pi(P(j)),\\
 <li>Learned scalars added to the attention scores by the relation between two inputs, one per layer and head, follow Moirai’s any-variate attention <span class="citation" data-cites="Woo2024">(<a href="#ref-Woo2024" role="doc-biblioref">Woo et al. 2024</a>)</span> and TableFormer, whose biases also start at zero in a pretrained model <span class="citation" data-cites="Yang2022">(<a href="#ref-Yang2022" role="doc-biblioref">Yang et al. 2022</a>)</span>.</li>
 <li>T5 <span class="citation" data-cites="Raffel2020">(<a href="#ref-Raffel2020" role="doc-biblioref">Raffel et al. 2020</a>)</span> adds learned scalars to the attention scores by relative position, and Graphormer <span class="citation" data-cites="Ying2021">(<a href="#ref-Ying2021" role="doc-biblioref">Ying et al. 2021</a>)</span> by the distance between two nodes of a graph.</li>
 <li>The ablation without the biases has none of them, so it is upstream’s mask over the block.</li>
+</ul>
+</section>
+<section id="delay-layer" class="level4">
+<h4 class="anchored" data-anchor-id="delay-layer">Delay layer</h4>
+<p>The model reads a block’s rows as a set, and nothing in a lagged series says which delay it holds. A further run adds a layer that tells it (<em>Delay layer against none</em>). The reported models do not have it.</p>
+<ul>
+<li>The layer adds a learned label for its delay to each token of a lagged series, between the input embedding and the first encoder layer: <span class="math display">\[
+x_{i} \leftarrow x_{i} + A^\top f(d_i), \qquad
+f(d) = \left(1, \frac{d}{40}, \frac{\log(1 + d)}{4}, e^{-d/2}, e^{-d/7}, e^{-d/14}\right)^\top,
+\]</span> where <span class="math inline">\(d_i\)</span> is the delay of row <span class="math inline">\(i\)</span> in days, <span class="math inline">\(A \in \mathbb{R}^{6 \times w}\)</span> is learned and <span class="math inline">\(w\)</span> is the model’s width.</li>
+<li>A place’s count series gets no label.</li>
+<li><span class="math inline">\(A\)</span> starts at zero, so a model with a new layer starts as one without it.</li>
+<li>Where lags are grouped into fewer series, a series has the delay of its first lag.</li>
+<li>The layer adds 6,144 parameters in base, 3,072 in mini and 2,304 in tiny.</li>
 </ul>
 </section>
 <section id="weekly-and-7-day-totals" class="level4">
@@ -11406,6 +11421,15 @@ Table&nbsp;30: Ebola hub: the ablation’s reported checkpoint against the synth
 </div>
 </figure>
 </div>
+</section>
+<section id="delay-layer-against-none" class="level3">
+<h3 class="anchored" data-anchor-id="delay-layer-against-none">Delay layer against none</h3>
+<ul>
+<li>We repeated the simulation fine-tune of Chronos-3 base with the delay layer (Methods, <em>Delay layer</em>).</li>
+<li>The run is otherwise the one without the layer: the same blocks, simulations, learning rates of the adapter and biases, and choice of the reported checkpoint.</li>
+<li>The layer trains at a learning rate of <span class="math inline">\(10^{-4}\)</span>, falling linearly to zero with the others.</li>
+<li>Results: <span class="citation" data-cites="placeholder">(<a href="#ref-placeholder" role="doc-biblioref"><strong>placeholder?</strong></a>)</span>.</li>
+</ul>
 </section>
 <section id="model-size" class="level3">
 <h3 class="anchored" data-anchor-id="model-size">Model size</h3>
