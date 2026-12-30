@@ -98,7 +98,7 @@ def layer(width: int) -> Any:
             days = days.to(x.device, torch.float32)
             lag = ~torch.isnan(days)
             with torch.autocast(x.device.type, enabled=False):
-                label = features(days.nan_to_num()) @ self.label
+                label = features(days.nan_to_num()) @ self.label.float()
                 at = seen.to(x.device) & lag[:, None]
                 added = label[:, None] * at[..., None]
             return x + added.to(x.dtype)

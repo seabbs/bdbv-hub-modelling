@@ -176,6 +176,17 @@ def served_pipeline(checkpoint=None):
     return cls(model=model)
 
 
+def served_pipeline_with_delays(checkpoint=None):
+    """`served_pipeline`, with a delay layer set off zero."""
+    from nowcastfoundation import delay_layer
+
+    pipeline = served_pipeline(checkpoint)
+    delay_layer.attach(pipeline.model)
+    with torch.no_grad():
+        getattr(pipeline.model, delay_layer.MODULE).label.fill_(0.5)
+    return pipeline
+
+
 def served_groups(seed: int = 0, horizon: int = 16) -> list[dict]:
     """Groups of two schemas, one twice, as a forecast gives them.
 

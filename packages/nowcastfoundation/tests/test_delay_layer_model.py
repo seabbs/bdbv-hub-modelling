@@ -7,6 +7,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
+import chronos_toy  # noqa: E402
 from chronos_toy import tiny_model, toy_block  # noqa: E402
 from peft import get_peft_model  # noqa: E402
 
@@ -16,7 +17,7 @@ from nowcastfoundation import (  # noqa: E402
     place_scale,
     series_bias,
 )
-from nowcastfoundation.backends import runtime  # noqa: E402
+from nowcastfoundation.backends import runtime, served  # noqa: E402
 from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -176,3 +177,54 @@ def test_the_settings_name_the_layer_only_when_it_trains():
 def test_the_layer_trains_only_with_the_series_bias():
     with pytest.raises(ValueError, match="series bias"):
         fs.attach_attention(tiny_model(), False, delay=True)
+
+
+def test_a_half_precision_model_forecasts_with_the_layer():
+    # Forecasts on a GPU run at half precision, without autocast.
+    torch.manual_seed(3)
+    want = fs.validation_loss(trained(model_with(True)), [block()], 100)
+    torch.manual_seed(3)
+    half = trained(model_with(True)).to(torch.bfloat16)
+    got = fs.validation_loss(half, [block()], 100)
+    assert got == pytest.approx(want, rel=0.05)
+
+
+def test_the_layer_trains_under_half_precision_autocast():
+    from chronos.chronos2.dataset import DatasetMode
+
+    model = trained(model_with(True))
+    batch = fs.ByLength([block()], 100, DatasetMode.VALIDATION, bias=True)
+    batch = batch._build_batch([0])
+    with torch.autocast("cpu", torch.bfloat16):
+        loss = fs.forward(model, batch, adapter.accepted_inputs()).loss
+    loss.backward()
+    grad = getattr(place_scale._model(model), delay_layer.MODULE).label.grad
+    assert grad.dtype == torch.float32
+    assert torch.isfinite(grad).all()
+    assert grad.any()
+
+
+def test_a_model_server_forecasts_with_the_layer(monkeypatch):
+    # A worker's groups reach the server with their days per step.
+    monkeypatch.setenv("DEVICE", "cpu")
+    monkeypatch.delenv(served.SERVER_ENV, raising=False)
+    groups = [
+        {**g, "step_days": 1}
+        for g in chronos_toy.served_groups()
+        if "past_covariates" in g
+    ]
+    levels = np.array([0.1, 0.5, 0.9])
+    with served.serve(chronos_toy.served_pipeline_with_delays):
+        pipeline = served.Pipeline(None, served.client())
+        got = pipeline.predict(groups, 16, levels)
+        bare = {k: v for k, v in groups[0].items() if k != "step_days"}
+        with pytest.raises(ValueError, match="delay"):
+            pipeline.predict([bare], 16, levels)
+    local = chronos_toy.served_pipeline_with_delays(None)
+    want = runtime._predict(local, groups, 16, levels)
+    plain = runtime._predict(
+        chronos_toy.served_pipeline(None), groups, 16, levels
+    )
+    for g, w, p in zip(got, want, plain, strict=True):
+        assert torch.equal(torch.as_tensor(g), torch.as_tensor(w))
+        assert not torch.equal(torch.as_tensor(g), torch.as_tensor(p))
