@@ -150,6 +150,7 @@ With no file, everything runs on this machine with the defaults.
 | `SCORE_HOSTS` | Hosts this machine may score for, as `name=host:CHECKOUT`; see [Score on a laptop](#score-on-a-laptop) | none |
 | `SCHEDULE_TARGETS` | What each tick runs | none |
 | `HOST_NAME` | This machine's name in manifests | `hostname -s` |
+| `DASHBOARD_NAME` | This machine's public dashboard, at `dashboard/<name>/` on the site | empty, at `dashboard/` |
 
 `python3 workflow/flowlib/localconfig.py KEY` prints one value, as the Taskfile and scripts read it.
 `python3 workflow/flowlib/machine.py device` prints the device.
@@ -743,11 +744,14 @@ Each build of a run's snapshot runs in a process of its own, logged in `<ROOT>/d
 A failed build keeps the last snapshot and marks it stale in its `build.json`.
 
 `task workflow:dashboard-publish` puts a public copy on the site, at [dashboard/](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/).
-It writes the copy where the run lives (`LOCAL=1`: here) with `dashboard.py --public`, copies it to `output/dashboard-public/`, checks it and uploads it as the asset of the `dashboard` release.
+It writes the copy where the run lives (`LOCAL=1`: here) with `dashboard.py --public`, copies it to `output/dashboard-public/`, checks it and uploads it to the `dashboard` release.
 The copy has no status, workflow or activity sections, and one simulation's detail stays on the live dashboard.
 To stay light it has each run's newest checkpoints, one German nowcast date a week and the rounds' simulations (`dashboard.publish` in `config.yaml`).
 The check (`flowlib.dashboard.publish`) fails on a machine's path, an email address, a token, a workflow log, a scheduler command or job ID, this machine's or the HPC's user and host names, a live-only section, a German nowcast date in the held-out half or the grid's test round.
-The Site workflow checks the copy again before it serves it.
+The Site workflow checks each copy again and leaves out one that fails.
+`DASHBOARD_NAME=<name>` in the `config/local.env` you publish from gives your copy its own page, `dashboard/<name>/`, so people training on different clusters each have one.
+Publishing needs `gh` signed in to an account that can write to the repository.
+The page shows the run as it was when last published: run the command again to update it, and the site picks it up at its next build, every 6 hours.
 `DRY_RUN=1` checks and packs the copy without uploading it.
 
 <details><summary>What the pages show and where their settings live</summary>

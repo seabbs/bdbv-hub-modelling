@@ -33,6 +33,9 @@ DEFAULTS = (
     ("ROOT", "$HOME/bdbv-rounds"),
     # An optional local file of one-line notes (off unless NOTIFY is set).
     ("MAILBOX", ""),
+    # The name of this machine's public dashboard, served at
+    # dashboard/<name>/ on the site (empty: at dashboard/).
+    ("DASHBOARD_NAME", ""),
     # The workflow's own settings.
     ("SCORE_CACHE", "$ROOT/scores"),
     # The folder simulation batches share their JAX compiles in (empty:

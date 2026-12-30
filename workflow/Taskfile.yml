@@ -432,7 +432,7 @@ tasks:
 
   dashboard-publish:
     dir: ..
-    desc: "Write the dashboard's public copy where the run lives (LOCAL=1: here), copy it here, check it for anything private or held out and upload it as the dashboard release's asset, which the site serves at dashboard/; DRY_RUN=1 checks and packs it but uploads nothing"
+    desc: "Write the dashboard's public copy where the run lives (LOCAL=1: here), copy it here, check it for anything private or held out and upload it to the dashboard release, which the site serves at dashboard/, or at dashboard/<DASHBOARD_NAME>/ where config/local.env sets one; DRY_RUN=1 checks and packs it but uploads nothing"
     cmds:
       - '{{if eq (.LOCAL | default "0") "1"}}CLUSTER= {{end}}python3 workflow/scripts/hpc.py publish{{if eq (.DRY_RUN | default "0") "1"}} --dry-run{{end}} {{.CLI_ARGS}}'
 

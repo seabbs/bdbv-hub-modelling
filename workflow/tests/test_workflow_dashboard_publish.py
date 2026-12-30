@@ -270,3 +270,50 @@ def test_a_dry_run_packs_but_uploads_nothing(tmp_path, monkeypatch):
     run = _publish_run([])
     assert hpc.publish_dashboard(run=run, repo="o/r", dry_run=True) == 0
     assert uploads == []
+
+
+def test_a_named_copy_is_uploaded_under_its_name(tmp_path, monkeypatch):
+    import hpc
+
+    uploads = []
+    monkeypatch.setattr(hpc, "PUBLIC", tmp_path / "public")
+    monkeypatch.setattr(
+        hpc.localconfig,
+        "read",
+        lambda: {"ROOT": "/mine", "DASHBOARD_NAME": "north"},
+    )
+    monkeypatch.setattr(hpc.publish, "archive", lambda _f, o: Path(o))
+    monkeypatch.setattr(
+        hpc.publish, "upload", lambda p, _r: uploads.append(p.name)
+    )
+    assert hpc.publish_dashboard(run=_publish_run([]), repo="o/r") == 0
+    assert uploads == ["dashboard-north.tar.gz"]
+
+
+def test_an_unnamed_copy_keeps_the_plain_asset():
+    assert publish.asset() == "dashboard.tar.gz"
+
+
+@pytest.mark.parametrize("name", ["North", "a/b", "..", "-x", "data", "sims"])
+def test_a_name_that_cannot_be_a_page_is_refused(name):
+    with pytest.raises(SystemExit, match="DASHBOARD_NAME"):
+        publish.asset(name)
+
+
+def test_the_site_serves_each_copy_that_passes_its_check(tmp_path):
+    assets, out = tmp_path / "assets", tmp_path / "site"
+    assets.mkdir()
+    for name, text in (("", "mine"), ("north", "theirs"), ("bad", "job_id")):
+        folder = _folder(tmp_path / f"copy{name}")
+        (folder / "index.html").write_text(text)
+        publish.archive(folder, assets / publish.asset(name))
+    (assets / "dashboard-broken.tar.gz").write_text("not a tar")
+    wrong = publish.unpack(assets, out)
+    assert (out / "index.html").read_text() == "mine"
+    assert (out / "north" / "index.html").read_text() == "theirs"
+    assert not (out / "bad").exists()
+    assert not (out / "broken").exists()
+    assert [w.split(":")[0] for w in wrong] == [
+        "dashboard-bad.tar.gz",
+        "dashboard-broken.tar.gz",
+    ]

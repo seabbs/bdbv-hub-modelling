@@ -7,10 +7,13 @@ with each run's newest checkpoints and the nowcast dates
 what in it may not go out: a path, an email address, a token, a log or
 job name, a live-only section, the grid's test round or a held-out
 nowcast date. `task workflow:dashboard-publish` copies it here, checks
-it and uploads it as the asset of the `dashboard` release, and the Site
-workflow checks it again and serves it at `dashboard/`.
+it and uploads it as an asset of the `dashboard` release, and the Site
+workflow checks it again and serves it at `dashboard/`, or at
+`dashboard/<name>/` where the machine sets `DASHBOARD_NAME`, so people
+training on different clusters each have a page (`asset`, `unpack`).
 
     publish.py check DIR [--forbid WORD ...] [--config FILE]
+    publish.py unpack ASSETS OUT [--config FILE]
 """
 
 from __future__ import annotations
@@ -18,18 +21,41 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 CHECKOUT = Path(__file__).parents[3]
 RELEASE = "dashboard"
-"""The release whose asset is the public copy."""
-ASSET = "dashboard.tar.gz"
-"""The public copy, packed, as the folder `dashboard/`."""
+"""The release whose assets are the public copies."""
+ASSET = re.compile(r"^dashboard(?:-(?P<name>[a-z0-9][a-z0-9-]*))?\.tar\.gz$")
+"""A packed public copy, the folder `dashboard/`, and its name if any."""
+TAKEN = ("data", "sims")
+"""The unnamed copy's own folders, which no name may be."""
+
+
+def asset(name: str = "") -> str:
+    """Return the asset of the copy called `name`; the unnamed if empty.
+
+    Raises
+    ------
+    SystemExit
+        If the name is not lower-case letters, digits and hyphens, or is
+        in `TAKEN`.
+    """
+    out = f"dashboard-{name}.tar.gz" if name else "dashboard.tar.gz"
+    if not ASSET.match(out) or name in TAKEN:
+        raise SystemExit(
+            f"DASHBOARD_NAME: {name!r} is not lower-case letters, digits "
+            f"and hyphens, or is one of {', '.join(TAKEN)}"
+        )
+    return out
+
 
 PRIVATE = [
     (
@@ -161,7 +187,7 @@ def upload(
     repo: str,
     run: Callable[..., Any] = subprocess.run,
 ) -> None:
-    """Upload `packed` as the `dashboard` release's asset, replacing it.
+    """Upload `packed` to the `dashboard` release, replacing its last copy.
 
     The release is made, as a pre-release, the first time.
     """
@@ -171,9 +197,9 @@ def upload(
         run(
             [
                 *gh, "create", RELEASE, "-R", repo, "--prerelease",
-                "--title", "Training dashboard",
-                "--notes", "The training dashboard's public copy, served "
-                "at dashboard/ on the site.",
+                "--title", "Training dashboards",
+                "--notes", "The training dashboards' public copies, served "
+                "under dashboard/ on the site.",
             ],
             check=True,
         )  # fmt: skip
@@ -211,16 +237,57 @@ def settings(
     return {"held_out": held_out, "test_round": test, "test_seeds": seeds}
 
 
+def unpack(assets: Path | str, out: Path | str, **checks: Any) -> list[str]:
+    """Unpack each copy in `assets` that passes `problems` under `out`.
+
+    The unnamed copy goes to `out` and a named one to `out/<name>`. One
+    that does not unpack or fails its check is left out, so it cannot
+    hold up the others or the site. Returns what was wrong, by asset.
+    """
+    out = Path(out)
+    wrong = []
+    for packed in sorted(Path(assets).glob("*.tar.gz")):
+        found = ASSET.match(packed.name)
+        if not found or found["name"] in TAKEN:
+            wrong.append(f"{packed.name}: not a dashboard's name")
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                with tarfile.open(packed) as tar:
+                    tar.extractall(tmp, filter="data")
+            except (tarfile.TarError, OSError) as e:
+                wrong.append(f"{packed.name}: does not unpack ({e})")
+                continue
+            copy = Path(tmp) / "dashboard"
+            if bad := problems(copy, **checks):
+                wrong += [f"{packed.name}: {line}" for line in bad]
+                continue
+            to = out / (found["name"] or "")
+            shutil.copytree(copy, to, dirs_exist_ok=True)
+    return wrong
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Check a public copy; 1, listing what may not go out, if any."""
+    """Check a public copy, or unpack the ones that pass.
+
+    `check` returns 1, listing what may not go out, if any. `unpack`
+    lists what it left out and returns 0.
+    """
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("what", choices=["check"])
+    p.add_argument("what", choices=["check", "unpack"])
     p.add_argument("folder", type=Path)
+    p.add_argument("out", type=Path, nargs="?")
     p.add_argument("--forbid", action="append", default=[], metavar="WORD")
     p.add_argument(
         "--config", type=Path, default=CHECKOUT / "workflow" / "config.yaml"
     )
     a = p.parse_args(argv)
+    if a.what == "unpack":
+        if a.out is None:
+            p.error("unpack needs OUT")
+        for line in unpack(a.folder, a.out, **settings(a.config)):
+            print(f"::error::left out {line}", file=sys.stderr)
+        return 0
     found = problems(a.folder, a.forbid, **settings(a.config))
     for line in found:
         print(f"::error::{line}", file=sys.stderr)
