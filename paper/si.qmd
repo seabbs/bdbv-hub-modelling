@@ -1541,7 +1541,7 @@ Ebola hub: the ablation's reported checkpoint against the synthetic reporting mo
 
 - We repeated the simulation fine-tune, real data alone and real data after the simulation fine-tune with the delay layer (Methods, *Delay layer*), for Chronos-3 tiny, mini and base.
 - Each run is otherwise the one without the layer: the same blocks, simulations, learning rates of the adapter and biases, passes and choice of the reported checkpoint.
-- The layer trains at a learning rate of DELAYRATE, falling linearly to zero with the others.
+- The layer trains at a learning rate of $10^{-4}$, falling linearly to zero with the others.
 - Results: @placeholder.
 
 ### Model size
