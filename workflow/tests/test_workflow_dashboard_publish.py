@@ -36,11 +36,29 @@ def test_the_public_page_leaves_out_the_live_only_parts(tmp_path):
         _machine(tmp_path / "public"), public=True, snakemake_logs=logs
     )
     html = page.build(ctx)
-    for part in ("status", "workflow", "mailbox"):
+    for part in ("workflow", "mailbox"):
         assert f"id={part}" not in html
     assert "slots n250 published" not in html
     assert "id=nowcasts" in html
     assert "Snapshot of" in html
+
+
+def test_the_public_status_has_no_log_text_or_trainer_details(tmp_path):
+    log = "/home/someone/site-packages/x.py: UserWarning"
+    pages = {}
+    for name, public in (("live", False), ("public", True)):
+        ctx = _machine(tmp_path / name)
+        with (tmp_path / name / "run/train/n250.log").open("a") as f:
+            f.write(log + "\n")
+        pages[name] = page.sections(dataclasses.replace(ctx, public=public))[
+            "status"
+        ]
+    assert "/home/someone" in pages["live"]
+    assert "Trainer status" in pages["live"]
+    assert "/home/someone" not in pages["public"]
+    assert "Trainer status" not in pages["public"]
+    for tile in ("Step", "Next checkpoint", "Last log line"):
+        assert tile in pages["public"]
 
 
 def test_every_keeps_one_nowcast_date_in_every(tmp_path):
@@ -122,7 +140,6 @@ def _folder(tmp_path, text="<p>fine</p>"):
         "/gpfs/data",
         "write to someone@example.org",
         "2026-12-20T162848.770493.snakemake.log",
-        "<details class=sec id=status open>",
         "<details class=sec id=workflow open>",
         "sbatch --job-name x",
         "SLURM_JOB_ID=123",
