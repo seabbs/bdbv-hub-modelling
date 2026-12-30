@@ -19,7 +19,7 @@ Each workflow, when it runs and what it writes:
 | Fit candidates | `fit-candidates.yml` | Called by Submit to the BDBV hub | Forecasts from and checks each fitted candidate of the submission's fallback chain. |
 | Submit to the BDBV hub | `submit.yml` | On the round's schedule and on dispatch | Checks the week's forecast and opens or updates the pull request to the hub; records each round on the `submission-ledger` branch and its release. |
 | Round assets | `round-assets.yml` | On dispatch | Attaches Submit runs' files (candidates, checks, provenance, inputs) to their rounds' releases. |
-| Clean up after a PR | `pr-closed.yml` | When a pull request closes or merges | Cancels its runs, deletes its caches and main's superseded ones, and removes its site preview. |
+| Clean up after a PR | `pr-closed.yml` | When a pull request closes or merges | Cancels its runs, deletes its caches and main's superseded ones, and removes the site previews of closed pull requests. |
 
 ## Where the fit store lives
 
