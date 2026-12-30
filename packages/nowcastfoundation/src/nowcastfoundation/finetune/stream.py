@@ -1412,7 +1412,7 @@ def block_days(blocks: list[dict[str, Any]]) -> np.ndarray:
     out = []
     for b in blocks:
         n = int(b["n_targets"])
-        step = ft.DAYS_PER_STEP[b.get("source", "daily")]
+        step = ft.DAYS_PER_STEP[b["source"]]
         cells = np.asarray(b["context"])[n:]
         out.append(delay_layer.row_days(cells, n, step))
     return np.concatenate(out)

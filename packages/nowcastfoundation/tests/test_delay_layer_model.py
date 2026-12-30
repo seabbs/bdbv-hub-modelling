@@ -12,6 +12,7 @@ from chronos_toy import tiny_model, toy_block  # noqa: E402
 from peft import get_peft_model  # noqa: E402
 
 from nowcastfoundation import (  # noqa: E402
+    checkpoints,
     delay_layer,
     forecaster,
     place_scale,
@@ -105,6 +106,34 @@ def test_training_and_forecasts_give_a_lag_one_delay(source, step):
     )
 
 
+def test_a_reporting_triangle_is_forecast_with_the_layer(monkeypatch):
+    pd = pytest.importorskip("pandas")
+    pipeline = chronos_toy.served_pipeline_with_delays(None)
+    monkeypatch.setattr(checkpoints, "_pipeline", lambda _: pipeline)
+    counts = np.arange(1.0, 121.0).reshape(40, 3)
+    t, d = np.indices(counts.shape)
+    counts[t + d > 39] = np.nan
+    weeks = pd.date_range("2026-01-03", periods=40, freq="7D")
+    out = checkpoints.forecast_triangle(
+        pd.DataFrame(counts, index=weeks), horizon=2, model=None
+    )
+    assert np.isfinite(out["value"]).all()
+    # Rows with no dates have no known days per step.
+    with pytest.raises(ValueError, match="delay"):
+        checkpoints.forecast_triangle(
+            pd.DataFrame(counts), horizon=2, model=None
+        )
+
+
+def test_quantiles_kept_for_days_and_weeks_are_apart():
+    (group, *_) = chronos_toy.served_groups()
+    day, week = (
+        forecaster.group_key({**group, "step_days": k}, 16) for k in (1, 7)
+    )
+    assert day != week
+    assert day == forecaster.group_key(group, 16)
+
+
 def test_a_forecast_group_without_its_step_has_no_delays():
     group = {"target": np.ones((1, 4)), "past_covariates": {}, "places": ["a"]}
     assert runtime._group_days(group) is None
@@ -165,13 +194,9 @@ def test_the_settings_name_the_layer_only_when_it_trains():
     assert delay_layer.settings(None) == {}
     assert delay_layer.settings(1e-4)["delay_layer"]["learning_rate"] == 1e-4
     update = adapter.Update()
-    assert adapter.lora_settings(True, update) == adapter.lora_settings(
-        True, update, delay=False
-    )
-    assert (
-        delay_layer.MODULE
-        in (adapter.lora_settings(True, update, delay=True)["modules_to_save"])
-    )
+    for delay in (False, True):
+        saved = adapter.lora_settings(True, update, delay=delay)
+        assert (delay_layer.MODULE in saved["modules_to_save"]) == delay
 
 
 def test_the_layer_trains_only_with_the_series_bias():

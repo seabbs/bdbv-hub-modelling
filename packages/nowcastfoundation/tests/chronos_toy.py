@@ -73,6 +73,7 @@ def toy_block(seed: int = 0) -> dict:
         "n_covariates": N_PLACES * LAG,
         "n_future_covariates": N_PLACES * LAG,
         "prediction_length": H,
+        "source": "daily",
     }
 
 

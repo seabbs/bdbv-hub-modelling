@@ -71,7 +71,8 @@ def block(places: int, lags: int, days: int, seed: int) -> Any:
     final = rng.poisson(5.0, (places, n)).astype(float)
     partial = np.repeat(final[:, :, None], lags, axis=2) * 0.7
     tri = fc.HubTriangle(dates, final, partial, last=days - 1)
-    return fc.layout_block(tri, "ragged", places_of(places), days)
+    group = fc.layout_block(tri, "ragged", places_of(places), days)
+    return {**group, "step_days": 1}
 
 
 def rows_of(group: Any) -> int:

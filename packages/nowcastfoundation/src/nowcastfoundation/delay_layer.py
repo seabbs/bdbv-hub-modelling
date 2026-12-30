@@ -48,8 +48,9 @@ FEATURES: Final = 6
 def lag_days(cells: np.ndarray, step: int) -> np.ndarray:
     """Return each lag series' delay in days, NaN for one with no value.
 
-    The cut-off's release is always kept, so lag `d` is known up to `d`
-    steps before the last one any lag is known at. `cells` is a block's
+    The cut-off's release is always kept and gives a count for every step
+    it covers, 0 for none, so lag 0 is known at the cut-off and lag `d` up
+    to `d` steps before it. `cells` is a block's
     lag series, `[lags, steps]`, and `step` the days per step.
     """
     known = ~np.isnan(np.asarray(cells, dtype=float))
@@ -57,7 +58,7 @@ def lag_days(cells: np.ndarray, step: int) -> np.ndarray:
         return np.full(len(known), np.nan)
     back = known[:, ::-1].argmax(axis=1).astype(float)
     back[~known.any(axis=1)] = np.nan
-    return (back - np.nanmin(back)) * step
+    return np.asarray((back - np.nanmin(back)) * step)
 
 
 def features(days: Any) -> Any:

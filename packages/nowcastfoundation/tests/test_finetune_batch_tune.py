@@ -111,6 +111,14 @@ def test_the_rates_follow_the_realised_batch():
     assert args.batch_size == 1024
     assert args.learning_rate == pytest.approx(2e-5)
     assert args.bias_lr == pytest.approx(2e-3)
+    args = SimpleNamespace(
+        batch_size="auto", learning_rate=1e-5, bias_lr=1e-3, delay_lr=1e-4
+    )
+    batchtune.realise(args, 1024)
+    assert args.delay_lr == pytest.approx(2e-4)
+    args.delay_lr = None
+    batchtune.realise(args, 1024)
+    assert args.delay_lr is None
 
 
 def test_timing_skips_the_warm_up_and_counts_series_a_second():
