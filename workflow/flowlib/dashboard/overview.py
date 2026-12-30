@@ -102,6 +102,10 @@ SCORES = {
 
 MISSING = {
     "validation": "no random walk nowcast on the validation simulations yet",
+    **{
+        f"germany:{level}:daily": "no finished unit's daily counts yet"
+        for level in ("national", "age", "states")
+    },
 }
 """Why a group has no values where its tables do not give them."""
 

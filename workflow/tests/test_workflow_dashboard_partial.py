@@ -540,3 +540,45 @@ def test_a_german_unit_is_scored_on_both_scales(tmp_path, monkeypatch):
     got = partial._german_scores(tmp_path, "n1", None)
     assert got["wis"].iloc[0] == 10.0
     assert np.isclose(got["log_wis"].iloc[0], np.log(21 / 11))
+
+
+def _unit_rows(target, value):
+    """Return one day's forecast of view `target`: `value` for a truth of 10."""
+    import pandas as pd
+
+    from nowcastgermany import evaluation as de
+
+    levels = sorted({*de.QUANTILE_LEVELS, *de.OUTER_LEVELS})
+    return pd.DataFrame(
+        {
+            "model": "foundation",
+            "target": target,
+            "origin": "2021-12-01",
+            "location": "DE",
+            "target_end_date": "2021-12-01",
+            "horizon": 0,
+            "quantile": levels,
+            "value": value,
+            "truth": 10.0,
+            "truth_vintage": "2022-01-10",
+        }
+    )
+
+
+def test_a_german_unit_s_two_views_are_scored_and_kept_apart(tmp_path):
+    # Read from the unit's own file, scored, then read back as kept.
+    import pandas as pd
+
+    unit, kept = tmp_path / "n1", tmp_path / "kept"
+    unit.mkdir()
+    pd.concat([_unit_rows("7day", 70.0), _unit_rows("daily", 13.0)]).to_csv(
+        unit / "2021-12-01.csv.gz", index=False
+    )
+    for _ in range(2):
+        partial._GERMAN.clear()
+        got = {
+            t: partial._german_scores(unit, "n1", kept, t)["wis"].iloc[0]
+            for t in ("7day", "daily")
+        }
+        assert got == pytest.approx({"7day": 60.0, "daily": 3.0})
+    assert len(list(kept.iterdir())) == 2
