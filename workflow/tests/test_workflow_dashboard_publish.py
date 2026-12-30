@@ -41,10 +41,11 @@ def test_the_public_page_leaves_out_the_live_only_parts(tmp_path):
     assert "slots n250 published" not in html
     assert "id=nowcasts" in html
     assert "Snapshot of" in html
+    assert "class=bt" in html
 
 
 def test_the_public_status_has_no_log_text_or_trainer_details(tmp_path):
-    log = "/home/someone/site-packages/x.py: UserWarning"
+    log = "2026-11-16 16:59:00 [INFO] reading /home/someone/runs"
     pages = {}
     for name, public in (("live", False), ("public", True)):
         ctx = _machine(tmp_path / name)

@@ -650,8 +650,14 @@ def checkpoint_timings(
     )
 
 
-def status_tiles(st: Status, live: Run) -> tuple[str, str]:
-    """Return the status tiles and the sticky bar's step and next checkpoint."""
+def status_tiles(
+    st: Status, live: Run, public: bool = False
+) -> tuple[str, str]:
+    """Return the status tiles and the sticky bar's step and next checkpoint.
+
+    The `public` copy's leave out the last log line's text, which can
+    name a path.
+    """
     now = datetime.now().timestamp()
     folder = live.folder
     trained = st.trained
@@ -750,7 +756,7 @@ def status_tiles(st: Status, live: Run) -> tuple[str, str]:
             {
                 "stale": stale or None,
                 "age_s": age,
-                "line": last_text[:80],
+                "line": None if public else last_text[:80],
             },
             " bad" if stale else "",
         ),
@@ -1827,10 +1833,10 @@ def run_status(ctx: Context, run: Run) -> tuple[Status, str, str]:
 
     The block is the run's label, its tiles (ETAs included), what it is
     doing now, its throughput, its checkpoint table and its trainer's
-    status.
+    status, which the public copy leaves out.
     """
     st = live_status(run, ctx.log(run), run_sizes(ctx.prefixes, ctx.outbreaks))
-    tiles, bar = status_tiles(st, run)
+    tiles, bar = status_tiles(st, run, ctx.public)
     folder = run.folder
     status = (
         logs.CACHE.get(folder / "train/stream-status.json") or {}
@@ -1846,16 +1852,18 @@ def run_status(ctx: Context, run: Run) -> tuple[Status, str, str]:
         "block_views": views,
         "updates_every_s": None if ctx.once else 60,
     }
+    # The trainer's status, views and sources: folded, as the tiles say
+    # where the run is.
+    details = (
+        "<details class=about>"
+        f"<summary class=mut>Trainer status</summary>{kv.box(about)}"
+        "</details>"
+    )
     block = (
         # Titled with its run, so runs training at once are told apart.
         f"<h3><b>{html.escape(run.label)}</b></h3>"
         f"<div class=tiles>{tiles}</div>{chunk_status(st)}{now}{tput}"
-        f"{timings}"
-        # The trainer's status, views and sources: folded, as the tiles
-        # say where the run is.
-        "<details class=about>"
-        f"<summary class=mut>Trainer status</summary>{kv.box(about)}"
-        "</details>"
+        f"{timings}{'' if ctx.public else details}"
     )
     return st, block, bar
 
@@ -1967,19 +1975,18 @@ def _parts(ctx: Context) -> tuple[str, str, str, list]:
         parts.append(("mailbox", "Recent activity", mail, True))
     tables = tables_section(ctx, info)
     parts.append(("tables", "Tables", tables, False))
-    bar = f"{bar} <span class=mut>{datetime.now():%H:%M:%S}</span>"
     if ctx.public:
         parts = [p for p in parts if p[0] not in LIVE_ONLY]
-        bar = (
-            f"<span class=mut>Snapshot of {datetime.now():%Y-%m-%d %H:%M}"
-            "</span>"
-        )
+        stamp = f"Snapshot of {datetime.now():%Y-%m-%d %H:%M}"
+    else:
+        stamp = f"{datetime.now():%H:%M:%S}"
+    bar = f"{bar} <span class=mut>{stamp}</span>"
     return name, bar, selector_data(ctx, builts, sizes), parts
 
 
-LIVE_ONLY = ("status", "workflow", "mailbox")
-"""Sections only the live dashboard shows: the trainers' status and the
-workflow's jobs, and the notes file's lines."""
+LIVE_ONLY = ("workflow", "mailbox")
+"""Sections only the live dashboard shows: the workflow's jobs and the
+notes file's lines."""
 
 
 NAV = {
