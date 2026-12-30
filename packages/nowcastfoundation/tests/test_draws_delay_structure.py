@@ -151,10 +151,10 @@ def test_delay_counts_slopes_take_either_sign(grid, sims):
         assert abs(_share(sims, "delay_counts", level) - want) < 0.05
 
 
-def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
+def test_bursts_are_rare_short_and_cluster_in_a_few_strata(grid, sims):
     with_bursts = [(d, v) for d, v in sims if d["bursts"] == "yes"]
     assert abs(len(with_bursts) / len(sims) - 0.05) < 0.02
-    one = 0
+    one = again = 0
     for d, v in sims:
         n = len(v["burst_strata"])
         for key in ("burst_days", "burst_keep"):
@@ -168,8 +168,12 @@ def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
         assert all((s - 1) // n_a + 1 not in quiet for s in v["burst_strata"])
         assert all(1 <= k <= 7 for k in v["burst_keep"])
         assert all(k >= 2 for k in v["burst_days"])
-        one += n == 1
-    assert one / len(with_bursts) > 0.6
+        strata = set(v["burst_strata"])
+        one += len(strata) == 1
+        again += n > len(strata)
+    # Mostly one stratum, and often more than one burst in it.
+    assert one / len(with_bursts) > 0.5
+    assert again / len(with_bursts) > 0.5
     # The first report over the final count: about 1.5 to 7 (5-95%), as
     # the bursts' builder samples it.
     with handlers.seed(rng_seed=1):

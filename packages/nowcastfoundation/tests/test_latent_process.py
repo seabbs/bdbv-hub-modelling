@@ -51,11 +51,8 @@ def _structure(design: dict[str, Any], rng: Any) -> dict[str, Any]:
     The batch uses a `gt_mean` and `gt_cv` in the values as given, so the
     generation time is known to the test.
     """
-    return {
-        **draws.draw_structure(GRID, design, rng),
-        "gt_mean": draws.draw_setting(GRID, "gt_mean", rng),
-        "gt_cv": draws.draw_setting(GRID, "gt_cv", rng),
-    }
+    gt = {k: draws.draw_setting(GRID, k, rng) for k in ("gt_mean", "gt_cv")}
+    return {**draws.draw_structure(GRID, design, rng), **gt}
 
 
 def _n_days(values: dict[str, Any]) -> int:

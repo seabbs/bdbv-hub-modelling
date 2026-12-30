@@ -46,7 +46,7 @@ def grid():
 def designs(grid):
     return [
         draws.draw_design(grid, np.random.default_rng(s), weeks=8)
-        for s in range(N)
+        for s in range(10_000, 10_000 + N)
     ]
 
 

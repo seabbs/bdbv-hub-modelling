@@ -35,6 +35,7 @@ def test_one_menu_for_every_process() -> None:
         "ascertainment",
         "incubation",
         "delay",
+        "quality",
     }
 
 
