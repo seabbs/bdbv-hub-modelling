@@ -389,9 +389,9 @@ def test_the_learned_biases_are_given_each_row_s_place():
     given = []
     real = series_bias.assigned
 
-    def record(m, rows):
+    def record(m, rows, *days):
         given.append(rows)
-        return real(m, rows)
+        return real(m, rows, *days)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(series_bias, "assigned", record)
