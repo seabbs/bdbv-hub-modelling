@@ -41,6 +41,7 @@ from .effects import ReferenceFrame, weekday_profile
 from .expectation import ReportingExpectation
 from .observation import OBSERVATION, nb1_scale
 from .parameters import reporting_delay_parameters
+from .quality import ReportingQuality, burst_days, reporting_quality
 from .revisions import OverReportingBursts, Revisions, withdrawal_rates
 
 __all__ = [
@@ -162,8 +163,27 @@ def reporting_model(
         max_delay=D,
     )
     v.update(observed.values)
+    quality = None
+    if revising(design) or design.get("bursts", "none") != "none":
+        quality = sim.component(
+            "quality",
+            design,
+            "quality",
+            v,
+            grid=grid,
+            design=design,
+            frame=frame,
+        )
+    if quality is not None:
+        v.update(quality.values)
     bursts = sim.component(
-        "bursts", design, "bursts", v, grid=grid, frame=frame
+        "bursts",
+        design,
+        "bursts",
+        v,
+        grid=grid,
+        frame=frame,
+        quality=quality,
     )
     if bursts is not None:
         v.update(bursts.values)
@@ -178,6 +198,7 @@ def reporting_model(
         design=design,
         frame=frame,
         reports=expected.reports,
+        quality=quality,
     )
     if revisions is not None:
         v.update(revisions.values)
@@ -425,19 +446,33 @@ def over_reporting_bursts(
     *,
     grid: Mapping[str, Any],
     frame: ReferenceFrame,
+    quality: ReportingQuality | None = None,
 ) -> OverReportingBursts | None:
     """Build the drawn bursts, sampling their places and sizes.
 
     Which strata burst, how often, for how many days and how long the
     excess stands are design-time draws; each burst's place and size
-    (`burst_at`, `burst_mult`) are sampled. None if no stratum bursts.
+    (`burst_at`, `burst_mult`) are sampled. Where the reporting quality
+    changes, a burst's place is where its draw (`burst_rank`, as
+    `burst_at`) falls in its stratum's level (`quality.burst_days`). None
+    if no stratum bursts.
     """
     n = len(np.atleast_1d(values.get("burst_strata") or []))
     if not n:
         return None
     p = Parameters(grid)
+    if quality is None:
+        at = p("burst_at", n).tolist()
+    else:
+        rank = p("burst_at", n, site="burst_rank")
+        at = p.record(
+            "burst_at",
+            burst_days(
+                quality.level, values["burst_strata"], rank, frame.observed
+            ),
+        )
     v = {
-        "burst_at": p("burst_at", n).tolist(),
+        "burst_at": at,
         "burst_mult": p("burst_mult", n).tolist(),
     }
     bursts = OverReportingBursts(
@@ -467,6 +502,7 @@ def report_revisions(
     design: Mapping[str, Any],
     frame: ReferenceFrame,
     reports: ArrayLike | None,
+    quality: ReportingQuality | None = None,
 ) -> Revisions | None:
     """Build the revisions, sampling their parameters; None if none.
 
@@ -476,8 +512,9 @@ def report_revisions(
     (`withdraw_share`, `revise_move`, `revise_keep`; shared, pooled or
     independent as the design's `reporting_strata` level builds them,
     `components.strata`) and the withdrawal segment's
-    place and span (`withdraw_at`, `withdraw_span`, one for all strata
-    unless each reports on its own) are sampled.
+    place and span (`withdraw_at`, `withdraw_span`, one for all strata if
+    they share their settings, else each its own) are sampled. With
+    `correction_release` `cleans`, so is each clean's day (`clean_at`).
     """
     if not revising(design):
         return None
@@ -502,7 +539,7 @@ def report_revisions(
         "revise_move": strata("revise_move", probability=True),
         "revise_keep": strata("revise_keep"),
     }
-    n_seg = n_s if rep == "independent" else 1
+    n_seg = 1 if rep == "shared" else n_s
     for key in ("withdraw_at", "withdraw_span"):
         x = np.atleast_1d(p(key, n_seg, site=f"{key}_segment"))
         v[key] = p.record(key, np.broadcast_to(x, (n_s,)).tolist())
@@ -512,6 +549,11 @@ def report_revisions(
             frame, v["withdraw_share"], v["withdraw_at"], v["withdraw_span"]
         )
     move = v["revise_move"] if design["revisions"] == "yes" else 0.0
+    cleans = None
+    n_cleans = int(values.get("n_cleans") or 0)
+    if n_cleans:
+        v["clean_at"] = p("clean_at", n_cleans).tolist()
+        cleans = _clean_days(v["clean_at"], frame, reports)
     revisions = Revisions(
         name,
         over,
@@ -519,12 +561,40 @@ def report_revisions(
         v["revise_keep"],
         frame.observed,
         reports=reports,
+        level=None if quality is None else quality.level,
+        cleans=cleans,
     )
     revisions.values = v
     return revisions
 
 
-REPORTING_SLOTS: Final = ("expectation", "observation", "bursts", "revisions")
+def _clean_days(
+    at: list[float], frame: ReferenceFrame, reports: ArrayLike | None
+) -> np.ndarray:
+    """Return 1 on each stratum's days of a clean, `(G, T)`.
+
+    A clean is on the same day in every stratum, `at` of the way through
+    the observed days, or the stratum's next report day.
+    """
+    G, T = len(frame.place), len(frame.dates)
+    on = np.ones((G, T)) if reports is None else np.asarray(reports)
+    out = np.zeros((G, T))
+    for a in at:
+        day = int(np.round(a * (frame.observed - 1)))
+        for g in range(G):
+            days = np.flatnonzero(on[g, day : frame.observed] > 0)
+            if len(days):
+                out[g, day + days[0]] = 1
+    return out
+
+
+REPORTING_SLOTS: Final = (
+    "expectation",
+    "observation",
+    "quality",
+    "bursts",
+    "revisions",
+)
 """The slots `reporting_model` asks its simulator for."""
 
 REPORTING: ModelParts = (
@@ -532,6 +602,7 @@ REPORTING: ModelParts = (
     .add("reporting_delay", Fixed(reporting_delay_parameters))
     .add("expectation", Fixed(reporting_expectation))
     .add("observation", OBSERVATION)
+    .add("quality", Fixed(reporting_quality))
     .add("bursts", BURSTS)
     .add("revisions", Fixed(report_revisions))
     .build(("reporting_delay", *REPORTING_SLOTS))

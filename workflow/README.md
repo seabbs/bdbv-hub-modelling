@@ -403,7 +403,7 @@ Its concept DOI is `code_doi` in `workflow/zenodo.yaml` and in `CITATION.cff`.
 Round r is `batches` batches of `batch` outbreaks, with seeds from 30000 + 100 r.
 Each outbreak draws its design and every discrete setting independently from the grid (`packages/nowcastfoundation/config/finetune/grid.yaml`) with numpy, and has one observation draw.
 The simulator is `nowcastfoundation.simulator`, which runs each outbreak as one numpyro model built from PyRenew components (`nowcastrenewal.simulation.outbreak`), each sampling its continuous parameters from the grid's distributions as numpyro sites.
-Rounds 69 to 92 are the simulator's version 2 (`SIMULATOR_VERSION`).
+Rounds 81 to 92 are the simulator's version 3 (`SIMULATOR_VERSION`).
 Outputs are in `<ROOT>/rounds/r<N>/`.
 
 <details><summary>Rules</summary>

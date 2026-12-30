@@ -110,7 +110,7 @@ synthetic:
   examples:
     # TO RE-PICK once round 82 is simulated: these are round 58's picks
     # moved to the same batch and simulation in round 82 (simulator
-    # version 2), so their labels are not yet true of them.
+    # version 3), so their labels are not yet true of them.
     round: 82
     main: 38239-0012
     picks:

@@ -283,7 +283,7 @@ def draw_design(
     }
 
 
-PROCESSES: Final = ("rt", "ascertainment", "incubation", "delay")
+PROCESSES: Final = ("rt", "ascertainment", "incubation", "delay", "quality")
 """The processes that change over time by the shared menu
 (`components.temporal`)."""
 
@@ -292,6 +292,7 @@ DESIGN_KEY: Final = {
     "ascertainment": "ascertainment_change",
     "incubation": "incubation_change",
     "delay": "delay_change",
+    "quality": "quality_change",
 }
 """Each process's design key: its components joined by `+`, or
 `"static"`."""
@@ -625,4 +626,10 @@ def draw_structure(
     if design.get("ascertainment_counts", "none") in ("none", "shared"):
         asc_sign[:] = asc_sign[0]
     v["asc_counts_sign"] = [int(e) for e in asc_sign]
+    # How the chance of a correction changes over time (`temporal`,
+    # quality) and how many releases clean the data
+    # (`correction_release`), last so the draws above are unchanged.
+    v.update(_change_structure(grid, design, "quality", n_s, rng))
+    cleans = design.get("correction_release", "own") == "cleans"
+    v["n_cleans"] = int(dc("cleans")) if cleans else 0
     return v

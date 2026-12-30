@@ -176,7 +176,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Key references: [@abbottepinowcast; @lison2024; @Park2024; @abbottprimarycensored].
 
 - **Changes over time.**
-  - R(t), ascertainment, the infection-to-reference delay and the reporting delay change over time in the same way, from one implementation with scales of their own.
+  - R(t), ascertainment, the infection-to-reference delay, the reporting delay and the chance of a correction change over time in the same way, from one implementation with scales of their own.
   - Each draws from one menu of four components: a trend over the series, smooth variation, steps on random days and a periodic term.
   - Smooth variation is an AR(1) on knots a week apart, with a time scale of about 2 to 9 weeks (5% to 95%), read linearly between the knots and through a Gaussian kernel with a standard deviation of 5 days.
   - The knots fall on a drawn weekday, so the variation moves a little every day and bends on no fixed weekday.
@@ -184,6 +184,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Each component is on or off independently with its own chance (@tbl-sim-temporal), so a process can be fixed, vary smoothly, step while it varies smoothly, or combine any of them.
   - A process is fixed when no component is on, and the shares of all the combinations sum to one.
   - Strata share a process's pattern in 57% of simulations, mix it with a pattern of their own in 29% and follow their own in 14%, and the strata can share the pattern for part of the series and then diverge, or the reverse.
+    For the chance of a correction the three are equally likely and there is no switch.
   - R(t) differs in three ways.
     Its trend is the slow fall in R(t) we draw outside endemic settings, its steps are the shifts in R(t), some of which react to effective R and so are applied in the renewal, and its periodic changes are the oscillating path, so it has no periodic component.
     Its places relate through the place structure of layer 5, which adds lagged and nested places to shared, related and independent ones.
@@ -196,6 +197,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 | Ascertainment | 10% | 25% | 8% | 8% | 57% | 2% |
 | Infection-to-reference delay | 10% | 15% | 5% | 5% | 69% | 0.8% |
 | Reporting delay (and 10% slowdown) | 15% | 35% | 10% | 10% | 40% | 3.5% |
+| Chance of a correction | 15% | 50% | 30% | 5% | 28% | 15% |
 
 : Chance of each component of change over time by process. Components are on independently, so the share fixed is the product of one less each chance. {#tbl-sim-temporal}
 
@@ -277,7 +279,13 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - The segment's length is a share of the observed dates drawn from a Beta(1, 0.35) distribution, with median 86%, over 90% in 45% of simulations and under 20% in 1 in 13.
   - The share withdrawn is drawn from a Beta(0.5, 12) distribution, with median 1.9% and above 30% in about 1 in 250 strata.
   - Most German states and age groups withdraw a few percent of their first reports over the development period (median 1.6%), as do the BDBV data (0.5% to 2.5% in the main provinces), but Bremen withdrew 22% to 51% each week for five weeks.
-  - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
+  - In 5% of simulations there are short over-reporting bursts, in one stratum or a few and often more than one in each. A burst first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
+  - The chance of a correction changes over calendar time by the shared menu (*Changes over time*) and is fixed in 28% of simulations.
+  - Withdrawals, revisions and bursts follow this one change together, so a system that has had many corrections lately is more likely to have more.
+  - Strata share this change, mix it with their own or each follow their own, in a third of simulations each.
+  - The segment of withdrawals is the same for every stratum where strata share their reporting settings, and otherwise each stratum's own.
+  - In a fifth of simulations corrections come in cleans, one or more releases that each correct every past day in every stratum at once, as the Ebola release of 15 November 2026 did.
+  - The mixture covers systems whose places are corrected on their own, as the German states are, systems corrected everywhere at once, as the Ebola provinces were, and systems between them or with no corrections.
   - Some cases are filed under a nearby reference day and moved later.
   - Corrections come on the system's next report day and can fall after the maximum reporting delay.
   - The target is still the count as reported $T$ days after the reference date (*Loss*), and a lagged series can then fall from one delay to the next.

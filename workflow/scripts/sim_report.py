@@ -973,6 +973,8 @@ LAYERS = [
             "report_dow",
             "revisions",
             "withdrawals",
+            "correction_release",
+            "quality_change",
             "shocks",
             "bursts",
         ],
@@ -991,6 +993,7 @@ LAYERS = [
             "place_rt",
             "delay_change_strata",
             "ascertainment_change_strata",
+            "quality_change_strata",
         ],
     ),
 ]

@@ -33,6 +33,7 @@ DESIGN_KEY = {
     "ascertainment": "ascertainment_change",
     "incubation": "incubation_change",
     "delay": "delay_change",
+    "quality": "quality_change",
 }
 
 
@@ -71,7 +72,7 @@ def test_the_shares_of_every_combination_sum_to_one(grid) -> None:
 
 
 def test_drawn_combinations_follow_the_documented_shares(grid, designs) -> None:
-    for process in ("ascertainment", "incubation", "delay"):
+    for process in ("ascertainment", "incubation", "delay", "quality"):
         shares = draws.temporal_shares(grid, process)
         seen = [d[DESIGN_KEY[process]] for d in designs]
         for combo, p in shares.items():
@@ -106,7 +107,7 @@ def test_steps_are_rare(grid) -> None:
 
 
 def test_each_process_draws_how_its_strata_relate(designs) -> None:
-    for process in ("ascertainment", "incubation", "delay"):
+    for process in ("ascertainment", "incubation", "delay", "quality"):
         key = f"{DESIGN_KEY[process]}_strata"
         levels = {d[key] for d in designs}
         assert levels == {"shared", "related", "independent"}

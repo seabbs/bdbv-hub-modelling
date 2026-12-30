@@ -16,7 +16,7 @@ RETIRED = CONFIG["retired_rounds"]
 
 def test_the_grid_has_rounds_81_to_92():
     # Ten training rounds for 8,000 simulations, of the simulator's
-    # version 2.
+    # version 3.
     assert TABLE["rounds"] == [82, 83, 84, 85, 87, 88, 89, 90, 91, 92]
     assert grids.owner(92, TABLE) == grids.GRID
     assert TABLE["validation_round"] == 81

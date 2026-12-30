@@ -11,18 +11,22 @@ $r$ may be revised:
   first day), are moved back $k_g$ days later.
 
 A correction is released on the first report day at least $k_g$ days
-later (`report_days`), so it keeps the system's report days. A
-correction with no report day left falls on the last day, so the counts
-as of the last day are the unrevised ones. Corrections are not bound by
-the delay window: one may land past the longest delay, $D$, and is
-mostly negative, as real corrections often are.
+later (`report_days`), so it keeps the system's report days. In a system
+that corrects in cleans (`cleans`), a correction waits for the next one
+instead, so one release corrects many past days at once; after the last
+clean each correction again comes $k_g$ days later. A correction with no
+report day left falls on the last day, so the counts as of the last day
+are the unrevised ones. Corrections are not bound by the delay window:
+one may land past the longest delay, $D$, and is mostly negative, as real
+corrections often are.
 
 The error rate is over-reporting that is withdrawn (`withdrawal_rates`):
 a share $w_g$ of the first reports of stratum $g$ in error over a segment
 of its reference days, so $o_{g,t} = w_g / (1 - w_g)$ there and 0
 elsewhere. The segment starts at a drawn share of the way through and
 lasts a drawn number of days, so it is tied to no weekday; a segment
-longer than the series runs to its end.
+longer than the series runs to its end. The reports made on day $r$ are
+in error, or moved, `level[g, r]` times as often (`quality`).
 
 Over-reporting bursts (`OverReportingBursts`) are short and large: for a
 few reference days in one stratum, the first report is $m$ times the
@@ -54,6 +58,9 @@ from jax.typing import ArrayLike
 from pyrenew.metaclass import RandomVariable
 
 __all__ = ["OverReportingBursts", "Revisions", "revise", "withdrawal_rates"]
+
+MOST_MOVED = 0.9
+"""The largest share of a day's reports filed under a nearby day."""
 
 
 def withdrawal_rates(frame: Any, share: Any, at: Any, span: Any) -> np.ndarray:
@@ -101,6 +108,7 @@ def revise(
     n_days: int | None = None,
     bursts: ArrayLike | None = None,
     reports: ArrayLike | None = None,
+    cleans: ArrayLike | None = None,
 ) -> Array:
     """Return the revised counts by reference and report day.
 
@@ -125,6 +133,10 @@ def revise(
         1 on report days, by stratum and report day from the first
         reference day, at least `n_days` long (`effects.report_days`);
         every day if None. A correction waits for the next report day.
+    cleans : array_like, optional
+        1 on the days of a clean, by stratum and day, at least `n_days`
+        long. A correction waits for the next clean after its report,
+        while there is one.
 
     Returns
     -------
@@ -142,6 +154,10 @@ def revise(
     later = jnp.minimum(r + k[:, None, None], last)
     if reports is not None:
         later = _next_report_day(jnp.asarray(reports), last)[g, later]
+    if cleans is not None:
+        nxt = _next_day(jnp.asarray(cleans), last)
+        nxt = nxt[g, jnp.minimum(r + 1, last)]
+        later = jnp.where((r < last) & (nxt <= last), nxt, later)
     to = jnp.clip(t + jnp.asarray(shift).astype(int), 0, r)
     rr = jnp.minimum(r, last)
 
@@ -171,11 +187,14 @@ def _next_report_day(reports: Array, last: int) -> Array:
     `(G, last + 1)`: for day `j`, the first report day `>= j` and `<=
     last`.
     """
-    on = reports[:, : last + 1] > 0
+    return jnp.minimum(_next_day(reports, last), last)
+
+
+def _next_day(marked: Array, last: int) -> Array:
+    """Return each day's next marked day by stratum, `last + 1` if none."""
     day = jnp.arange(last + 1)
-    nxt = jnp.where(on, day, last + 1)
-    nxt = jax.lax.cummin(nxt, axis=1, reverse=True)
-    return jnp.where(nxt > last, last, nxt)
+    nxt = jnp.where(marked[:, : last + 1] > 0, day, last + 1)
+    return jax.lax.cummin(nxt, axis=1, reverse=True)
 
 
 class Revisions(RandomVariable):
@@ -195,6 +214,11 @@ class Revisions(RandomVariable):
         The triangle's days (`revise`).
     reports : array_like, optional
         Report days by stratum and day (`revise`); every day if None.
+    level : array_like, optional
+        How many times as often the reports made on each day are in error
+        or moved, by stratum and day, `(G, T)` (`quality`); 1 if None.
+    cleans : array_like, optional
+        Days of a clean by stratum and day (`revise`).
     """
 
     def __init__(
@@ -205,10 +229,14 @@ class Revisions(RandomVariable):
         keep: ArrayLike,
         n_days: int | None = None,
         reports: ArrayLike | None = None,
+        level: ArrayLike | None = None,
+        cleans: ArrayLike | None = None,
     ) -> None:
         super().__init__(name=name)
         self.n_days = n_days
         self.reports = None if reports is None else np.asarray(reports)
+        self.level = None if level is None else np.asarray(level, dtype=float)
+        self.cleans = None if cleans is None else np.asarray(cleans)
         over = np.asarray(over, dtype=float)
         self.over = over if over.ndim == 2 else np.atleast_1d(over)
         self.move = np.atleast_1d(np.asarray(move, dtype=float))
@@ -246,6 +274,12 @@ class Revisions(RandomVariable):
             over = jnp.broadcast_to(jnp.asarray(self.over), (G,))
             over = over[:, None, None]
         move = jnp.broadcast_to(jnp.asarray(self.move), (G,))[:, None, None]
+        if self.level is not None:
+            T, D = y.shape[1:]
+            made = np.minimum(np.arange(T)[:, None] + np.arange(D), T - 1)
+            level = jnp.asarray(self.level[:, made])
+            over = over * level
+            move = jnp.minimum(move * level, MOST_MOVED)
         n = y.astype(int)
         errors = numpyro.sample(f"{self.name}::errors", dist.Poisson(over * y))
         moved = numpyro.sample(
@@ -260,7 +294,15 @@ class Revisions(RandomVariable):
         shift = (2 * direction - 1) * (1 + extra)
         keep = jnp.broadcast_to(jnp.asarray(self.keep), (G,))
         out = revise(
-            y, errors, moved, shift, keep, self.n_days, bursts, self.reports
+            y,
+            errors,
+            moved,
+            shift,
+            keep,
+            self.n_days,
+            bursts,
+            self.reports,
+            self.cleans,
         )
         numpyro.deterministic(f"{self.name}::counts", out)
         return out

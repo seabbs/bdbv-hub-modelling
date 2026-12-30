@@ -17,12 +17,12 @@ import sys
 from pathlib import Path
 
 # Each seed's first design, drawn at 8 weeks, together covers every level
-# of every grid factor and every component of the four time-varying
+# of every grid factor and every component of the five time-varying
 # processes (`rt_change`, `ascertainment_change`, `incubation_change`,
-# `delay_change`), by a greedy cover of seeds 100 to 6099 at the grid of
-# 2026-12-15. A simulation whose first design gives no cases draws
-# another, so the cover is of the first draws.
-SEEDS = (3978, 5782, 359, 1757, 2404, 3147, 511, 111, 142)
+# `delay_change`, `quality_change`), by a greedy cover of seeds 100 to
+# 3099 at the grid of 2026-12-30. A simulation whose first design gives no
+# cases draws another, so the cover is of the first draws.
+SEEDS = (1578, 1346, 428, 943, 1897, 241, 272, 119, 115)
 WEEKS = 8
 
 VOLATILE = ("seconds", "host")

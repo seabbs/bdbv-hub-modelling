@@ -68,7 +68,7 @@ LAG_BUCKET = 16
 of. Their lengths run from about 12 to 55 days, so this leaves at most 4
 lengths and pads a pmf by at most 15 zero lags."""
 
-SIMULATOR_VERSION = 2
+SIMULATOR_VERSION = 3
 """The simulator's version: which simulations a seed gives. A change that
 changes any seed's simulation raises it (and retires the grid's rounds);
 a refactor keeps it, and `test_simulator_reference` checks such a
