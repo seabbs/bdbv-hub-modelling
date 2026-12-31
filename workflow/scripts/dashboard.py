@@ -45,6 +45,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -495,7 +496,8 @@ def write_data(ctx: page.Context, out: Path) -> None:
             for model in built["sets"]:
                 own = nowcasts.only(found, (model,))
                 del own["truth"], own["latest"]
-                name = f"{model.replace('/', '_')}.json"
+                # As `page/nowcasts.js` asks for it.
+                name = f"{re.sub('[/:]', '_', model)}.json"
                 (folder / loc / name).write_text(page._json(own))
 
 

@@ -120,6 +120,16 @@ def test_a_snapshot_writes_each_model_s_nowcasts_to_its_own_file(
     assert '"files":true' in page_.replace(" ", "")
 
 
+def test_a_model_s_file_has_no_colon_or_slash(tmp_path, monkeypatch):
+    ctx = _machine(tmp_path)
+    built = ctx.nowcasts("germany")
+    odd = dict(built, sets=["model:a/b"])
+    monkeypatch.setattr(page.Context, "nowcasts", lambda self, key: odd)
+    dashboard.write_data(ctx, tmp_path / "out")
+    names = {p.name for p in (tmp_path / "out").rglob("*_*.json")}
+    assert names == {"model_a_b.json"}
+
+
 def test_the_check_reads_each_model_s_file(tmp_path):
     (tmp_path / "index.html").write_text("<p>page</p>")
     d = tmp_path / "data" / "germany" / "DE"

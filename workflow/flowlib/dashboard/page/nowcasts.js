@@ -70,7 +70,7 @@ function merge(k,j,ids){var c=cache[k]||{got:{},ranges:{}};
 function get(url){return fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})}
 // A snapshot has a file a model beside the location's truth.
 function files(at,k,ids){
- return Promise.all([cache[k]?{}:get(at+".json")].concat(ids.map(function(i){return get(at+"/"+encodeURIComponent(i.replace(/\//g,"_"))+".json")})))
+ return Promise.all([cache[k]?{}:get(at+".json")].concat(ids.map(function(i){return get(at+"/"+encodeURIComponent(i.replace(/[\/:]/g,"_"))+".json")})))
   .then(function(got){var j=got[0];got.slice(1).forEach(function(g){
    BYM.forEach(function(p){j[p]=Object.assign(j[p]||{},g[p])});
    j.ranges=j.ranges||{};Object.keys(g.ranges||{}).forEach(function(r){var to=j.ranges[r]=j.ranges[r]||{};
