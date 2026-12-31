@@ -78,11 +78,68 @@ def test_every_keeps_one_nowcast_date_in_every(tmp_path):
     )
 
 
-def test_a_public_copy_keeps_each_run_s_newest_checkpoints(tmp_path):
-    run = saved_run(tmp_path / "a", "a", ("aaaaaa", "bbbbbb", "cccccc"))
-    assert context.older_checkpoints([run], 1) == {"aaaaaa", "bbbbbb"}
-    assert context.older_checkpoints([run], 2) == {"aaaaaa"}
-    assert context.older_checkpoints([run], 0) == set()
+def test_a_public_copy_keeps_each_run_s_newest_scored_checkpoints(tmp_path):
+    folder = tmp_path / "a"
+    run = saved_run(folder, "a", ("aaaaaa", "bbbbbb", "cccccc", "dddddd"))
+    units = ("germany-days", "ebola-hub")
+    # The newest is saved but not scored: it takes no other's place.
+    for unit, n in (
+        ("germany-days", 1),
+        ("germany-days", 2),
+        ("ebola-hub", 3),
+    ):
+        (folder / "scores" / unit / f"n{n}").mkdir(parents=True)
+    kept = {"cccccc", "dddddd"}
+    every = {"aaaaaa", "bbbbbb", "cccccc", "dddddd"}
+    assert every - context.older_checkpoints([run], 1, units) == kept
+    assert context.older_checkpoints([run], 2, units) == {"aaaaaa"}
+    assert context.older_checkpoints([run], 3, units) == set()
+    assert context.older_checkpoints([run], 0, units) == set()
+
+
+def test_a_snapshot_writes_each_model_s_nowcasts_to_its_own_file(
+    root,  # noqa: F811
+    tmp_path,
+):
+    ctx = dataclasses.replace(_machine(tmp_path), public=True)
+    index = sims.Index(root, tmp_path / "cache", LAYERS, runs=False)
+    out = tmp_path / "public"
+    dashboard.write_snapshot(ctx, index, out, static=True)
+    built = ctx.nowcasts("germany")
+    loc = built["locs"][0]
+    folder = out / "data" / "germany"
+    place = json.loads((folder / f"{loc}.json").read_text())
+    assert place["truth"]
+    assert place["series"] == {}
+    files = {p.stem for p in (folder / loc).glob("*.json")}
+    assert files == set(built["sets"])
+    for model in files:
+        got = json.loads((folder / loc / f"{model}.json").read_text())
+        assert set(got["series"]) <= {model}
+    page_ = (out / "index.html").read_text()
+    assert '"files":true' in page_.replace(" ", "")
+
+
+def test_a_model_s_file_has_no_colon_or_slash(tmp_path, monkeypatch):
+    ctx = _machine(tmp_path)
+    built = ctx.nowcasts("germany")
+    odd = dict(built, sets=["model:a/b"])
+    monkeypatch.setattr(page.Context, "nowcasts", lambda *_: odd)
+    dashboard.write_data(ctx, tmp_path / "out")
+    names = {p.name for p in (tmp_path / "out").rglob("*_*.json")}
+    assert names == {"model_a_b.json"}
+
+
+def test_the_check_reads_each_model_s_file(tmp_path):
+    (tmp_path / "index.html").write_text("<p>page</p>")
+    d = tmp_path / "data" / "germany" / "DE"
+    d.mkdir(parents=True)
+    (d / "rw.json").write_text(json.dumps({"series": {"2022-03-01": 1}}))
+    found = publish.problems(tmp_path, held_out={"germany": "2022-02-10"})
+    assert found == [
+        "data/germany/DE/rw.json: held-out nowcast dates "
+        "(2022-03-01 to 2022-03-01)"
+    ]
 
 
 def test_the_public_settings_come_from_the_dashboard_config():

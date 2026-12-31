@@ -111,7 +111,8 @@ def test_a_spilled_build_writes_the_snapshot_one_in_memory_writes(
         tmp_path,
         "held",
     )
-    assert len([k for k in held if k.startswith("data/germany/")]) == 4
+    places = [k for k in held if re.fullmatch(r"data/germany/[^/]+", k)]
+    assert len(places) == 4
     assert spilled == held
     # From the digests kept on disk, in a new process: the same again.
     assert _snapshot(_fresh(ctx), root, tmp_path, "again") == held

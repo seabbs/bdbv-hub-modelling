@@ -134,7 +134,8 @@ def build(
     """Return the dashboard's context.
 
     With `public`, the public copy's (`publish_settings`): written once,
-    with each run's newest checkpoints and the nowcast dates it names.
+    with each run's newest scored checkpoints and the nowcast dates it
+    names.
 
     Raises
     ------
@@ -166,7 +167,11 @@ def build(
     excluded = {str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()}
     shown = publish_settings(config) if public else {}
     if public:
-        excluded |= older_checkpoints(run_list, shown["checkpoints"])
+        excluded |= older_checkpoints(
+            run_list,
+            shown["checkpoints"],
+            [d.get("unit") or d["key"] for d in datasets],
+        )
     return Context(
         runs=run_list,
         references=references(dash.get("references") or [], refs),
@@ -200,7 +205,7 @@ def build(
 def publish_settings(config: Mapping[str, Any]) -> dict[str, Any]:
     """Return the public copy's settings (`dashboard.publish`).
 
-    `checkpoints`: each run's newest checkpoints kept (0 keeps all);
+    `checkpoints`: each run's newest scored checkpoints kept (0: all);
     `every`: each dataset's nowcast dates, one in every that many days.
     """
     got = (config.get("dashboard") or {}).get("publish") or {}
@@ -210,11 +215,15 @@ def publish_settings(config: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def older_checkpoints(run_list: Sequence[spec.Run], keep: int) -> set[str]:
-    """Return the hashes of each run's checkpoints but its `keep` newest.
+def older_checkpoints(
+    run_list: Sequence[spec.Run], keep: int, units: Sequence[str]
+) -> set[str]:
+    """Return each run's scored checkpoints' hashes but its `keep` newest.
 
     By size, as the run saved them (`logs.checkpoints`); with `keep` 0,
-    none.
+    none. One is scored once any of the datasets' `units` has its folder
+    (`<run>/scores/<unit>/n<N>`), so those still to be scored take no
+    scored one's place.
     """
     if keep <= 0:
         return set()
@@ -224,8 +233,11 @@ def older_checkpoints(run_list: Sequence[spec.Run], keep: int) -> set[str]:
             continue
         hashes = [
             str(s["hash"])
-            for _, s, _ in logs.checkpoints(r.folder)
+            for name, s, _ in logs.checkpoints(r.folder)
             if s.get("hash")
+            and any(
+                Path(r.folder, "scores", unit, name).is_dir() for unit in units
+            )
         ]
         out |= set(hashes[:-keep])
     return out

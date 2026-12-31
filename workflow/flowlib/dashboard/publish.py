@@ -2,7 +2,7 @@
 
 The public copy is a snapshot written once (`dashboard.py --public`):
 the fine-tuning page without the parts only the live dashboard shows,
-with each run's newest checkpoints and the nowcast dates
+with each run's newest scored checkpoints and the nowcast dates
 `dashboard.publish` names, and the rounds' simulations. `problems` says
 what in it may not go out: a path, an email address, a token, a log or
 job name, a live-only section, the grid's test round or a held-out
@@ -148,7 +148,7 @@ def problems(
         if name == "index.html" and (found := LIVE_ONLY.search(text)):
             out.append(f"{name}: a live-only section ({found.group(0)})")
     for key, first in (held_out or {}).items():
-        for path in sorted((folder / "data" / key).glob("*.json")):
+        for path in sorted((folder / "data" / key).rglob("*.json")):
             late = sorted(
                 {
                     d
@@ -158,7 +158,8 @@ def problems(
             )
             if late:
                 out.append(
-                    f"data/{key}/{path.name}: held-out nowcast dates "
+                    f"{path.relative_to(folder).as_posix()}: "
+                    "held-out nowcast dates "
                     f"({late[0]} to {late[-1]})"
                 )
     index = folder / "sims" / "index"
