@@ -241,6 +241,19 @@ def test_the_stage_command_runs_no_command(
     assert json.loads(out.read_text())["tag"] == "paper-germany"
 
 
+def test_the_stage_command_takes_every_file_after_one_flag() -> None:
+    # The rule passes a set's files after a single --file
+    # (paper/workflow/Snakefile, stage_paper_<set>); a set of more than one
+    # file, as the simulations, must stage them all.
+    base = ["stage", "simulations", "--heldout", "{}", "--record", "out.json"]
+    one_flag = stored.parser().parse_args([*base, "--file", "a=x", "b=y"])
+    assert one_flag.file == ["a=x", "b=y"]
+    each = stored.parser().parse_args(
+        [*base, "--file", "a=x", "--file", "b=y"]
+    )
+    assert each.file == ["a=x", "b=y"]
+
+
 def test_a_set_is_released_to_its_one_release_only_when_forced(
     tmp_path: Path, fake_releases
 ) -> None:
