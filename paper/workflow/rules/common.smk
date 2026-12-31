@@ -13,7 +13,14 @@ sys.path.insert(0, str(PAPER))
 sys.path.append(str(PAPER.parent / "workflow"))
 
 
-from flowlib import forecast, localconfig, scoring  # noqa: E402
+from flowlib import (
+    compute,
+    forecast,
+    localconfig,
+    machine,
+    memory,
+    scoring,
+)  # noqa: E402
 
 
 from paperpipe.config import MODES  # noqa: E402
@@ -51,6 +58,18 @@ FLOW = PaperFlow.load(
 # Every forecasting rule's device and threads (`forecast` in the workflow
 # config, overridden by this machine's FORECAST_DEVICE/FORECAST_THREADS).
 FORECAST = forecast.settings(config, localconfig.read())
+# A cluster holds each job to its request: there a rule with an estimated
+# floor asks for at least it (flowlib.memory.cluster_mb), as the
+# workflow's do (workflow/rules/common.smk).
+ON_CLUSTER = (localconfig.read().get("COMPUTE") or "single") not in compute.MODES
+
+
+def cluster_rule(rule):
+    """`rule` on a cluster, whose floor its jobs ask for at least; None
+    elsewhere (`memory.from_benchmark`'s `cluster`)."""
+    return rule if ON_CLUSTER else None
+
+
 # The folder of the baselinenowcast models' nowcasts, shared with the
 # fine-tuning workflow's scoring jobs (`flowlib.scoring.NOWCAST_CACHE`).
 NOWCAST_CACHE = f"{localconfig.read()['SCORE_CACHE']}/baselinenowcast"
