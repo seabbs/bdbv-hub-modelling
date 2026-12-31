@@ -66,13 +66,21 @@ function merge(k,j,ids){var c=cache[k]||{got:{},ranges:{}};
  BYM.forEach(function(p){c[p]=c[p]||{};Object.keys(j[p]||{}).forEach(function(m){c[p][m]=j[p][m]})});
  Object.keys(j.ranges||{}).forEach(function(r){var to=c.ranges[r]=c.ranges[r]||{};
   Object.keys(j.ranges[r]).forEach(function(p){to[p]=to[p]||{};Object.keys(j.ranges[r][p]).forEach(function(m){to[p][m]=j.ranges[r][p][m]})})});
- c.truth=j.truth;c.latest=j.latest;ids.forEach(function(i){c.got[i]=true});cache[k]=c;return c}
+ if(j.truth){c.truth=j.truth;c.latest=j.latest}ids.forEach(function(i){c.got[i]=true});cache[k]=c;return c}
+function get(url){return fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})}
+// A snapshot has a file a model beside the location's truth.
+function files(at,k,ids){
+ return Promise.all([cache[k]?{}:get(at+".json")].concat(ids.map(function(i){return get(at+"/"+encodeURIComponent(i.replace(/\//g,"_"))+".json")})))
+  .then(function(got){var j=got[0];got.slice(1).forEach(function(g){
+   BYM.forEach(function(p){j[p]=Object.assign(j[p]||{},g[p])});
+   j.ranges=j.ranges||{};Object.keys(g.ranges||{}).forEach(function(r){var to=j.ranges[r]=j.ranges[r]||{};
+    Object.keys(g.ranges[r]).forEach(function(p){to[p]=Object.assign(to[p]||{},g.ranges[r][p])})})});return j})}
 function load(loc){var pre=C.preload||{};
  if(pre[loc])return Promise.resolve(pre[loc]);
  var k=C.key+"/"+loc,ids=want(loc);if(cache[k]&&!ids.length)return Promise.resolve(cache[k]);
  var q=k+"?"+ids.join(",");
- if(!inflight[q])inflight[q]=fetch("data/"+encodeURIComponent(C.key)+"/"+encodeURIComponent(loc)+".json?models="+encodeURIComponent(ids.join(",")))
-  .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})
+ var at="data/"+encodeURIComponent(C.key)+"/"+encodeURIComponent(loc);
+ if(!inflight[q])inflight[q]=(C.files?files(at,k,ids):get(at+".json?models="+encodeURIComponent(ids.join(","))))
   .then(function(j){delete inflight[q];return merge(k,j,ids)},function(e){delete inflight[q];throw e});
  return inflight[q]}
 function colour(id){var m=C.meta.find(function(x){return x.id==id});return m?m.color:"var(--mut)"}

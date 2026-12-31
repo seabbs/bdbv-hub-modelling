@@ -1117,6 +1117,21 @@ def location(
     return out
 
 
+def only(found: Mapping[str, Any], models: Iterable[str]) -> dict[str, Any]:
+    """Return a location's page data (`location`) with only `models`'."""
+    keep = set(models)
+
+    def some(by_model: Mapping[str, Any]) -> dict[str, Any]:
+        return {m: v for m, v in by_model.items() if m in keep}
+
+    out = {**found, **{k: some(found[k]) for k in BY_MODEL}}
+    out["ranges"] = {
+        name: {part: some(v) for part, v in by.items()}
+        for name, by in found["ranges"].items()
+    }
+    return out
+
+
 def zero_shot_reference(references: Sequence[Reference]) -> str | None:
     """Return the key of the reference that is zero-shot Chronos-3."""
     return next(

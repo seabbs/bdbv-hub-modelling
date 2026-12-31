@@ -32,8 +32,8 @@ and `DIR/build.json` (`BUILD_STATUS`) holds the last one's, so a
 snapshot left by a failed build says it is stale.
 
 `--public DIR` writes the public copy once, as a snapshot: without the
-parts only the live dashboard shows, with each run's newest checkpoints,
-the nowcast dates and the rounds' simulations alone, as
+parts only the live dashboard shows, with each run's newest scored
+checkpoints, the nowcast dates and the rounds' simulations alone, as
 `dashboard.publish` in the config says (`flowlib.dashboard.publish`).
 """
 
@@ -472,10 +472,12 @@ def write_once(ctx: page.Context, out: Path) -> None:
 
 
 def write_data(ctx: page.Context, out: Path) -> None:
-    """Write each location's nowcasts under `out`, as the server answers.
+    """Write each location's nowcasts under `out`, a file a model.
 
-    `out/data/<dataset>/<location>.json`, every model's (`/data/` without
-    `models`), which the page fetches one location at a time.
+    `out/data/<dataset>/<location>.json` holds its truth and
+    `<location>/<model>.json` one model's series and scores, so the page
+    fetches the models it shows and a new checkpoint leaves the others'
+    files as they are.
     """
     for ds in ctx.datasets:
         built = ctx.nowcasts(ds["key"])
@@ -487,7 +489,14 @@ def write_data(ctx: page.Context, out: Path) -> None:
             if "/" in loc:
                 continue
             found = nowcasts.location(built, loc)
-            (folder / f"{loc}.json").write_text(page._json(found))
+            truth = nowcasts.only(found, ())
+            (folder / f"{loc}.json").write_text(page._json(truth))
+            (folder / loc).mkdir(exist_ok=True)
+            for model in built["sets"]:
+                own = nowcasts.only(found, (model,))
+                del own["truth"], own["latest"]
+                name = f"{model.replace('/', '_')}.json"
+                (folder / loc / name).write_text(page._json(own))
 
 
 def write_snapshot(

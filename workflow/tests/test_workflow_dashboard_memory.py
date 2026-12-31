@@ -274,8 +274,13 @@ def test_a_snapshot_writes_each_location_s_nowcasts_beside_its_page(
     dashboard.write_snapshot(ctx, sims.Index(root, tmp_path / "c", LAYERS), out)
     built = ctx.nowcasts("germany")
     for loc in built["locs"]:
-        got = json.loads((out / "data" / "germany" / f"{loc}.json").read_text())
-        assert got == json.loads(page._json(nowcasts.location(built, loc)))
+        whole = json.loads(page._json(nowcasts.location(built, loc)))
+        at = out / "data" / "germany" / loc
+        got = json.loads(at.with_name(f"{loc}.json").read_text())
+        assert got["truth"] == whole["truth"]
+        for model in built["sets"]:
+            own = json.loads((at / f"{model}.json").read_text())
+            assert own["series"] == {model: whole["series"][model]}
     gdata = (out / "index.html").read_text().split("id=gdata>", 1)[1]
     assert '"preload":{}' in gdata.split("</script>", 1)[0]
 

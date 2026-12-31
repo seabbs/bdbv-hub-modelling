@@ -747,7 +747,7 @@ A failed build keeps the last snapshot and marks it stale in its `build.json`.
 `task workflow:dashboard-publish` puts a public copy on the site, under [dashboard/](https://samabbott.co.uk/bdbv-hub-modelling/dashboard/).
 It writes the copy where the run lives (`LOCAL=1`: here) with `dashboard.py --public`, copies it to `output/dashboard-public/`, checks it and uploads it to the `dashboard` release.
 The copy has no workflow or activity sections, its status leaves out log text and the trainer's details, and one simulation's detail stays on the live dashboard.
-To stay light it has each run's newest checkpoints, every second German nowcast date and the rounds' simulations (`dashboard.publish` in `config.yaml`).
+To stay light it has each run's four newest scored checkpoints, every second German nowcast date and the rounds' simulations (`dashboard.publish` in `config.yaml`).
 The check (`flowlib.dashboard.publish`) fails on a machine's path, an email address, a token, a workflow log, a scheduler command or job ID, this machine's or the HPC's user and host names, a live-only section, a German nowcast date in the held-out half or the grid's test round.
 The Site workflow checks each copy again and leaves out one that fails.
 `DASHBOARD_NAME=<name>` in the `config/local.env` you publish from gives your copy its own page, `dashboard/<name>/`, so people training on different clusters each have one.
