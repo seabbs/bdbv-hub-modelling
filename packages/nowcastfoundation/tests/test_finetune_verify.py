@@ -158,3 +158,52 @@ def test_a_stage_key_from_other_code_is_a_problem(keyed):
     settings["hash"] = settings_hash(settings)
     (where / "settings.json").write_text(json.dumps(settings))
     assert any("not the code hashed" in p for p in problems(where, tree=here))
+
+
+def _no_git(_commit):
+    raise FileNotFoundError("[Errno 2] No such file or directory: 'git'")
+
+
+def _passed(monkeypatch, commit, clean="1"):
+    # The code state the submit read with git and passed to each job
+    # (workflow/flowlib/codestate.py), as on a compute node with no git.
+    from nowcastfoundation.finetune import chronos as ft
+
+    monkeypatch.setenv("BDBV_CODE_COMMIT", commit)
+    monkeypatch.setenv("BDBV_CODE_CHECKOUT", str(ft.ROOT.resolve()))
+    monkeypatch.setenv("BDBV_CODE_CLEAN", clean)
+
+
+def test_a_checkpoint_of_the_passed_clean_commit_verifies_without_git(
+    keyed, monkeypatch
+):
+    # Unicorn's compute nodes have no git, and the controller verifies
+    # there: a checkpoint trained at the commit the checkout is, with no
+    # tracked file changed, is verified against the checkout's code.
+    from nowcastfoundation.finetune import verify
+
+    where, _ = keyed
+    _passed(monkeypatch, "abc")
+    monkeypatch.setattr(verify, "git_tree", _no_git)
+    assert verify.problems(where) == []
+
+
+def test_a_changed_checkout_is_not_taken_for_its_commit(keyed, monkeypatch):
+    from nowcastfoundation.finetune import verify
+
+    where, _ = keyed
+    _passed(monkeypatch, "abc", clean="0")
+    monkeypatch.setattr(verify, "git_tree", _no_git)
+    assert any("no git" in p for p in verify.problems(where))
+
+
+def test_a_checkpoint_of_another_commit_says_to_verify_where_git_is(
+    keyed, monkeypatch
+):
+    from nowcastfoundation.finetune import verify
+
+    where, _ = keyed
+    _passed(monkeypatch, "def")
+    monkeypatch.setattr(verify, "git_tree", _no_git)
+    found = verify.problems(where)
+    assert any("no git" in p and "abc" in p for p in found)
