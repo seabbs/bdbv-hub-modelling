@@ -124,7 +124,7 @@ def test_a_model_s_file_has_no_colon_or_slash(tmp_path, monkeypatch):
     ctx = _machine(tmp_path)
     built = ctx.nowcasts("germany")
     odd = dict(built, sets=["model:a/b"])
-    monkeypatch.setattr(page.Context, "nowcasts", lambda self, key: odd)
+    monkeypatch.setattr(page.Context, "nowcasts", lambda *_: odd)
     dashboard.write_data(ctx, tmp_path / "out")
     names = {p.name for p in (tmp_path / "out").rglob("*_*.json")}
     assert names == {"model_a_b.json"}
