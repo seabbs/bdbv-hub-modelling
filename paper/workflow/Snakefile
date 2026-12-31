@@ -597,8 +597,15 @@ rule ebola_backtest:
     conda:
         TOOLS_ENV
     threads: FORECAST.threads
+    # Its last peak; on a cluster at least its floor (flowlib.memory),
+    # doubled at each retry.
     resources:
         gpu=FORECAST.gpu,
+        mem_mb=memory.from_benchmark(
+            f"{R}/benchmarks/ebola_backtest/ebola_backtest.tsv",
+            machine.DEFAULT_MB,
+            cluster=cluster_rule("ebola_backtest"),
+        ),
     params:
         env=FORECAST.env,
         bdbv=BDBV,

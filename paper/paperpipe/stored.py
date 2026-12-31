@@ -471,7 +471,11 @@ def parser() -> argparse.ArgumentParser:
     put = sub.add_parser("stage")
     put.add_argument("set")
     put.add_argument("--heldout", required=True)
-    put.add_argument("--file", action="append", default=[], required=True)
+    # Each set's files, name=path: several after one --file, as the
+    # rule passes them (paper/workflow/Snakefile), or one per --file.
+    put.add_argument(
+        "--file", action="extend", nargs="+", default=[], required=True
+    )
     put.add_argument("--record", type=Path, required=True)
     up = sub.add_parser("release")
     up.add_argument(

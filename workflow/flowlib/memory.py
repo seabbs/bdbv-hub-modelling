@@ -96,6 +96,7 @@ CLUSTER_FLOOR_MB = {
     "score_germany": 4_096,
     "score_run_germany": 4_096,
     "german_report": 4_096,
+    "ebola_backtest": 16_384,
 }
 """The least (MB) a rule asks for on a cluster, where its peak is not
 measured: estimates, twice the largest request each ran out of memory at
@@ -111,8 +112,10 @@ near its 7.7 GB request where another peaked at 10.1 GB: 16 GB gives
 that peak headroom. A run's German gather ran out at 2 GB and finished
 at 4 GB; the reference's gather runs the same code. A run's German
 report was killed at 2 GB on Unicorn and reached 2.2 GB in 16 GB before
-another error stopped it, so its 4 GB is an estimate. A measured peak,
-with `MARGIN`, replaces an estimate once it is larger."""
+another error stopped it, so its 4 GB is an estimate. The paper's Ebola
+backtest was killed on Unicorn at 2, 4 and 8 GB (the default, doubled at
+each retry), so it takes twice the last. A measured peak, with `MARGIN`,
+replaces an estimate once it is larger."""
 
 NODE_MB: int | None = None
 """The memory (MB) of the cluster's largest node, which no attempt asks
