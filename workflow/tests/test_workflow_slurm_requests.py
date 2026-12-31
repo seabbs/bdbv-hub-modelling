@@ -171,6 +171,22 @@ def test_the_german_report_asks_for_more_than_it_was_killed_at():
     assert [mem({}, attempt=k) for k in (1, 2, 3)] == [4_096, 8_192, 16_384]
 
 
+def test_the_ebola_backtest_asks_for_more_than_it_was_killed_at():
+    # On Unicorn the paper's ebola_backtest was killed at 2, 4 and 8 GB
+    # (the default, doubled at each retry), so it asks for twice the last.
+    assert memory.cluster_mb("ebola_backtest") == 16_384
+    (block,) = re.findall(
+        r"\nrule ebola_backtest:\n(.*?)\n    shell:",
+        (ROOT / "paper" / "workflow" / "Snakefile").read_text(),
+        flags=re.S,
+    )
+    assert "benchmark:" in block
+    assert "mem_mb=memory.from_benchmark(" in block
+    assert 'cluster=cluster_rule("ebola_backtest")' in block
+    mem = memory.from_benchmark("none.tsv", 2_048, cluster="ebola_backtest")
+    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [16_384, 32_768, 65_536]
+
+
 def test_the_german_real_data_blocks_ask_for_their_measured_peak():
     # Killed at the 2 GB default on Unicorn, they peaked at 2,030 MB.
     rule = "realdata_blocks_germany"
