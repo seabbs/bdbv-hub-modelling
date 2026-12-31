@@ -10,6 +10,14 @@ file's from that commit (`git show`). Also the settings hash from the
 hashed settings, and the sha256 of the outbreak lists. It prints any
 mismatch, and exits 1 if there is one.
 
+On a node without git (a Slurm cluster's compute node, where the
+controller verifies), the code state the submit read with git and
+passed to each job (`BDBV_CODE_COMMIT`, `BDBV_CODE_CHECKOUT`,
+`BDBV_CODE_CLEAN`; workflow/flowlib/codestate.py) stands in, as for the
+trainer's commit: a checkpoint at the commit the checkout is, with no
+tracked file changed, is checked against the checkout's code, which is
+that commit's (`passed_tree`). Another commit's code needs git.
+
     uv run finetune-verify <ROOT>/runs/finetuned/train/n800
 """
 
@@ -19,6 +27,7 @@ import ast
 import contextlib
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -108,19 +117,63 @@ def git_tree(commit: str) -> Iterator[Path]:
 TreeAt = Callable[[str], contextlib.AbstractContextManager[Path]]
 
 
+def checkout_root() -> Path:
+    """Return the checkout this runs from.
+
+    The repository root the trainer hashes its paths against
+    (`finetune.chronos.ROOT`).
+    """
+    from nowcastfoundation.finetune import chronos
+
+    return Path(chronos.ROOT).resolve()
+
+
+def is_passed_commit(commit: str) -> bool:
+    """Return whether the checkout is `commit`'s code.
+
+    By the code state passed to this job: that commit, for this
+    checkout, with no tracked file changed (workflow/flowlib/codestate.py).
+    """
+    env = os.environ
+    return (
+        bool(commit)
+        and env.get("BDBV_CODE_COMMIT", "") == commit
+        and env.get("BDBV_CODE_CHECKOUT", "") == str(checkout_root())
+        and env.get("BDBV_CODE_CLEAN", "") == "1"
+    )
+
+
+@contextlib.contextmanager
+def passed_tree(_commit: str) -> Iterator[Path]:
+    """Yield the checkout, which is the commit's code (`is_passed_commit`)."""
+    yield checkout_root()
+
+
 def code_problems(
-    settings: dict[str, Any], tree: TreeAt = git_tree
+    settings: dict[str, Any], tree: TreeAt | None = None
 ) -> list[str]:
     """Return a problem if the code key does not recompute at its commit.
 
     The trainer's stage (`realdata-trainer` for a real-data checkpoint,
     which hashes its blocks) at the checkpoint's variant, in that
-    commit's code with that commit's records.
+    commit's code with that commit's records: the checkout's where it is
+    that commit (`is_passed_commit`), else by git (`git_tree`), looked up
+    at the call so a test can stand in for it.
     """
     commit = settings.get("code_commit", "")
     stage = "realdata-trainer" if "blocks_sha256" in settings else "trainer"
-    with tree(commit) as root:
-        got = stages.stage_value(stage, root, settings["code_variant"])
+    if tree is None:
+        tree = passed_tree if is_passed_commit(commit) else git_tree
+    try:
+        with tree(commit) as root:
+            got = stages.stage_value(stage, root, settings["code_variant"])
+    except FileNotFoundError as error:
+        if "git" not in str(error):
+            raise
+        return [
+            f"there is no git here to read {commit[:9]}'s code, and the "
+            "checkout is not that commit unchanged: verify where git is"
+        ]
     if got != settings["code_sha256"]:
         return [f"the code at {commit[:9]} is not the code hashed"]
     return []
@@ -129,7 +182,7 @@ def code_problems(
 def problems(
     where: Path,
     read: Callable[[str, str], bytes] = git_show,
-    tree: TreeAt = git_tree,
+    tree: TreeAt | None = None,
 ) -> list[str]:
     """Return the ways a checkpoint does not match its recorded commit."""
     settings = json.loads((where / "settings.json").read_text())
