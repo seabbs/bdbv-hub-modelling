@@ -1263,7 +1263,7 @@ def nowcasts_section(
                 "origins": built["origins"],
                 "targets": built["targets"],
                 # A file a model beside each location's (`data_files`).
-                "files": ctx.data_files,
+                "files": ctx.once and ctx.data_files,
                 "preload": {
                     loc: nowcasts.location(built, loc) for loc in built["locs"]
                 }
