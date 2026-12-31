@@ -53,7 +53,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
 
 import pandas as pd  # noqa: E402
-from flowlib import grids, localconfig, runs, segments, zenodo  # noqa: E402
+from flowlib import (  # noqa: E402
+    grids,
+    localconfig,
+    runs,
+    segments,
+    variants,
+    zenodo,
+)
 
 from nowcastfoundation import hubpublish, selection  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
@@ -66,8 +73,14 @@ from nowcastutils import endpoints  # noqa: E402
 
 
 def _config() -> dict:
-    """Return the workflow's config with the paper's, as Snakemake reads it."""
-    return runs.with_paper_config(runs.load_config())
+    """Return the workflow's config with the paper's, as Snakemake reads it.
+
+    With the machine's VARIANT applied (`flowlib.variants`), as the
+    workflow applies it, so a variant's runs are found by their names,
+    `<variant>-<run>`, and released as `checkpoint-<variant>-<run>`.
+    """
+    config = runs.with_paper_config(runs.load_config())
+    return variants.apply(config, localconfig.read()["VARIANT"], [])
 
 
 def _runs() -> dict[str, Path]:
